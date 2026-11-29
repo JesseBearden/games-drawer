@@ -439,7 +439,7 @@
   width: 100%;
   border-collapse: collapse;
   font-weight: 800;
-  font-size: 14px;
+  font-size: var(--type-note);
 }
 
 .ht-table th,

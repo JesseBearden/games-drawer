@@ -73,8 +73,10 @@
 .pc-h2 {
   font-size: clamp(1.75rem, 4.5vw, 2.5rem);
 }
+/* A sheet's title and a section's heading: Subheading (the kraft header's title went from 20 px to
+   Subheading, as a panel's title, user 2026-11-28). */
 .pc-h3 {
-  font-size: 1.25rem;
+  font-size: var(--type-sub);
   letter-spacing: -0.01em;
 }
 .pc-lead {
@@ -82,7 +84,7 @@
   text-wrap: balance;
 }
 .pc-small {
-  font-size: 0.95rem;
+  font-size: var(--type-note);
   color: var(--ink-soft);
 }
 
@@ -330,7 +332,7 @@ body.pad-mode .pc-choice:has(input:focus) {
 .pc-choice small {
   display: block;
   font-weight: 400;
-  font-size: 0.85rem;
+  font-size: var(--type-note);
 }
 /* Picked: lifted, on a bigger piece of cobalt, with a tick. */
 .pc-choice:has(input:checked) {
@@ -471,7 +473,9 @@ body.pad-mode .pc-choice:has(input:focus) {
    rings of the tile's own colour rippling out from it, as round someone's dot in Jigsaw (the
    user, 2026-11-23). The .pc-talk inside covers the tile and draws the rings, so the tile's own
    ::after stays free for the Ready tick; it takes no room, so a name never shifts when they talk.
-   --ring-w: a band round the tile the rings start outside (whose turn it is in Dominoes). */
+   --ring-w: a band round the tile the rings start outside (whose turn it is in a game). The card
+   table drawn at a fixed size (cardTable.css) has its own name tags, .ct-seat, with these same
+   rings; it places each tag with position: absolute, which already gives the rings their box. */
 .pc-tag,
 .tb-seat,
 #game .ht-seat {
@@ -479,7 +483,8 @@ body.pad-mode .pc-choice:has(input:focus) {
 }
 .pc-tag .pc-talk,
 .tb-seat .pc-talk,
-#game .ht-seat .pc-talk {
+#game .ht-seat .pc-talk,
+#game .ct-seat .pc-talk {
   position: absolute;
   inset: 0;
   display: block;
@@ -490,36 +495,62 @@ body.pad-mode .pc-choice:has(input:focus) {
 }
 .pc-tag .pc-talk i,
 .tb-seat .pc-talk i,
-#game .ht-seat .pc-talk i {
+#game .ht-seat .pc-talk i,
+#game .ct-seat .pc-talk i {
   display: none;
 }
+/* Each ring is an outline round the tile, pushed out from it at one steady speed (user,
+   2026-11-28: the old one was jerky at the end). It used to slow down as it went (ease-out), so
+   on a screen's whole pixels its last steps came far apart, the last of them a faint ring drawn
+   for a few frames and then gone; now it moves evenly, fades in as it leaves the tile, and has
+   faded to nothing by 13px out, while it is still moving, so no last ring is left standing. An
+   outline sits the same distance out on every side and takes no room, so a tag at the screen's
+   edge never makes the page scroll. At rest a ring is where it starts, unseen, so the second ring
+   shows nothing in the half loop it waits to start. Each ring is a layer of its own (will-change:
+   opacity), so growing it redraws just the thin ring each frame, not the felt tile and its
+   shadows underneath. Not will-change: transform, whose layer snaps to whole pixels while the
+   tile doesn't, which put the ring a screen pixel off on two sides, flickering. (A scale would
+   cost less still, but it can't grow a long, thin tag by the same distance on every side.) */
 :is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
 :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
-#game .ht-seat.speaking .pc-talk::before,
-#game .ht-seat.speaking .pc-talk::after {
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::before,
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   outline: 3px solid var(--fc);
   outline-offset: var(--ring-w, 0px);
-  animation: pc-ripple 1.4s ease-out infinite;
-  /* Each ring gets a layer of its own: growing it then redraws just the thin ring each frame,
-     not the felt tile and its shadows underneath (a ring has to grow by the same 14px on every
-     side, which a scale can't do on a long, thin tag). */
-  will-change: transform;
+  opacity: 0;
+  animation: pc-ripple 1.4s linear infinite;
+  will-change: opacity;
 }
 :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
-#game .ht-seat.speaking .pc-talk::after {
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
   animation-delay: 0.7s;
 }
+/* The ring's inside edge travels from the tile's edge to 16px out at one speed. It is at full
+   strength 1px out, about half by 7px, and fades a little faster from 11px, so it is all but gone
+   by 12px and gone by 13px: no faint ring hangs about at the end. */
 @keyframes pc-ripple {
-  from {
+  0% {
     outline-offset: var(--ring-w, 0px);
+    opacity: 0;
+  }
+  6% {
     opacity: 0.95;
   }
-  to {
-    outline-offset: calc(var(--ring-w, 0px) + 14px);
+  45% {
+    opacity: 0.5;
+  }
+  70% {
+    opacity: 0.15;
+  }
+  82% {
+    opacity: 0;
+  }
+  100% {
+    outline-offset: calc(var(--ring-w, 0px) + 16px);
     opacity: 0;
   }
 }
@@ -623,12 +654,12 @@ body.pad-mode .pc-choice:has(input:focus) {
     transform: scaleY(1);
   }
   :is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
-  #game .ht-seat.speaking .pc-talk::before {
+  #game :is(.ht-seat, .ct-seat).speaking .pc-talk::before {
     outline-offset: calc(var(--ring-w, 0px) + 3px);
     opacity: 0.9;
   }
   :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
-  #game .ht-seat.speaking .pc-talk::after {
+  #game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
     display: none;
   }
 }

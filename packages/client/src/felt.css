@@ -47,6 +47,9 @@
   /* The lighter, calmer table under Jigsaw. */
   --dove: #b4b7bc;
   --dove-img: url('/art/felt/dove.webp');
+  /* Words written straight on a table, green or grey (DESIGN.md section 1): a near-white, 4.6:1 on
+     the green, where --white (4.2:1) and --card (4.3:1) fall short. */
+  --table-words: #fffdf7;
 
   /* The shadow a piece of felt casts: warm and dark, like the mock's (felt shadows aren't blue). */
   --shade: 34 26 18;
@@ -355,15 +358,15 @@ body *::after {
   background-position: var(--felt-x, 0px) var(--felt-y, 0px);
 }
 /* Words straight on a table (the green and the grey) are near-white: ink is too dark on either.
-   On the green that's 4.7:1; on the grey, bold and a touch bigger. */
+   On the green that's 4.6:1 (--table-words); on the grey, bold and a touch bigger. */
 #game .ht-status,
 #game .dm-empty,
 #game .dm-info {
-  color: #fffdf7;
+  color: var(--table-words);
 }
 #game .hearts-view:not(.dominoes-view) .ht-status {
   font-weight: 800;
-  font-size: 1.15rem;
+  font-size: var(--type-strong);
 }
 #game .ht-status .ht-broken {
   color: inherit;
@@ -410,6 +413,7 @@ body {
 :is(#menu, #chat) .seg button.active,
 #game .tbtn.held,
 #game .ht-status,
+#game .ct-status,
 #game .dm-empty,
 #game .dm-info {
   text-shadow: 0 -1px 0 rgb(0 0 0 / 0.64);
@@ -565,7 +569,7 @@ body {
   letter-spacing: -0.01em;
 }
 .pc-choice small {
-  font-size: 0.95rem;
+  font-size: var(--type-note);
   letter-spacing: 0;
 }
 .pc-choice img {
@@ -589,10 +593,10 @@ body {
     height: 48px;
   }
   .pc-choice > span {
-    font-size: 1.15rem;
+    font-size: var(--type-strong);
   }
   .pc-choice small {
-    font-size: 0.85rem;
+    font-size: var(--type-note);
   }
 }
 /* Phones keep two across, so the start buttons stay on the first screen (the narrow-tile sizes

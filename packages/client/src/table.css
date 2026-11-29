@@ -66,7 +66,7 @@
   margin-right: auto;
   min-height: calc(46px + var(--safe-t));
   padding: var(--safe-t) 16px 0;
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--corner-m) var(--corner-m);
   font-size: 1rem;
 }
 #game .toolbar.pc-toolbar #btn-mic::before {
@@ -92,7 +92,7 @@
   height: calc(46px + var(--safe-t));
   padding: var(--safe-t) 0 0;
   border: 0;
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--corner-m) var(--corner-m);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);
@@ -190,7 +190,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 22px 20px;
-  font: 400 1.0625rem/1.45 var(--font);
+  font: 400 var(--type-text)/1.45 var(--font);
   animation: sheet-in 0.22s var(--settle);
 }
 @keyframes sheet-in {
@@ -282,7 +282,7 @@
   flex: 1;
   min-height: 44px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-m);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   color: var(--cobalt);
@@ -323,7 +323,7 @@
   padding: calc(var(--safe-t)) 0 6px;
 }
 #game .chat-head h2 {
-  font: 800 1.4rem var(--font);
+  font: 800 var(--type-sub) var(--font);
   color: var(--ink);
 }
 #game .chat-head .pc-btn {
@@ -340,7 +340,7 @@
   max-width: 92%;
   margin: 0 0 8px;
   padding: 7px 12px 9px;
-  border-radius: 4px var(--radius) var(--radius) var(--radius);
+  border-radius: var(--corner-s) var(--radius) var(--radius) var(--radius);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--laid);
@@ -363,18 +363,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink) !important;
-  font-size: 0.95rem;
+  font-size: var(--type-note);
   font-weight: 800;
 }
 #game .chat-log .time {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 0.85rem;
+  font-size: var(--type-note);
   white-space: nowrap;
 }
 #game .chat-log li.mine {
   margin-left: auto;
-  border-radius: var(--radius) 4px var(--radius) var(--radius);
+  border-radius: var(--radius) var(--corner-s) var(--radius) var(--radius);
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
   color: #fff;
@@ -426,14 +426,14 @@
   min-height: 36px;
   padding: 4px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-m);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   color: var(--cobalt);
   box-shadow:
     0 0 0 2px var(--cobalt),
     var(--lift-0);
-  font: 800 0.9rem var(--font);
+  font: 800 var(--type-note) var(--font);
 }
 /* Phones: Messages slides over the right side, under the bar's edge. */
 #game:is(.phone, .compact) .chat {
@@ -617,16 +617,17 @@
     box-shadow 0.15s;
 }
 .tb-seat small {
-  font-size: 0.85rem;
+  font-size: var(--type-note);
   color: var(--ink-soft);
 }
-/* A long name in a narrow side seat (a phone): a little smaller first, then "…". */
+/* A long name in a narrow side seat (a phone): a little smaller first (Note, no smaller), then
+   "…". */
 .tb-seat {
   container-type: inline-size;
 }
 @container (max-width: 150px) {
   .tb-seat .pc-nm {
-    font-size: 0.85rem;
+    font-size: var(--type-note);
   }
 }
 .tb-seat.s-near {
@@ -694,7 +695,7 @@
     font-size: 1rem;
   }
   .tb-seat small {
-    font-size: 0.78rem;
+    font-size: var(--type-note);
   }
 }
 
@@ -709,7 +710,7 @@
   gap: 10px 16px;
   margin-top: 4px;
   padding: 12px 12px 12px 18px;
-  border-radius: 16px;
+  border-radius: var(--corner-l);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   background-attachment: local;
@@ -722,7 +723,7 @@
   gap: 2px;
 }
 .tb-next {
-  font-size: 1.15rem;
+  font-size: var(--type-strong);
   font-weight: 800;
 }
 .tb-status {
@@ -1002,7 +1003,7 @@
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-m);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);
