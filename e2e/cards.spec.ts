@@ -58,9 +58,9 @@ test('three buttons on a small phone leave everyone’s score in sight', async (
 test('the score sheet covers the whole hand', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await createRoom(page, 'Dee', 'hearts');
-  const last = page.locator('.ht-hand .card').last();
-  await expect(page.locator('.ht-hand .card')).toHaveCount(13);
-  await page.locator('#hearts-view .ht-scores-btn').click();
+  const last = page.locator('.ct-hand .card').last();
+  await expect(page.locator('.ct-hand .card')).toHaveCount(13);
+  await page.locator('#hearts-view .ct-scores').click();
   await expect(page.locator('#hearts-view .ht-panel')).toBeVisible();
   // What a finger on the last card would touch is the sheet's, not the card.
   const under = await last.evaluate((el) => {
@@ -70,10 +70,33 @@ test('the score sheet covers the whole hand', async ({ page }) => {
   expect(under).toBe(true);
 });
 
+test('Hearts is a fixed design scaled to the window, with no words under Note', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 640 });
+  await createRoom(page, 'Wendy Woodworth', 'hearts');
+  // (Messages open beside the table would take some of its room.)
+  const collapse = page.locator('#chat-collapse');
+  if (await collapse.isVisible()) await collapse.click();
+  const stage = page.locator('#hearts-view .ct-stage');
+  await expect(stage).toHaveAttribute('data-design', 'large-sideways');
+  // 700 × 500, as big as fits the 900 × 592 under the bar.
+  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(592 / 500, 3);
+  // Every word on the table is Note (15 px) or bigger at the design's own size.
+  const sizes = await stage.evaluate((el) =>
+    Array.from(el.querySelectorAll('*')).filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => parseFloat(getComputedStyle(e).fontSize)),
+  );
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(15);
+  // A long name fits your tag on one line here.
+  expect(await page.locator('#hearts-view .ct-pos-0 .ct-nm').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // A window too narrow for the large design at full size gets the upright phone's, bigger,
+  // rather than the large one shrunk.
+  await page.setViewportSize({ width: 600, height: 640 });
+  await expect(stage).toHaveAttribute('data-design', 'small-upright');
+});
+
 test('Reduce motion holds at the table', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await createRoom(page, 'Cal', 'hearts');
-  const card = page.locator('.ht-hand .card').first();
+  const card = page.locator('.ct-hand .card').first();
   await expect(card).toHaveCSS('transition-property', 'none');
   await tapBar(page, '#btn-menu');
   await expect(page.locator('#menu .sheet')).toHaveCSS('animation-name', 'none');

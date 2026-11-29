@@ -53,7 +53,7 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   // Both are at the Hearts table with a full hand, across from each other.
   for (const p of [host, friend]) {
     await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts');
-    await expect(p.locator('.ht-hand .card')).toHaveCount(13);
+    await expect(p.locator('.ct-hand .card')).toHaveCount(13);
   }
 
   // Pass three each, then play until both people have played a card (bots fill the other seats).

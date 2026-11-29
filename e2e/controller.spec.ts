@@ -71,7 +71,7 @@ test('a controller gets you from the home page into Hearts and plays a hand', as
   await expect(page.locator('[data-game="hearts"]')).toHaveAttribute('aria-pressed', 'true');
   await moveUntil(page, 'down', '.tb-go [data-act="ready"]', 20);
   await press(page, 'a');
-  await expect(page.locator('#hearts-view .ht-hand .card')).toHaveCount(13);
+  await expect(page.locator('#hearts-view .ct-hand .card')).toHaveCount(13);
   // Let the card pictures finish loading, as they would before a person picks up the controller.
   await page.waitForTimeout(800);
 
@@ -82,11 +82,11 @@ test('a controller gets you from the home page into Hearts and plays a hand', as
   }
   await expect(page.locator('#hearts-view .card.raised')).toHaveCount(3);
   await press(page, 'y');
-  await expect(page.locator('#hearts-view .ht-action')).toBeHidden();
+  await expect(page.locator('#hearts-view .ct-action')).toBeHidden();
 
   // When it's our turn, A plays the highlighted card (straight away: no second tap needed).
-  await expect(page.locator('#hearts-view .ht-hand.my-turn')).toBeVisible({ timeout: 30_000 });
-  const before = await page.locator('#hearts-view .ht-hand .card').count();
+  await expect(page.locator('#hearts-view .ct-hand.my-turn')).toBeVisible({ timeout: 30_000 });
+  const before = await page.locator('#hearts-view .ct-hand .card').count();
   await press(page, 'right');
   await press(page, 'left');
   const cursor = page.locator('#hearts-view .card.pad-cursor');
@@ -96,7 +96,7 @@ test('a controller gets you from the home page into Hearts and plays a hand', as
     for (let i = 0; i < 13 && !(await page.locator('#hearts-view .card.pad-cursor.legal').count()); i++) await press(page, 'right');
   }
   await press(page, 'a');
-  await expect(page.locator('#hearts-view .ht-hand .card')).toHaveCount(before - 1);
+  await expect(page.locator('#hearts-view .ct-hand .card')).toHaveCount(before - 1);
 
   // Menu opens the menu; B closes it.
   await press(page, 'menu');

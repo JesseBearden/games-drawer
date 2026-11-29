@@ -12,6 +12,17 @@ text sizes, three corners, one shadow colour, colours by name, four layouts) are
 code is being moved onto them. Until that's done some screens still use older values; the design
 page on the dev server (`/design.html`) shows the lists and every shared piece as built.
 
+**Who it's built for** (user, 2026-11-28): not only the family's own devices. Any phone built in
+the last three years should be able to use the site, as well as tablets and computers. In practice
+that means a phone as narrow as 360 px, an iPhone in Safari with its bars showing, and both ways up.
+
+**No quiet exceptions** (user, 2026-11-28): the aim is few or no exceptions to these lists. If
+something that's asked for doesn't fit them (a size between two on the list, a new colour, a
+corner of its own), whoever is building it says so before building it, and we work out a fix
+together: use the nearest value, change the layout so the listed value fits, or change the list on
+purpose. An exception is never added quietly. The one standing exception is Mahjong, pinned as it
+was until its own fixes.
+
 ## 1. Everything is felt
 
 - **Every coloured shape is its own piece of felt.** It has a palette colour, the felt's grain, and
@@ -36,7 +47,7 @@ page on the dev server (`/design.html`) shows the lists and every shared piece a
 - **Depth comes from shadow**, like the user's mock: a lit top edge and a dark shadow hugging the
   piece, not a visible side band.
 - **No blue outlines.** Something picked lifts or turns cobalt.
-- **Words look pressed into the felt.** Words straight on a table (green or grey) are near-white.
+- **Words look pressed into the felt.** Words straight on a table (green or grey) are near-white (`--table-words`).
 - **A piece shouldn't lie on its own colour.** It needs to differ from what's under it, not just by
   its shadow. Treat this as a strong habit, not a law: if you do stack a colour on itself, decide
   that on purpose. Game tiles are each their game's colour.
@@ -149,12 +160,13 @@ Mahjong.
   "Submit" or "Continue".
 - **Use sentence case.** No all-caps labels.
 - **Use people's names:** "Jesse invited you to play."
-- **A name never wraps onto a second line** (user, 2026-11-18). Wherever a name shows, it stays on
-  one line, and a name too long for its room ends in "…" (`.pc-nm`). On name tags and score
-  sheets it first shrinks a little to fit (`fitOneLine`, `fitScoreTable`), from Text down to Note
-  and no further, and names side by side share one size. Where a tag is too narrow for the name
-  and what follows it (your own tag on a phone held sideways, for one), the tag takes two lines,
-  the name on the first (user, 2026-11-27); the name itself still never wraps.
+- **A name stays on one line where there's room, and takes two where there isn't** (user,
+  2026-11-27: "we should probably move to two lines where necessary"; before that a name never
+  wrapped). On a name tag the name is Text; a long one shrinks to Note and no further, then takes
+  a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
+  both lines, so it keeps its size whoever sits down. Hearts' table works this way now; the other
+  games' tags and the score sheets still keep a name to one line (`fitOneLine`, `fitScoreTable`)
+  until they move to it. Names side by side share one size.
 - **No technical words** (server, connection, permission, sync, host, guest). When something goes
   wrong, say what to do: "Your mic is blocked." with a button: "Show me how".
 - **No emoji in the interface.** They look different on every device. People's own messages can
@@ -204,8 +216,9 @@ Mahjong.
   real phones and tablets. Touch is a separate matter: it decides how tapping, hovering and the
   keyboard behave, never the layout.
 - **A board too tight to reflow is drawn at a fixed size and scaled** to the screen, one design
-  for each layout, as Mahjong is (user, 2026-11-27: it has been good there). Which other games
-  move to this is decided game by game. Ordinary pages (home, Your table, sheets) stretch.
+  for each layout, as Mahjong is (user, 2026-11-27: it has been good there). The card games are
+  moving to it too, Hearts first (user, 2026-11-28); Jigsaw and Tanks are decided when we get to
+  them. Ordinary pages (home, Your table, sheets) stretch.
 - **Use one column on phones.** A desktop gets more room, not more things.
 - **Never arrange four things in a rotating pinwheel** (it can look like a swastika). Mirror them
   instead, the way a domino cross has mirrored arms. The one exception is Mahjong's wall (user,
@@ -304,6 +317,16 @@ game's file, and so does anything where a game departs from these rules on purpo
 
 - **Card and tile games (Hearts, Spades, Dominoes, Three Thirteen)** are played on the green card
   table.
+  - **The card table is drawn at four fixed sizes and scaled to fit** (user, 2026-11-28; Hearts
+    first, the others to follow, `cardTable.ts` and `cardTable.css`). The four designs are small
+    upright (360 x 500), small sideways (640 x 300), large sideways (700 x 500) and large upright
+    (600 x 700), measured in the room the game has under the bar. A large design is used when it
+    fits at full size; otherwise a small one; if nothing fits, whichever shrinks least. A bigger
+    screen shows the design up to 1.4 times bigger, centred, with felt round it; spare height
+    becomes felt between the rows, never bigger gaps inside a piece. Inside a design every size is
+    a plain number or a named value, with nothing worked out from the screen. Sheets that open
+    over the table aren't scaled. In Hearts held sideways on a phone, your tag (name over points)
+    sits beside Scores, left of your hand.
   - **Name tags** are felt laid flat on the table (they aren't buttons); whose turn it is gets
     sunflower. **Every tag is the same size, whatever the name** (user, 2026-11-20): a long name
     shrinks a little, then ends in "…". Tags never grow a third line: someone who dropped out

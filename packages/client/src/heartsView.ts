@@ -1,3 +1,4 @@
+import './cardTable.css';
 import { CARD_SOUNDS } from './audio';
 import { suitOf, type Card, type GameServerMessage, type HeartsView as TableView, type PassDir } from '@tank/shared';
 import { patchHtml, syncKeyed } from './dom';
@@ -7,6 +8,7 @@ import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { scoreSheetHtml } from './scoreSheet';
 import { seatFelts } from './felts';
+import { AWAY_SVG, CardStage, COMPUTER_SVG, fitTagNames, setTag, tagSkeleton } from './cardTable';
 export { scoreSheetHtml };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,12 +32,12 @@ export function showHand(hand: HTMLElement, cards: Card[], classes: (c: Card) =>
   syncKeyed(hand, cards.map((c) => ({ key: c, className: cardClass(c, classes(c)), make: () => cardHtml(c) })));
 }
 
-/** The cards in the middle, each toward whoever played it. */
-export function showTrick(root: HTMLElement, trick: readonly { seat: number; card: Card }[], winner: number | null, pos: (seat: number) => number) {
+/** The cards in the middle, each toward whoever played it. `slot`: the slots' class (`ht-slot-0`…, or the fixed table's `ct-slot`). */
+export function showTrick(root: HTMLElement, trick: readonly { seat: number; card: Card }[], winner: number | null, pos: (seat: number) => number, slot = 'ht-slot') {
   for (let p = 0; p < 4; p++) {
     const here = trick.filter((t) => pos(t.seat) === p);
     syncKeyed(
-      root.querySelector(`.ht-slot-${p}`)!,
+      root.querySelector(`.${slot}-${p}`)!,
       here.map((t) => ({ key: t.card, className: cardClass(t.card, `played ${winner === t.seat ? 'winner' : ''}`), make: () => cardHtml(t.card) })),
     );
   }
@@ -120,12 +122,10 @@ export function fitOneLine(el: HTMLElement, minPx: number, scale = 1) {
 }
 
 /** A small computer screen beside a computer player's name (name tags only, not score sheets). */
-const COMPUTER_MARK =
-  '<span class="ht-cpu" role="img" aria-label="Computer player" title="Computer player"><svg viewBox="0 0 16 14" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10v2.5M4.8 12.6h6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>';
+const COMPUTER_MARK = `<span class="ht-cpu" role="img" aria-label="Computer player" title="Computer player">${COMPUTER_SVG}</span>`;
 
 /** A small "zzz" beside the name of someone who dropped out (a computer plays for them). */
-const AWAY_MARK =
-  '<span class="ht-cpu ht-away" role="img" aria-label="Away" title="Away"><svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 8.5h3.6l-3.6 4h3.6M6.5 4.8h4.4l-4.4 4.6h4.4M12.6 1h4.4l-4.4 4.8h4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+const AWAY_MARK = `<span class="ht-cpu ht-away" role="img" aria-label="Away" title="Away">${AWAY_SVG}</span>`;
 
 export function seatNameHtml(name: string, opts: { bot?: boolean; away?: boolean; after?: string }) {
   // Marks, not words, so every name tag keeps the same two lines (user, 2026-11-20): someone
@@ -136,8 +136,10 @@ export function seatNameHtml(name: string, opts: { bot?: boolean; away?: boolean
 }
 
 /**
- * Hearts on a DOM table. You always sit at the bottom; the others sit left, across and right
- * in seat order, so "pass left" goes to the player on your left.
+ * Hearts on the fixed card table (cardTable.ts): one of four designs, scaled to fit the screen
+ * (user, 2026-11-28). You always sit at the bottom; the others sit left, across and right in seat
+ * order, so "pass left" goes to the player on your left. The Scores sheet opens over it at its
+ * normal size, outside the scaled table.
  */
 export class HeartsTable implements View {
   readonly landscape = false;
@@ -154,34 +156,49 @@ export class HeartsTable implements View {
   private speaking = new Set<string>();
   /** The card a controller has highlighted. */
   private cursor: Card | null = null;
-  /** Re-spreads the hand whenever its box changes size (rotating a phone, resizing a window). */
-  private handObserver = new ResizeObserver(() => {
-    this.layoutHand();
-    fitSeatText(this.el);
-  });
+  private stage: CardStage;
+  /** Lays the table out again whenever the screen's room changes (turning a phone, resizing a window, Messages opening beside it). */
+  private observer = new ResizeObserver(() => this.layout());
+  private disposed = false;
 
   constructor(private shell: ShellApi) {
     this.el.hidden = false;
     this.el.innerHTML = `
-      <div class="ht">
-        <div class="ht-seat ht-pos-2"></div>
-        <div class="ht-seat ht-pos-1"></div>
-        <div class="ht-seat ht-pos-3"></div>
-        <div class="ht-center">
-          <div class="ht-trick">
-            <div class="ht-slot ht-slot-0"></div><div class="ht-slot ht-slot-1"></div><div class="ht-slot ht-slot-2"></div><div class="ht-slot ht-slot-3"></div>
+      <div class="ct-stage">
+        ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}
+        <div class="ct-mid">
+          <div class="ct-trick">
+            <div class="ct-slot ct-slot-0"></div><div class="ct-slot ct-slot-1"></div><div class="ct-slot ct-slot-2"></div><div class="ct-slot ct-slot-3"></div>
           </div>
-          <div class="ht-status" aria-live="polite">Dealing…</div>
-          <button class="pc-btn pc-btn-main ht-action" type="button" hidden></button>
+          <div class="ct-status" aria-live="polite">Dealing…</div>
+          <button class="pc-btn pc-btn-main ct-action" type="button" hidden></button>
         </div>
-        <div class="ht-mine"><div class="ht-seat ht-pos-0"></div><button class="ht-scores-btn pc-btn pc-btn-plain" type="button">Scores</button></div>
-        <div class="ht-hand"></div>
-        <div class="ht-overlay" hidden></div>
-      </div>`;
+        ${tagSkeleton(0)}
+        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
+        <div class="ct-hand"></div>
+      </div>
+      <div class="ht-overlay" hidden></div>
+      <div class="ct-safe" aria-hidden="true"></div>`;
+    this.stage = new CardStage(this.el, this.q('.ct-stage'), this.q('.ct-safe'));
     this.el.addEventListener('click', this.onClick);
-    this.handObserver.observe(this.el.querySelector('.ht-hand')!);
+    this.observer.observe(this.el);
+    this.layout();
+    // (Names are measured in the site's font: again once it has arrived, if it hadn't.)
+    void document.fonts?.ready.then(() => {
+      if (!this.disposed) fitTagNames(this.el);
+    });
     // Card sounds aren't loaded with the tank ones; fetch them now so the first deal has them.
     shell.sfx.preloadSounds(CARD_SOUNDS);
+  }
+
+  private q<T extends HTMLElement = HTMLElement>(sel: string) {
+    return this.el.querySelector(sel) as T;
+  }
+
+  /** Picks the design and scale for the screen; the names fit again when the design changes. */
+  private layout() {
+    if (this.stage.fit()) fitTagNames(this.el);
+    this.layoutHand();
   }
 
   onGameMessage(m: GameServerMessage) {
@@ -201,11 +218,11 @@ export class HeartsTable implements View {
 
   onSpeaking(aliases: Set<string>) {
     this.speaking = aliases;
-    for (const el of this.el.querySelectorAll<HTMLElement>('.ht-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
+    for (const el of this.el.querySelectorAll<HTMLElement>('.ct-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
   }
 
   resize() {
-    this.layoutHand();
+    this.layout();
   }
 
   // ------------------------------------------------------------------ controller
@@ -225,7 +242,7 @@ export class HeartsTable implements View {
     if (this.padScope()) return false;
     if (b === 'y') {
       // Y passes once three cards are picked.
-      const act = this.el.querySelector<HTMLButtonElement>('.ht-action');
+      const act = this.el.querySelector<HTMLButtonElement>('.ct-action');
       if (act && !act.hidden && !act.disabled) act.click();
       return true;
     }
@@ -262,7 +279,7 @@ export class HeartsTable implements View {
   }
 
   padOrigin() {
-    const el = this.cursor ? this.el.querySelector(`.ht-hand .card[data-card="${this.cursor}"]`) : null;
+    const el = this.cursor ? this.el.querySelector(`.ct-hand .card[data-card="${this.cursor}"]`) : null;
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top };
@@ -289,36 +306,32 @@ export class HeartsTable implements View {
     const v = this.view;
     if (!v) return;
     const q = <T extends HTMLElement>(sel: string) => this.el.querySelector(sel) as T;
-    q<HTMLElement>('.ht').dataset.phase = v.phase;
+    q<HTMLElement>('.ct-stage').dataset.phase = v.phase;
 
-    let tagsChanged = false;
     // Each player's own felt, the one their name has on Your table.
     const felts = seatFelts(v.seats);
     for (let seat = 0; seat < 4; seat++) {
       const s = v.seats[seat];
-      const el = q<HTMLElement>(`.ht-pos-${this.pos(seat)}`);
-      const status = v.phase === 'passing' && s.passed ? ' <span class="ht-badge">Passed</span>' : '';
-      const taken = s.taken ? ` <span class="ht-taken">+${s.taken}<span class="ht-long"> this hand</span></span>` : '';
+      const el = q<HTMLElement>(`.ct-pos-${this.pos(seat)}`);
+      const status = v.phase === 'passing' && s.passed ? ' <span class="ct-badge">Passed</span>' : '';
+      const taken = s.taken ? ` <span class="ct-taken">+${s.taken}<span class="ct-long"> this hand</span></span>` : '';
       // No count of the others' cards: everyone holds about the same number in a trick game, so the
       // tag keeps just the name and score (the user, 2026-11-20).
-      const changed = patchHtml(el, `${seatNameHtml(s.name, { bot: s.bot, away: s.away })}
-        <div class="ht-score">${s.score} pts${taken}${status}</div>`);
-      tagsChanged ||= changed;
+      setTag(el, { name: s.name, bot: s.bot, away: s.away, score: `${s.score} pts${taken}${status}` });
       el.dataset.felt = felts[seat];
       el.classList.toggle('turn', v.turn === seat);
       if (s.alias) el.dataset.alias = s.alias;
       else delete el.dataset.alias;
       el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
     }
-    if (tagsChanged) fitSeatText(this.el);
 
     // Trick: each card sits toward the player who played it.
-    showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat));
-    q<HTMLElement>('.ht-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
+    showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
+    q<HTMLElement>('.ct-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
 
     // Status line and the one action button.
-    const status = q<HTMLElement>('.ht-status');
-    const action = q<HTMLButtonElement>('.ht-action');
+    const status = q<HTMLElement>('.ct-status');
+    const action = q<HTMLButtonElement>('.ct-action');
     action.hidden = true;
     let text = '';
     if (v.seat === null) {
@@ -341,7 +354,7 @@ export class HeartsTable implements View {
     } else if (v.phase === 'handEnd') {
       text = 'Next hand coming up…';
     }
-    if (v.heartsBroken && v.phase === 'playing') text += ` <span class="ht-broken">${suitSvg('H')} broken</span>`;
+    if (v.heartsBroken && v.phase === 'playing') text += ` <span class="ct-broken">${suitSvg('H')} broken</span>`;
     patchHtml(status, text);
 
     this.renderHand();
@@ -350,7 +363,7 @@ export class HeartsTable implements View {
 
   private renderHand() {
     const v = this.view!;
-    const hand = this.el.querySelector('.ht-hand') as HTMLElement;
+    const hand = this.el.querySelector('.ct-hand') as HTMLElement;
     const myTurn = v.phase === 'playing' && v.turn === v.seat && v.trickWinner === null;
     showHand(hand, v.cards, (c) => {
       const cls: string[] = [];
@@ -360,16 +373,16 @@ export class HeartsTable implements View {
       if (myTurn) cls.push(v.legal.includes(c) ? 'legal' : 'illegal');
       if (this.cursor === c) cls.push('pad-cursor');
       // Cards passed to you stay marked until you play your first card.
-      if (v.received.includes(c) && v.seats[v.seat ?? 0].cards === 13) cls.push('new');
+      if (v.received.includes(c) && v.seats[v.seat ?? 0].cards === 13) cls.push('ct-new');
       return cls.join(' ');
     });
     hand.classList.toggle('my-turn', myTurn);
     this.layoutHand();
   }
 
-  /** Spread the hand to fit the width, overlapping as needed. */
+  /** Spread the hand to fit the design's width for it, overlapping as needed. */
   private layoutHand() {
-    const hand = this.el.querySelector('.ht-hand') as HTMLElement | null;
+    const hand = this.el.querySelector('.ct-hand') as HTMLElement | null;
     if (!hand) return;
     const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
     if (!cards.length) return;
@@ -460,12 +473,12 @@ export class HeartsTable implements View {
       }
       return;
     }
-    if (t.closest('.ht-scores-btn')) {
+    if (t.closest('.ct-scores')) {
       this.scoresOpen = !this.scoresOpen;
       this.renderOverlay();
       return;
     }
-    const cardEl = t.closest<HTMLElement>('.ht-hand .card');
+    const cardEl = t.closest<HTMLElement>('.ct-hand .card');
     if (cardEl) this.tapCard(cardEl.dataset.card!);
   };
 
@@ -507,7 +520,8 @@ export class HeartsTable implements View {
   }
 
   dispose() {
-    this.handObserver.disconnect();
+    this.disposed = true;
+    this.observer.disconnect();
     this.el.removeEventListener('click', this.onClick);
     this.el.hidden = true;
     this.el.innerHTML = '';

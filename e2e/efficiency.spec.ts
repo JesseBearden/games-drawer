@@ -129,12 +129,12 @@ test('a held piece’s shadow is blurred once as it’s picked up, not on every 
 
 test('a hand keeps its cards as it changes, rather than being rebuilt', async ({ page }) => {
   await createRoom(page, 'Hope', 'hearts');
-  await expect(page.locator('.ht-hand .card')).toHaveCount(13);
-  await page.locator('.ht-hand .card').evaluateAll((els) => els.forEach((el) => ((el as HTMLElement & { same?: boolean }).same = true)));
+  await expect(page.locator('.ct-hand .card')).toHaveCount(13);
+  await page.locator('.ct-hand .card').evaluateAll((els) => els.forEach((el) => ((el as HTMLElement & { same?: boolean }).same = true)));
   await passThree(page);
-  await expect(page.locator('.ht-hand .card.new')).toHaveCount(3);
+  await expect(page.locator('.ct-hand .card.ct-new')).toHaveCount(3);
   // The ten that stayed are the same elements; only the three passed to you are new.
-  const same = await page.locator('.ht-hand .card').evaluateAll((els) => els.filter((el) => (el as HTMLElement & { same?: boolean }).same).length);
+  const same = await page.locator('.ct-hand .card').evaluateAll((els) => els.filter((el) => (el as HTMLElement & { same?: boolean }).same).length);
   expect(same).toBe(10);
 });
 
@@ -177,7 +177,7 @@ test('each game’s screen downloads when it’s picked, and works again after s
   });
   const errors = watchErrors(page);
   await createRoom(page, 'Pia', 'hearts');
-  await expect(page.locator('.ht-hand .card')).toHaveCount(13);
+  await expect(page.locator('.ct-hand .card')).toHaveCount(13);
   expect(scripts.filter((s) => /tankView|jigsawView|dominoesView|spadesView/.test(s))).toEqual([]);
   await toLobby(page);
   await page.locator('.lobby-games [data-game="dominoes"]').click();

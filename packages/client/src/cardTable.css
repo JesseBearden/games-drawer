@@ -1,0 +1,630 @@
+/*
+ * The card table drawn at a fixed size and scaled to fit the screen (cardTable.ts; user,
+ * 2026-11-28: Hearts first, the other card games to follow). The stage's data-design says which
+ * of the four designs it is; inside a design every size and place below is a plain number or a
+ * named value from felt.css, with no viewport units and no media queries. Height to spare
+ * (--extra, set by cardTable.ts, in the design's px) is felt: half of it goes above the middle of
+ * the table and half below, so your name and hand stay at the foot of the screen.
+ *
+ * Its own class names (ct-), so the old reflowing table's rules (the ht- ones in room.css and
+ * cards.css) never reach it. Shared pieces come as they are: cards (.card), buttons (.pc-btn) and
+ * the Scores sheet (.ht-overlay), which is outside the stage and never scaled.
+ */
+
+#game .ct-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  --extra: 0px;
+}
+/* Every piece has its own place in the design. */
+#game .ct-stage > * {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+}
+/* (Reads the screen's safe areas for cardTable.ts.) */
+#game .ct-safe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+/* ------------------------------------------------------------------ name tags
+
+   Felt laid flat on the table (not a button), in the player's own felt; whose turn it is is a band
+   of sunflower round the tag. A tag is one of two kinds, set for each design further down:
+     - a line: the name, its mark and the points on one line, "Sam · 5 pts" (the name may take two
+       lines; the tag is always tall enough for them);
+     - a block: the name (one line or two) over the points.
+   Either can run up the side of the table, the tops of the letters toward the screen's edge: the
+   left one reads upward and the right one downward, mirror images, never a pinwheel. Only the
+   writing turns, never the tag, so its shadow still falls downward. */
+
+#game .ct-seat {
+  border-radius: var(--corner-m);
+  --fc: var(--own, var(--paper));
+  background: var(--own, var(--paper)) var(--own-img, var(--paper-img)) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  text-shadow: none;
+  /* Talking is paper.css's rings, the same as on every name tag; they start just outside the tag,
+     or outside the band when it's their turn (below). */
+  --ring-w: 0px;
+}
+/* Whose turn: the tag keeps its colour and lies on a band of sunflower felt a little bigger than
+   it, its shadow falling on the yellow, the yellow's on the table. */
+#game .ct-seat.turn {
+  --ring-w: 5px;
+  box-shadow:
+    var(--laid),
+    0 0 0 5px var(--sunflower),
+    0 0 1px 5.4px color-mix(in oklab, var(--sunflower) 50%, transparent),
+    0 0 1px 5px rgb(var(--shade) / 0.4),
+    0 1px 1.5px 5px rgb(var(--shade) / 0.4),
+    0 2px 5px 5px rgb(var(--shade) / 0.16);
+}
+#game .ct-in {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  column-gap: 6px;
+  font-size: var(--type-text);
+  line-height: 1.15;
+}
+/* The name: Text on one line, or Note when it's long (.ct-note), or two lines of Note when it's
+   longer still (.ct-two), ending in "…" only past two lines (cardTable.ts fitTagName). */
+#game .ct-nm {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--type-text);
+  font-weight: 800;
+}
+#game .ct-nm.ct-note {
+  font-size: var(--type-note);
+}
+#game .ct-nm.ct-two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-block-size: 2.3em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A computer player's small screen, or someone away's "zzz": always in view, after the name. */
+#game .ct-mark {
+  display: inline-flex;
+  flex: none;
+}
+#game .ct-mark:empty {
+  display: none;
+}
+#game .ct-mark svg {
+  width: 1em;
+  height: 0.9em;
+}
+#game .ct-mark .ct-zzz svg {
+  width: 1.15em;
+}
+/* The points (and, while passing, Passed): Note, in full ink on the coloured felt. Points taken
+   this hand are bold. */
+#game .ct-score {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--type-note);
+  font-weight: 400;
+}
+#game :is(.ct-taken, .ct-badge) {
+  font-weight: 800;
+}
+
+/* Lines. */
+#game [data-design='small-upright'] .ct-seat .ct-in,
+#game [data-design='small-sideways'] .ct-pos-2 .ct-in,
+#game [data-design^='large'] .ct-pos-0 .ct-in {
+  justify-content: center;
+  padding-inline: 10px;
+  text-align: center;
+}
+#game [data-design='small-upright'] .ct-seat .ct-score::before,
+#game [data-design='small-sideways'] .ct-pos-2 .ct-score::before,
+#game [data-design^='large'] .ct-pos-0 .ct-score::before {
+  content: '· ';
+}
+/* Blocks: the points have a line of their own. */
+#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-in,
+#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-2, .ct-pos-3) .ct-in {
+  flex-wrap: wrap;
+  align-content: center;
+  padding: 6px 12px;
+}
+#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-score,
+#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-2, .ct-pos-3) .ct-score {
+  flex-basis: 100%;
+}
+/* Up the sides. */
+#game [data-design^='small'] :is(.ct-pos-1, .ct-pos-3) .ct-in {
+  writing-mode: vertical-rl;
+  justify-content: center;
+  padding: 8px 6px;
+  text-align: center;
+}
+/* (The marks are pictures, which sideways writing leaves standing: turn them with the words.) */
+#game [data-design^='small'] :is(.ct-pos-1, .ct-pos-3) .ct-mark svg {
+  transform: rotate(90deg);
+}
+/* The left one turned over, so it reads upward. */
+#game [data-design^='small'] .ct-pos-1 .ct-in {
+  transform: rotate(180deg);
+}
+
+/* ------------------------------------------------------------------ the middle
+
+   The cards played this trick, each toward whoever played it; under them the line saying what's
+   happening (Strong, in the near-white of words on the table, pressed into the felt as felt.css
+   does it); and the one button, Pass. While passing there's no trick, so the line and Pass sit in
+   the middle. The line keeps its room whatever it says, so the trick never moves. */
+
+#game .ct-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+#game .ct-stage[data-phase='passing'] .ct-trick {
+  display: none;
+}
+#game .ct-status {
+  flex: none;
+  width: 100%;
+  color: var(--table-words);
+  font-size: var(--type-strong);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+}
+/* While the Scores sheet is open the line hides, as on the old table (it showed beside the sheet). */
+#game .hearts-view:has(.ht-overlay:not([hidden])) .ct-status {
+  visibility: hidden;
+}
+#game .ct-broken {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+#game .ct-broken .suit {
+  width: 0.95em;
+  height: 0.95em;
+}
+#game .ct-action[hidden] {
+  display: none;
+}
+#game .ct-trick {
+  position: relative;
+  flex: none;
+}
+#game .ct-slot {
+  position: absolute;
+  width: var(--cw);
+  height: var(--ch);
+  transition: transform 0.4s ease;
+}
+#game .ct-slot .card {
+  top: 0;
+  left: 0;
+}
+/* A card played slides in from its player's side and settles. */
+#game .ct-slot-0 .card {
+  animation: ct-from-0 0.3s var(--settle);
+}
+#game .ct-slot-1 .card {
+  animation: ct-from-1 0.3s var(--settle);
+}
+#game .ct-slot-2 .card {
+  animation: ct-from-2 0.3s var(--settle);
+}
+#game .ct-slot-3 .card {
+  animation: ct-from-3 0.3s var(--settle);
+}
+@keyframes ct-from-0 {
+  from {
+    transform: translateY(40px);
+  }
+}
+@keyframes ct-from-1 {
+  from {
+    transform: translateX(-40px);
+  }
+}
+@keyframes ct-from-2 {
+  from {
+    transform: translateY(-40px);
+  }
+}
+@keyframes ct-from-3 {
+  from {
+    transform: translateX(40px);
+  }
+}
+/* A taken trick gathers in and slides toward whoever won it: a short way, so it never covers
+   the line saying who took it, or the tag across. */
+#game .ct-trick[data-taker='0'] .ct-slot {
+  transform: translateY(8px) scale(0.9);
+}
+#game .ct-trick[data-taker='1'] .ct-slot {
+  transform: translateX(-12px) scale(0.9);
+}
+#game .ct-trick[data-taker='2'] .ct-slot {
+  transform: translateY(-8px) scale(0.9);
+}
+#game .ct-trick[data-taker='3'] .ct-slot {
+  transform: translateX(12px) scale(0.9);
+}
+
+/* ------------------------------------------------------------------ your hand
+
+   Your cards overlap in a row, spread by heartsView to the hand's width. A card you pick (passing)
+   or lift (a first tap on a phone) rises; on your turn the ones you can't play are greyed. */
+
+#game .ct-hand .card {
+  cursor: pointer;
+}
+#game .ct-hand .card.raised {
+  transform: translateY(-14px);
+  box-shadow: var(--card-up);
+}
+#game .ct-hand .card.passing {
+  filter: saturate(0.5) brightness(0.8);
+}
+#game .ct-hand.my-turn .card.illegal {
+  filter: saturate(0.35) brightness(0.85);
+}
+@media (hover: hover) {
+  #game .ct-hand.my-turn .card.legal:hover {
+    transform: translateY(-8px);
+    box-shadow: var(--card-up);
+  }
+}
+/* Cards passed to you: a sunflower "New" stuck on, up the strip of the card that shows. */
+#game .ct-hand .card.ct-new::after {
+  content: 'New';
+  position: absolute;
+  top: 44%;
+  left: 3px;
+  padding: 5px 1px;
+  writing-mode: vertical-rl;
+  border-radius: var(--corner-s);
+  --fc: var(--sunflower);
+  background: var(--sunflower) var(--sunflower-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  font: 800 var(--type-note) / 1 var(--font);
+  text-shadow: none;
+}
+
+/* ------------------------------------------------------------------ the four designs
+
+   The tags' name room (max-inline-size) leaves room for the mark and the longest points
+   ("· 99 pts Passed"), so a name keeps its size all game. Pieces in the middle of the table move
+   down by half the spare height; your name, Scores and hand by all of it. */
+
+/* A phone held upright, 360 × 500. Everyone sits on their own side: the player across along the
+   top, the players on your left and right up the sides, all four tags one length (a line each,
+   264 long). Your name and Scores side by side over your hand. */
+#game [data-design='small-upright'] .ct-pos-2 {
+  left: 48px;
+  top: 6px;
+  width: 264px;
+  height: 44px;
+}
+#game [data-design='small-upright'] .ct-pos-1,
+#game [data-design='small-upright'] .ct-pos-3 {
+  left: 4px;
+  top: calc(59px + var(--extra) / 2);
+  width: 44px;
+  height: 264px;
+}
+#game [data-design='small-upright'] .ct-pos-3 {
+  left: 312px;
+}
+#game [data-design='small-upright'] .ct-seat .ct-nm {
+  max-inline-size: 111px;
+}
+#game [data-design='small-upright'] .ct-mid {
+  left: 56px;
+  top: calc(56px + var(--extra) / 2);
+  width: 248px;
+  height: 270px;
+}
+#game [data-design='small-upright'] .ct-status {
+  height: 45px;
+}
+#game [data-design='small-upright'] .ct-trick {
+  --cw: 64px;
+  --ch: 90px;
+  width: 208px;
+  height: 188px;
+}
+#game [data-design='small-upright'] .ct-pos-0 {
+  left: 4px;
+  top: calc(332px + var(--extra));
+  width: 264px;
+  height: 48px;
+}
+#game [data-design='small-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 136px;
+}
+#game [data-design='small-upright'] .ct-scores {
+  left: 276px;
+  top: calc(332px + var(--extra));
+  width: 80px;
+  height: 48px;
+}
+#game [data-design='small-upright'] .ct-hand {
+  --cw: 70px;
+  --ch: 98px;
+  left: 4px;
+  top: calc(384px + var(--extra));
+  width: 352px;
+  height: 116px;
+}
+
+/* A phone on its side, 640 × 300. The mic, Messages and menu tabs sit in the top corners, so the
+   player across is one line along the top between them, and the players at the sides keep below
+   them, their tags blocks up the edges. Your name (a block) and Scores side by side at the foot,
+   left of your hand. The cards played overlap a little, as at a real table: the top one shows its
+   corner over the one below. */
+#game [data-design='small-sideways'] .ct-pos-2 {
+  left: 188px;
+  top: 4px;
+  width: 264px;
+  height: 44px;
+}
+#game [data-design='small-sideways'] .ct-pos-2 .ct-nm {
+  max-inline-size: 111px;
+}
+#game [data-design='small-sideways'] .ct-pos-1,
+#game [data-design='small-sideways'] .ct-pos-3 {
+  left: 4px;
+  top: calc(52px + var(--extra) / 2);
+  width: 64px;
+  height: 144px;
+}
+#game [data-design='small-sideways'] .ct-pos-3 {
+  left: 572px;
+}
+#game [data-design='small-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 103px;
+}
+#game [data-design='small-sideways'] .ct-mid {
+  left: 76px;
+  top: calc(52px + var(--extra) / 2);
+  width: 488px;
+  height: 144px;
+  gap: 6px;
+}
+#game [data-design='small-sideways'] .ct-status {
+  height: 23px;
+}
+#game [data-design='small-sideways'] .ct-trick {
+  --cw: 50px;
+  --ch: 70px;
+  width: 170px;
+  height: 112px;
+}
+#game [data-design='small-sideways'] .ct-pos-0 {
+  left: 4px;
+  top: calc(222px + var(--extra));
+  width: 160px;
+  height: 64px;
+}
+#game [data-design='small-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: 136px;
+}
+#game [data-design='small-sideways'] .ct-scores {
+  left: 172px;
+  top: calc(222px + var(--extra));
+  width: 80px;
+  height: 64px;
+}
+#game [data-design='small-sideways'] .ct-hand {
+  --cw: 60px;
+  --ch: 84px;
+  left: 260px;
+  top: calc(200px + var(--extra));
+  width: 376px;
+  height: 100px;
+}
+#game [data-design='small-sideways'] .ct-slot-0 {
+  left: 60px;
+  top: 42px;
+  z-index: 1;
+}
+#game [data-design='small-sideways'] .ct-slot-1 {
+  left: 0;
+  top: 21px;
+}
+#game [data-design='small-sideways'] .ct-slot-2 {
+  left: 60px;
+  top: 0;
+}
+#game [data-design='small-sideways'] .ct-slot-3 {
+  left: 120px;
+  top: 21px;
+}
+
+/* Tablets and computers on their side, 700 × 500. The players across and at the sides lie flat
+   (blocks, 200 wide), the side ones level with the trick; the middle is the column between them,
+   so the line saying what's happening never runs under a tag. Your name (a line) and Scores side
+   by side over your hand. */
+#game [data-design='large-sideways'] .ct-pos-2 {
+  left: 250px;
+  top: 6px;
+  width: 200px;
+  height: 64px;
+}
+#game [data-design='large-sideways'] .ct-pos-1,
+#game [data-design='large-sideways'] .ct-pos-3 {
+  left: 12px;
+  top: calc(138px + var(--extra) / 2);
+  width: 200px;
+  height: 64px;
+}
+#game [data-design='large-sideways'] .ct-pos-3 {
+  left: 488px;
+}
+#game [data-design='large-sideways'] .ct-seat .ct-nm {
+  max-inline-size: 151px;
+}
+#game [data-design='large-sideways'] .ct-mid {
+  left: 220px;
+  top: calc(76px + var(--extra) / 2);
+  width: 260px;
+  height: 240px;
+  gap: 6px;
+}
+#game [data-design='large-sideways'] .ct-status {
+  height: 45px;
+}
+#game [data-design='large-sideways'] .ct-trick {
+  --cw: 64px;
+  --ch: 90px;
+  width: 208px;
+  height: 188px;
+}
+#game [data-design='large-sideways'] .ct-pos-0 {
+  left: 135px;
+  top: calc(320px + var(--extra));
+  width: 326px;
+  height: 48px;
+}
+#game [data-design='large-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: 150px;
+}
+#game [data-design='large-sideways'] .ct-scores {
+  left: 469px;
+  top: calc(320px + var(--extra));
+  width: 96px;
+  height: 48px;
+}
+#game [data-design='large-sideways'] .ct-hand {
+  --cw: 80px;
+  --ch: 112px;
+  left: 12px;
+  top: calc(372px + var(--extra));
+  width: 676px;
+  height: 128px;
+}
+
+/* Tablets upright (an iPad held upright), 600 × 700: as on their side, with the side tags 160 wide
+   and the cards bigger. */
+#game [data-design='large-upright'] .ct-pos-2 {
+  left: 200px;
+  top: 8px;
+  width: 200px;
+  height: 64px;
+}
+#game [data-design='large-upright'] .ct-pos-2 .ct-nm {
+  max-inline-size: 151px;
+}
+#game [data-design='large-upright'] .ct-pos-1,
+#game [data-design='large-upright'] .ct-pos-3 {
+  left: 12px;
+  top: calc(228px + var(--extra) / 2);
+  width: 160px;
+  height: 64px;
+}
+#game [data-design='large-upright'] .ct-pos-3 {
+  left: 428px;
+}
+#game [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 111px;
+}
+#game [data-design='large-upright'] .ct-mid {
+  left: 180px;
+  top: calc(80px + var(--extra) / 2);
+  width: 240px;
+  height: 413px;
+}
+#game [data-design='large-upright'] .ct-status {
+  height: 45px;
+}
+#game [data-design='large-upright'] .ct-trick {
+  --cw: 70px;
+  --ch: 98px;
+  width: 226px;
+  height: 204px;
+}
+#game [data-design='large-upright'] .ct-pos-0 {
+  left: 98px;
+  top: calc(501px + var(--extra));
+  width: 300px;
+  height: 48px;
+}
+#game [data-design='large-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 172px;
+}
+#game [data-design='large-upright'] .ct-scores {
+  left: 406px;
+  top: calc(501px + var(--extra));
+  width: 96px;
+  height: 48px;
+}
+#game [data-design='large-upright'] .ct-hand {
+  --cw: 88px;
+  --ch: 123px;
+  left: 12px;
+  top: calc(557px + var(--extra));
+  width: 576px;
+  height: 143px;
+}
+
+/* The cards played, in a cross (every design but a phone on its side): across at the top, yours at
+   the bottom, left and right level between them. */
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-0 {
+  left: 72px;
+  top: 98px;
+}
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-1 {
+  left: 0;
+  top: 49px;
+}
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-2 {
+  left: 72px;
+  top: 0;
+}
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-3 {
+  left: 144px;
+  top: 49px;
+}
+#game [data-design='large-upright'] .ct-slot-0 {
+  left: 78px;
+  top: 106px;
+}
+#game [data-design='large-upright'] .ct-slot-1 {
+  left: 0;
+  top: 53px;
+}
+#game [data-design='large-upright'] .ct-slot-2 {
+  left: 78px;
+  top: 0;
+}
+#game [data-design='large-upright'] .ct-slot-3 {
+  left: 156px;
+  top: 53px;
+}
+
+/* Points taken this hand say "this hand" where there's room for it (tablets and computers on
+   their side); elsewhere just "+3". */
+#game .ct-stage:not([data-design='large-sideways']) .ct-long {
+  display: none;
+}
