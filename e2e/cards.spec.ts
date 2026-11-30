@@ -10,7 +10,7 @@ test('a round’s end on a small phone: names have room, and Ready is in sight',
   await page.setViewportSize({ width: 320, height: 568 });
   await createRoom(page, 'Aunt Mary Lou', 'threethirteen');
   const view = page.locator('#threethirteen-view');
-  await view.locator('.ht-scores-btn').click();
+  await view.locator('.ct-scores').click();
   const panel = view.locator('.ht-panel');
   await expect(panel).toBeVisible();
   // A whole game's sheet with everyone's hands above it, as the last rounds show them.

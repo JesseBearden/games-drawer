@@ -92,7 +92,7 @@ export async function sendChat(page: Page, text: string) {
   }
 }
 
-/** Your hand in any card game: Hearts' fixed table (.ct-hand) or the others' (.ht-hand). */
+/** Your hand in any card game: the fixed table's (.ct-hand: Hearts, Spades, Three Thirteen) or Dominoes' (.ht-hand). */
 const HAND = ':is(.ht-hand, .ct-hand)';
 
 /** Cards overlap, so tap the visible strip at each card's left edge. */
@@ -141,6 +141,33 @@ export async function expectApart(page: Page, selector: string) {
       .filter((e) => e.box.width && e.box.height),
   );
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].name} on ${boxes[j].name}`).toBe(false);
+}
+
+/**
+ * Nothing `selector` finds lies on anything `others` finds (that are showing): a game's own pieces
+ * clear of the line saying what's happening, say. Anything still sliding in is left out.
+ */
+export async function expectClearOf(page: Page, selector: string, others: string) {
+  const boxes = (sel: string) =>
+    page.locator(sel).evaluateAll((els) =>
+      els
+        .filter((e) => !e.getAnimations().length && !e.parentElement?.getAnimations().length)
+        .map((e) => ({ name: `${e.className} ${e.textContent!.trim().slice(0, 20)}`, box: e.getBoundingClientRect().toJSON() as DOMRect }))
+        .filter((e) => e.box.width && e.box.height),
+    );
+  const [a, b] = await Promise.all([boxes(selector), boxes(others)]);
+  for (const x of a) for (const y of b) expect(overlaps(x.box, y.box), `${x.name} on ${y.name}`).toBe(false);
+}
+
+/** The smallest words on the card table's stage, in px at the design's own size (DESIGN.md: never under Note, 15). */
+export async function smallestWords(page: Page, view: string) {
+  return page.locator(`${view} .ct-stage`).evaluate((el) =>
+    Math.min(
+      ...Array.from(el.querySelectorAll('*'))
+        .filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim()))
+        .map((e) => parseFloat(getComputedStyle(e).fontSize)),
+    ),
+  );
 }
 
 /** Every card in the hand is fully on screen, and the hand is centred under the table. */

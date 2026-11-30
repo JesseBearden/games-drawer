@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { CARD_DESIGNS, CARD_MAX_SCALE, cardDesignFor, cardTableHtml, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
+const { CARD_DESIGNS, CARD_MAX_SCALE, cardDesignFor, cardTableHtml, handSlot, handSpacing, moveCard, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
 
 /**
  * The room a window gives the card table: the bar's 48 px come off the top, except in a window
@@ -121,5 +121,42 @@ describe('the table every card game shares', () => {
     // The card it was on has been played.
     expect(stepCursor(cards, ['AS'], 'QS', 1)).toBe('AS');
     expect(stepCursor([], [], null, 1)).toBe(null);
+  });
+});
+
+describe('your hand', () => {
+  /** A hand `width` px wide (in the design's px) holding cards `cw` wide. */
+  const hand = (width: number, cw: number) => ({ clientWidth: width, querySelector: () => ({ offsetWidth: cw }) }) as unknown as HTMLElement;
+
+  it('holds a Three Thirteen hand of 13 and the card drawn in every design, each card showing a strip wide enough for its corner', () => {
+    // Each design's hand and card width, from cardTable.css.
+    const designs = { 'small-upright': [352, 70], 'small-sideways': [376, 60], 'large-sideways': [676, 80], 'large-upright': [576, 88] } as const;
+    for (const [name, [width, cw]] of Object.entries(designs)) {
+      const { step, left0 } = handSpacing(hand(width, cw), 14);
+      expect(left0, name).toBeGreaterThanOrEqual(0);
+      expect(left0 + 13 * step + cw, name).toBeLessThanOrEqual(width + 1e-9);
+      // (The corner's rank and suit, and a sticker up the strip, need about 20 px.)
+      expect(step, name).toBeGreaterThanOrEqual(21);
+    }
+  });
+
+  it('finds the place a dragged card would land, never past either end', () => {
+    const spacing = { step: 20, left0: 10 };
+    expect(handSlot(10, spacing, 5)).toBe(0);
+    expect(handSlot(38, spacing, 5)).toBe(1);
+    expect(handSlot(52, spacing, 5)).toBe(2);
+    expect(handSlot(-200, spacing, 5)).toBe(0);
+    expect(handSlot(900, spacing, 5)).toBe(4);
+    expect(handSlot(40, { step: 0, left0: 0 }, 1)).toBe(0);
+  });
+
+  it('moves a card to its new place, the others keeping their order', () => {
+    const cards = ['A', 'B', 'C', 'D'];
+    expect(moveCard(cards, 'A', 3)).toEqual(['B', 'C', 'D', 'A']);
+    expect(moveCard(cards, 'D', 0)).toEqual(['D', 'A', 'B', 'C']);
+    expect(moveCard(cards, 'B', 1)).toEqual(cards);
+    expect(moveCard(cards, 'C', 9)).toEqual(['A', 'B', 'D', 'C']);
+    // (A new array: the hand it came from is left as it was.)
+    expect(cards).toEqual(['A', 'B', 'C', 'D']);
   });
 });

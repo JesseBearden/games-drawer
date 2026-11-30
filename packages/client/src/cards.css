@@ -515,7 +515,7 @@ body.pad-mode #game .card.pad-cursor {
 body.pad-mode #game .dm-mine.pad-cursor {
   outline: 3px solid var(--ink);
 }
-#game .dm-wait {
+#game :is(.dm-wait, .ht-wait) {
   color: var(--ink);
 }
 
@@ -640,23 +640,10 @@ body.pad-mode #game .dm-mine.pad-cursor {
   #game .dominoes-view .ht-mine {
     margin-top: 10px;
   }
-  /* Three Thirteen stacks three things there (your name, what's left over, Scores): a little
-     slimmer, so they fit beside your cards. */
-  #game .tt-view .ht-mine {
-    gap: 4px;
-  }
-  #game .tt-view .ht-mine > :is(.tt-loose, .ht-scores-btn) {
-    min-height: 32px;
-    padding-block: 2px;
-  }
   #game .hearts-view .ht-mine > .ht-seat.ht-pos-0 {
     width: auto;
     max-width: none;
     padding-block: 4px;
-  }
-  /* (Your name there is Text now: a slimmer tag keeps the three as tall as they were.) */
-  #game .tt-view .ht-mine > .ht-seat.ht-pos-0 {
-    padding-block: 2px;
   }
   /* Your tiles are right there, so your tag leaves out how many you have. */
   #game .dominoes-view .ht-pos-0 .dm-tiles {
@@ -951,50 +938,12 @@ body.pad-mode #game .dm-mine.pad-cursor {
     0 2px 5px var(--ring-w) rgb(var(--shade) / 0.16);
 }
 
-/* ------------------------------------------------------------------ Three Thirteen */
+/* ------------------------------------------------------------------ Three Thirteen
+   (Its table is the fixed card table's, cardTable.css: the round, the piles, Go out, Left over and
+   the marks on the cards in your hand. What's here: the pile's card back, the wild star wherever
+   a card is, and everyone's hand on the sheet between rounds.) */
 
-/* The middle of the table: which round (and what's wild), the pile and the discards side by
-   side, the status line, and Go out when you can. */
-#game .tt-view .ht-center {
-  gap: 10px;
-}
-/* Printed on the table like the status line, a little smaller. */
-#game .tt-round {
-  color: #fff;
-  font-size: 0.95rem;
-  text-align: center;
-  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.5);
-}
-#game .tt-round b {
-  color: var(--sunflower);
-}
-#game .tt-piles {
-  display: flex;
-  gap: calc(var(--cw) * 0.5);
-  align-items: flex-start;
-}
-#game .tt-pile {
-  position: relative;
-  width: var(--cw);
-  height: var(--ch);
-  padding: 0;
-  border: 0;
-  background: none;
-  border-radius: calc(var(--cw) * 0.08);
-  cursor: default;
-}
-#game .tt-pile .card {
-  position: relative;
-  top: 0;
-  left: 0;
-  display: block;
-}
-/* The pile: one of the user's felt card backs, which has its own border and corners. */
-#game .tt-back {
-  background: none;
-  box-shadow: none;
-  overflow: visible;
-}
+/* The pile's card back: one of the user's felt backs (feltBackHtml in paperArt.ts). */
 #game .felt-back {
   display: block;
   width: 100%;
@@ -1002,85 +951,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
   filter: drop-shadow(0 1px 1px rgb(var(--shade) / 0.35)) drop-shadow(0 3px 5px rgb(var(--shade) / 0.2));
   user-select: none;
   -webkit-user-select: none;
-}
-/* Something you can take (your turn to draw), or the place to throw the lifted card. */
-#game .tt-pile.can-take,
-#game .tt-pile.can-drop {
-  cursor: pointer;
-}
-#game .tt-pile.can-take .card,
-#game .tt-pile.can-drop .tt-empty,
-#game .tt-pile.can-drop .card {
-  box-shadow:
-    0 0 0 3px var(--sunflower),
-    var(--lift-2);
-}
-#game .tt-pile.can-take:hover .card {
-  transform: translateY(-6px);
-}
-#game .tt-count {
-  position: absolute;
-  right: -8px;
-  bottom: -8px;
-  min-width: 26px;
-  padding: 2px 6px;
-  border-radius: var(--corner-round);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / 200px;
-  color: var(--ink);
-  font: 800 var(--type-note) var(--font);
-  text-shadow: none;
-  box-shadow: var(--laid);
-}
-#game .tt-empty {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 2px dashed rgb(255 255 255 / 0.45);
-  border-radius: inherit;
-}
-#game .tt-goout[hidden] {
-  display: none;
-}
-/* How many points are loose in your hand right now (green once it's all in melds). */
-#game .tt-loose {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 4px 10px;
-  border-radius: var(--corner-m);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / 200px;
-  color: var(--ink);
-  font-weight: 800;
-  /* Not yet Note (15 px): on a phone held sideways "Left over: 20 pts" already runs out past the
-     chip at this size, and further at Note; to be worked out with the user (2026-11-28). */
-  font-size: 0.9rem;
-  text-shadow: none;
-  white-space: nowrap;
-  box-shadow: var(--laid);
-}
-#game .tt-loose:empty {
-  display: none;
-}
-#game .tt-loose.done {
-  --fc: var(--grass);
-  background: var(--grass) var(--grass-img) 0 0 / 200px;
-  color: #fff;
-}
-#game .tt-went-out {
-  color: var(--sunflower);
-}
-
-/* Cards already in a meld: tinted green all over (a strip of green felt along the bottom looked
-   like the table cutting the cards off). The tint shows on the strip of each overlapped card. */
-#game .tt-view .card.tt-meld::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: color-mix(in oklab, var(--mint) 60%, transparent);
-  mix-blend-mode: multiply;
-  pointer-events: none;
 }
 /* This round's wild rank (jokers are wild too, and say so themselves): a star on the card's
    top-left corner, sticking out past it a little (user, 2026-11-25), where it shows when the hand
@@ -1103,40 +973,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
   background: var(--sunflower);
   clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
 }
-/* The card just taken from the discards (it can't go straight back). */
-#game .tt-view .card.tt-took::before {
-  content: 'Taken';
-  position: absolute;
-  top: 52%;
-  left: 4%;
-  writing-mode: vertical-rl;
-  padding: 6px 1px;
-  border-radius: 6px;
-  --fc: var(--sunflower);
-  background: var(--sunflower) var(--sunflower-img) 0 0 / 200px;
-  color: var(--ink);
-  font: 800 10px var(--font);
-  box-shadow: var(--lift-0);
-}
-/* The card to throw away to go out. */
-#game .tt-hand .card.tt-goout-card {
-  box-shadow:
-    0 0 0 3px var(--sunflower),
-    var(--lift-2);
-}
-/* Dragging to rearrange: the held card follows the finger exactly. */
-#game .tt-hand .card {
-  touch-action: none;
-}
-#game .tt-hand.tt-dragging,
-#game .tt-hand.tt-dragging .card {
-  cursor: grabbing;
-}
-#game .tt-hand .card.tt-held {
-  transition: none;
-  box-shadow: var(--lift-3);
-}
-
 /* Between rounds: everyone's hand, melds first, then what's loose. */
 #game .tt-reveal {
   --cw: clamp(24px, 4.6vw, 36px);

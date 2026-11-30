@@ -80,7 +80,7 @@ export class SpadesTable implements View {
       {
         middle: TRICK_HTML,
         under: '<div class="ct-bids" role="group" aria-label="Your bid" hidden></div>',
-        pieces: '<div class="ct-teams" aria-live="polite"><div class="ct-team ct-us"></div><div class="ct-team ct-them"></div></div>',
+        pieces: '<div class="ct-teams" aria-live="polite"><div class="ct-chip ct-team ct-us"></div><div class="ct-chip ct-team ct-them"></div></div>',
       },
       () => this.layoutHand(),
     );

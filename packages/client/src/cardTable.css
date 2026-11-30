@@ -294,9 +294,10 @@
     box-shadow: var(--card-up);
   }
 }
-/* Cards passed to you: a sunflower "New" stuck on, up the strip of the card that shows. */
-#game .ct-hand .card.ct-new::after {
-  content: 'New';
+/* A sunflower sticker stuck on a card, up the strip of it that shows when the hand overlaps: "New"
+   on the cards passed to you (Hearts), "Taken" on the card you just took from the discards (Three
+   Thirteen: it can't go straight back). The longer word sits lower, clear of the card's corner. */
+#game .ct-hand .card:is(.ct-new, .ct-took)::after {
   position: absolute;
   top: 44%;
   left: 3px;
@@ -309,6 +310,47 @@
   color: var(--ink);
   font: 800 var(--type-note) / 1 var(--font);
   text-shadow: none;
+}
+#game .ct-hand .card.ct-new::after {
+  content: 'New';
+}
+#game .ct-hand .card.ct-took::after {
+  content: 'Taken';
+  top: auto;
+  bottom: 4px;
+}
+/* A hand you can put in any order (Three Thirteen): a finger on a card drags it, never the page,
+   and the card you hold follows it exactly, held up off the table (cardTable.ts spreadHand). */
+#game .ct-hand.ct-arrange .card {
+  touch-action: none;
+}
+#game .ct-hand.ct-dragging,
+#game .ct-hand.ct-dragging .card {
+  cursor: grabbing;
+}
+#game .ct-hand .card.ct-held {
+  transition: none;
+  box-shadow: var(--lift-3);
+}
+
+/* ------------------------------------------------------------------ chips
+
+   A chip of cream felt laid on the table, in Note: a game's own piece of news (Spades' Us and
+   Them, Three Thirteen's Left over). Each game and design gives it its place, width and lines. */
+
+#game .ct-chip {
+  border-radius: var(--corner-m);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  text-shadow: none;
+  font-size: var(--type-note);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+#game .ct-chip:empty {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ the four designs
@@ -691,23 +733,12 @@
   gap: 6px;
   pointer-events: none;
 }
+/* (A chip each: .ct-chip above.) */
 #game .ct-team {
   display: flex;
   flex-wrap: wrap;
   column-gap: 4px;
   padding: 4px 6px;
-  border-radius: var(--corner-m);
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-  color: var(--ink);
-  text-shadow: none;
-  font-size: var(--type-note);
-  line-height: 1.15;
-  white-space: nowrap;
-}
-#game .ct-team:empty {
-  display: none;
 }
 #game .ct-team-score {
   font-weight: 800;
@@ -805,4 +836,243 @@
 }
 #game .spades-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 164px;
+}
+
+/* ------------------------------------------------------------------ Three Thirteen
+
+   Three Thirteen is laid out as Hearts and Spades are, with the same places for the tags, your
+   hand and Scores. What it has of its own:
+     - The middle: which round and what's wild (Text, in the near-white of words on the table),
+       then the pile (a felt card back, how many are left on a white chip) and the top discard
+       side by side, the line saying what's happening, and Go out under it when you can (the one
+       main button). The pile you can take from, or the discards you can throw the lifted card
+       on, has a band of sunflower. Nothing in the middle moves when Go out comes and goes: it
+       keeps to the top of its room (to the right of the piles on a phone held sideways).
+     - Left over: a chip (.ct-chip) with the points still loose in your hand, "Left over: 25 pts",
+       mint once it's "All in melds", as the cards in a meld are tinted. It's 136 wide everywhere,
+       room for three figures: held upright (phone or tablet), at the foot of the middle over your
+       tag; on a phone held sideways, left of the piles; on a computer, left of your tag, as tall
+       as it.
+     - A player's tag says their points, or "Went out" during everyone's last turn. That's
+       shorter than Hearts' longest ("99 pts Passed"), so a name has more room (below).
+     - Your hand can be put in any order (.ct-arrange, above); the card you just took from the
+       discards wears a "Taken" sticker, and the card that would go out has a band of sunflower. */
+
+#game .tt-view .ct-mid {
+  justify-content: flex-start;
+}
+#game .ct-round {
+  flex: none;
+  width: 100%;
+  color: var(--table-words);
+  font-size: var(--type-text);
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+#game .ct-wild {
+  font-weight: 800;
+}
+#game .ct-wild::before {
+  content: ' · ';
+  font-weight: 400;
+}
+#game .ct-piles {
+  display: flex;
+  flex: none;
+  justify-content: center;
+}
+#game .ct-pile {
+  position: relative;
+  flex: none;
+  width: var(--cw);
+  height: var(--ch);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--cw) * 0.08);
+  background: none;
+  cursor: default;
+}
+#game .ct-pile .card {
+  position: relative;
+  top: 0;
+  left: 0;
+  display: block;
+}
+/* The pile: one of the user's felt card backs, which has its own border and corners. */
+#game .ct-back {
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+#game .ct-pile:is(.can-take, .can-drop) {
+  cursor: pointer;
+}
+#game .ct-pile.can-take .card,
+#game .ct-pile.can-drop :is(.card, .ct-empty) {
+  box-shadow:
+    0 0 0 3px var(--sunflower),
+    var(--lift-2);
+}
+@media (hover: hover) {
+  #game .ct-pile.can-take:hover .card {
+    transform: translateY(-6px);
+  }
+}
+/* How many are left in the pile, on a white chip over its corner (a count: Note). */
+#game .ct-count {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  min-width: 26px;
+  padding: 2px 6px;
+  border-radius: var(--corner-round);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  font: 800 var(--type-note) / 1.15 var(--font);
+  text-shadow: none;
+}
+/* No discards: the table a little darker where they go. */
+#game .ct-empty {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: rgb(var(--shade) / 0.16);
+}
+#game .tt-view .ct-action {
+  flex: none;
+}
+#game .ct-left {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 136px;
+  height: 28px;
+  padding: 0 8px;
+  pointer-events: none;
+}
+#game .ct-left b {
+  font-weight: 800;
+}
+#game .ct-left.ct-done {
+  --fc: var(--mint);
+  background: var(--mint) var(--mint-img) 0 0 / var(--paper-size);
+}
+/* Cards already in a meld: tinted mint all over (a strip of green along the bottom looked like the
+   table cutting the cards off). The tint shows on the strip of each overlapped card. (Before, not
+   after: the card's "after" is its sticker.) */
+#game .ct-hand .card.tt-meld::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* (Rounded as the card is: a wild card lets its star out past its edge, so it doesn't clip.) */
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--mint) 60%, transparent);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+/* The card to throw away to go out. */
+#game .ct-hand .card.tt-goout-card {
+  box-shadow:
+    0 0 0 3px var(--sunflower),
+    var(--lift-2);
+}
+
+/* A phone held upright: the round on one line, the piles (the trick's size) under it, the line
+   and Go out; Left over at the foot of the middle, over your tag. */
+#game .tt-view [data-design='small-upright'] .ct-mid {
+  padding-top: 6px;
+}
+#game [data-design='small-upright'] .ct-piles {
+  --cw: 64px;
+  --ch: 90px;
+  gap: 32px;
+  margin-bottom: 4px;
+}
+#game [data-design='small-upright'] .ct-left {
+  left: 112px;
+  top: calc(298px + var(--extra) / 2);
+}
+
+/* A phone on its side: the middle is wide and short, so the round, the piles (your hand's size)
+   and the line are one above the other, with Left over to the left of the piles and Go out to
+   their right, mirror images. */
+#game .tt-view [data-design='small-sideways'] .ct-mid {
+  gap: 6px;
+}
+#game [data-design='small-sideways'] .ct-piles {
+  --cw: 60px;
+  --ch: 84px;
+  gap: 30px;
+  margin-bottom: 4px;
+}
+#game .tt-view [data-design='small-sideways'] .ct-action {
+  position: absolute;
+  left: 343px;
+  top: 44px;
+}
+#game [data-design='small-sideways'] .ct-left {
+  left: 85px;
+  top: calc(104px + var(--extra) / 2);
+}
+
+/* Tablets and computers on their side: the piles your hand's size, in the column between the side
+   tags; Left over to the left of your tag, as tall as it and Scores. */
+#game .tt-view [data-design='large-sideways'] .ct-mid {
+  gap: 4px;
+}
+#game [data-design='large-sideways'] .ct-piles {
+  --cw: 80px;
+  --ch: 112px;
+  gap: 40px;
+  margin-bottom: 6px;
+}
+#game [data-design='large-sideways'] .ct-left {
+  left: 12px;
+  top: calc(320px + var(--extra));
+  height: 48px;
+}
+
+/* Tablets upright: the round on two lines (the middle is narrow and tall), the piles your hand's
+   size, the line and Go out; Left over at the foot of the middle, over your tag. */
+/* (Down far enough that the piles are level with the side tags.) */
+#game .tt-view [data-design='large-upright'] .ct-mid {
+  padding-top: 72px;
+  gap: 10px;
+}
+#game [data-design='large-upright'] .ct-round > * {
+  display: block;
+}
+#game [data-design='large-upright'] .ct-wild::before {
+  content: none;
+}
+#game [data-design='large-upright'] .ct-piles {
+  --cw: 88px;
+  --ch: 123px;
+  gap: 44px;
+  margin-bottom: 6px;
+}
+#game [data-design='large-upright'] .ct-left {
+  left: 232px;
+  top: calc(465px + var(--extra) / 2);
+}
+
+/* The names' room beside the longest points ("· 999 pts", or "· Went out"; and a computer's or
+   someone away's mark): more than in Hearts and Spades, so a long name keeps to one line more
+   often, and never shrinks mid-game. (Lines only: on a block the points have a line of their own.) */
+#game .tt-view [data-design='small-upright'] .ct-seat .ct-nm,
+#game .tt-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
+  max-inline-size: 140px;
+}
+#game .tt-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 165px;
+}
+#game .tt-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: 185px;
+}
+#game .tt-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 201px;
 }

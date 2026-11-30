@@ -164,9 +164,9 @@ Mahjong.
   2026-11-27: "we should probably move to two lines where necessary"; before that a name never
   wrapped). On a name tag the name is Text; a long one shrinks to Note and no further, then takes
   a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
-  both lines, so it keeps its size whoever sits down. Hearts' and Spades' tables work this way
-  now; the other games' tags and the score sheets still keep a name to one line (`fitOneLine`,
-  `fitScoreTable`) until they move to it. Names side by side share one size.
+  both lines, so it keeps its size whoever sits down. Hearts', Spades' and Three Thirteen's tables
+  work this way now; the other games' tags and the score sheets still keep a name to one line
+  (`fitOneLine`, `fitScoreTable`) until they move to it. Names side by side share one size.
 - **No technical words** (server, connection, permission, sync, host, guest). When something goes
   wrong, say what to do: "Your mic is blocked." with a button: "Show me how".
 - **No emoji in the interface.** They look different on every device. People's own messages can
@@ -217,8 +217,9 @@ Mahjong.
   keyboard behave, never the layout.
 - **A board too tight to reflow is drawn at a fixed size and scaled** to the screen, one design
   for each layout, as Mahjong is (user, 2026-11-27: it has been good there). The card games are
-  moving to it too, Hearts first (user, 2026-11-28), then Spades; Jigsaw and Tanks are decided
-  when we get to them. Ordinary pages (home, Your table, sheets) stretch.
+  moving to it too, Hearts first (user, 2026-11-28), then Spades and Three Thirteen; Dominoes is
+  next, and Jigsaw and Tanks are decided when we get to them. Ordinary pages (home, Your table,
+  sheets) stretch.
 - **Use one column on phones.** A desktop gets more room, not more things.
 - **Never arrange four things in a rotating pinwheel** (it can look like a swastika). Mirror them
   instead, the way a domino cross has mirrored arms. The one exception is Mahjong's wall (user,
@@ -317,21 +318,25 @@ game's file, and so does anything where a game departs from these rules on purpo
 
 - **Card and tile games (Hearts, Spades, Dominoes, Three Thirteen)** are played on the green card
   table.
-  - **The card table is drawn at four fixed sizes and scaled to fit** (user, 2026-11-28; Hearts
-    and Spades so far, the others to follow, `cardTable.ts` and `cardTable.css`). The four
-    designs are small upright (360 x 500), small sideways (640 x 300), large sideways (700 x 500)
-    and large upright (600 x 700), measured in the room the game has under the bar. A large
-    design is used when it fits at full size; otherwise a small one; if nothing fits, whichever
-    shrinks least. A bigger screen shows the design up to 1.4 times bigger, centred, with felt
-    round it; spare height becomes felt between the rows, never bigger gaps inside a piece.
-    Inside a design every size is a plain number or a named value, with nothing worked out from
-    the screen. Sheets that open over the table aren't scaled. In Hearts held sideways on a phone, your tag (name over points)
-    sits beside Scores, left of your hand.
+  - **The card table is drawn at four fixed sizes and scaled to fit** (user, 2026-11-28; Hearts,
+    Spades and Three Thirteen so far, Dominoes to follow, `cardTable.ts` and `cardTable.css`).
+    The four designs are small upright (360 x 500), small sideways (640 x 300), large sideways
+    (700 x 500) and large upright (600 x 700), measured in the room the game has under the bar.
+    A large design is used when it fits at full size; otherwise a small one; if nothing fits,
+    whichever shrinks least. A bigger screen shows the design up to 1.4 times bigger, centred,
+    with felt round it; spare height becomes felt between the rows, never bigger gaps inside a
+    piece. Inside a design every size is a plain number or a named value, with nothing worked out
+    from the screen. Sheets that open over the table aren't scaled. Held sideways on a phone, your
+    tag (name over points) sits beside Scores, left of your hand.
   - **Where the card games overlap they're one thing, not a copy each** (user, 2026-11-30): the
     table (`CardTable` in `cardTable.ts`: the stage, the four tags and their places, the line
-    saying what's happening, your tag and Scores, your hand) and the score sheet's box
-    (`sheetPanelHtml` in `scoreSheet.ts`). A game brings only what's its own: what lies in the
-    middle, the control under the line, and any piece of its own on the table.
+    saying what's happening, your tag and Scores, your hand, spread or dragged into a new order),
+    a chip of cream felt for a game's own news (`.ct-chip`: Spades' Us and Them, Three Thirteen's
+    Left over), a sunflower sticker up a card's strip ("New", "Taken"), and the score sheet's box
+    with what goes in it (`scoreSheet.ts`: the rows, you first and only the seats in the game; who
+    the table is waiting for between hands; Ready; who won; the game-over buttons). A game brings
+    only what's its own: what lies in the middle, the control under the line, and any piece of its
+    own on the table.
   - **Name tags** are felt laid flat on the table (they aren't buttons); whose turn it is gets
     sunflower. **Every tag is the same size, whatever the name** (user, 2026-11-20): a long name
     shrinks a little, then ends in "…". Tags never grow a third line: someone who dropped out
@@ -349,6 +354,14 @@ game's file, and so does anything where a game departs from these rules on purpo
     corner and Them its top-right one (2026-11-30, waiting for the user's say). While it's your
     turn to bid, the bid buttons (Nil, then 1 to 13, plain white buttons) sit in the middle under
     "How many tricks will you take?": five across held upright, seven across held sideways.
+  - **Three Thirteen** (2026-11-30): in the middle, the round and what's wild ("Round 3 of 11 ·
+    5s are wild", Text, in the near-white of words on the table), then the pile (a felt card back
+    with its count on a white chip) beside the top discard, the line, and Go out under it when you
+    can. A tag says the player's points, or "Went out" during everyone's last turn. Left over is a
+    chip 136 px wide ("Left over: 25 pts", mint once it's "All in melds"): held upright, phone or
+    tablet, at the foot of the middle over your tag; on a phone held sideways, left of the piles,
+    with Go out to their right; on a computer, left of your tag and as tall as it. Its own
+    decisions are in [its file](docs/design/three-thirteen.md).
   - **Other players' hands** aren't shown; the tags keep just the name and score.
   - **Your name and Scores** sit side by side, the same height. There's only ever one Scores
     button: after a hand, while you look at the board, it becomes a cobalt "Back to scores".
@@ -363,8 +376,9 @@ game's file, and so does anything where a game departs from these rules on purpo
     tag (in Dominoes) leaves out your tile count. Held upright, every tag is one line, and in
     Dominoes "Ends add up to" sits above your name; held sideways, the side tags are two lines
     (name, then the score), your hand runs along the bottom, with your name over Scores on its
-    left (Three Thirteen adds what's left over between them). Dominoes' tiles are a fifth
-    smaller there, with the total on their right. On tablets and computers the side players' tags
+    left (on the fixed card table, your tag sits beside Scores instead, and Three Thirteen's Left
+    over is a chip left of the piles). Dominoes' tiles are a fifth smaller there, with the total
+    on their right. On tablets and computers the side players' tags
     lie flat at the sides, as before.
 ## Where things live
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from '../src/scoreSheet';
+import { CLOSE_SCORES_HTML, gameOverActions, joinNames, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, waitingHtml, winTitle } from '../src/scoreSheet';
 
 /** The sheet's cells, read back from its HTML: each row's cells as [class, text]. */
 function cells(html: string) {
@@ -77,5 +77,71 @@ describe('the box a score sheet opens in, shared by every card and tile game', (
     expect(gameOverActions(false)).toBe('<button class="pc-btn pc-btn-plain" data-act="lobby" type="button">Switch game</button>');
     // A game's own button goes between them (Dominoes' See the board).
     expect(gameOverActions(true, '<b>Board</b>')).toMatch(/New game<\/button><b>Board<\/b><button[^>]*>Switch game/);
+  });
+});
+
+describe('the rows of a sheet with a row per player', () => {
+  it('come you first, then round the table in turn order', () => {
+    const seats = ['Jesse', 'Mom', 'Sam', 'Liz'].map((name) => ({ name }));
+    expect(seatOrder(seats, 2)).toEqual([2, 3, 0, 1]);
+    // Someone watching sees it from seat 0's place.
+    expect(seatOrder(seats, null)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('leave out the seats not in the game (a table that chose fewer players)', () => {
+    const seats = [{ playing: true }, { playing: false }, { playing: true }, { playing: false }];
+    expect(seatOrder(seats, 2)).toEqual([2, 0]);
+  });
+
+  it('hold each player’s name (made safe), points so far and total', () => {
+    const seats = [
+      { name: 'Jesse', score: 9 },
+      { name: '<b>Mom</b>', score: 4 },
+    ];
+    expect(seatRows(seats, [[5, 0], [9, 4]], 1)).toEqual([
+      { label: '&lt;b&gt;Mom&lt;/b&gt;', history: [0, 4], total: 4 },
+      { label: 'Jesse', history: [5, 9], total: 9 },
+    ]);
+  });
+});
+
+describe('between hands or rounds', () => {
+  const seats = (more: Record<number, object> = {}) =>
+    ['Tess', 'Sam', 'Liz', 'Robo'].map((name, i) => ({ name, bot: i === 3, away: false, playing: true, ...more[i] }));
+  const words = (html: string) => html.replace(/<[^>]+>/g, '');
+
+  it('joins names in a sentence', () => {
+    expect(joinNames([])).toBe('');
+    expect(joinNames(['Sam'])).toBe('Sam');
+    expect(joinNames(['Sam', 'Liz'])).toBe('Sam and Liz');
+    expect(joinNames(['Sam', 'Liz', 'Mory'])).toBe('Sam, Liz and Mory');
+  });
+
+  it('says who the table is waiting for once you’re ready (never the computers)', () => {
+    expect(words(waitingHtml(seats(), [0], 0))).toBe('Waiting for Sam and Liz…');
+    expect(words(waitingHtml(seats(), [0, 2], 0))).toBe('Waiting for Sam…');
+    expect(waitingHtml(seats(), [0, 1, 2], 0)).toBe('');
+    // Someone watching sees the same.
+    expect(words(waitingHtml(seats(), [1], null))).toBe('Waiting for Tess and Liz…');
+  });
+
+  it('names someone whose phone just dropped: the table waits a moment for them too', () => {
+    expect(words(waitingHtml(seats({ 1: { away: true } }), [0, 2], 0))).toBe('Waiting for Sam (dropped out)…');
+  });
+
+  it('before you’re ready, says who already is, or that everyone else is', () => {
+    expect(words(waitingHtml(seats(), [1], 0))).toBe('Sam is ready.');
+    expect(words(waitingHtml(seats(), [1, 2], 0))).toBe('Everyone else is ready.');
+    expect(waitingHtml(seats(), [], 0)).toBe('');
+  });
+
+  it('leaves out seats not in the game, and keeps names in one piece', () => {
+    expect(words(waitingHtml(seats({ 2: { playing: false, bot: true } }), [0], 0))).toBe('Waiting for Sam…');
+    expect(waitingHtml(seats(), [0], 0)).toBe('<p class="ht-wait">Waiting for <span class="pc-nw">Sam</span> and <span class="pc-nw">Liz</span>…</p>');
+  });
+
+  it('has Ready, greyed once you’ve said so', () => {
+    expect(readyButtonHtml('Ready for round 4', false)).toBe('<button class="pc-btn pc-btn-main" data-act="ready" type="button">Ready for round 4</button>');
+    expect(readyButtonHtml('Ready for hand 2', true)).toContain(' disabled>Ready for hand 2<');
   });
 });

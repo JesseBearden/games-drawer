@@ -115,7 +115,8 @@ export class CardStage {
  * your tag and Scores, your hand, and the score sheet's box (scoreSheet.ts). A game brings only
  * what's its own: what lies in the middle (the trick, the piles, the board), the control under the
  * line (its one main button, or Spades' bids), and any piece of its own on the stage (Spades' Us
- * and Them). Hearts and Spades are on it; Three Thirteen and Dominoes are to follow.
+ * and Them, Three Thirteen's Left over: chips, .ct-chip in cardTable.css). Hearts, Spades and
+ * Three Thirteen are on it; Dominoes is to follow.
  */
 
 /** The cards played this trick, each in its player's slot (Hearts, Spades). */
@@ -128,7 +129,7 @@ export interface TableParts {
   middle: string;
   /** Under that line: the game's one main button (Pass, Go out, Draw), or Spades' bids. */
   under?: string;
-  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them). */
+  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them, Three Thirteen's Left over). */
   pieces?: string;
   /** What the line says before the game's first word. */
   status?: string;
@@ -255,15 +256,48 @@ export function handSpacing(hand: HTMLElement, count: number) {
   return { cw, step, left0 };
 }
 
-/** Spreads your hand across the design's width for it. */
-export function spreadHand(hand: HTMLElement) {
+/** A card being dragged to a new place in your hand (Three Thirteen): which, and the place it would land in. */
+export interface HeldCard {
+  card: string;
+  at: number;
+}
+
+/**
+ * Spreads your hand across the design's width for it. `held`: a card you're dragging to a new
+ * place. It stays where your finger has it, on top, and the others close up round the place it
+ * would land.
+ */
+export function spreadHand(hand: HTMLElement, held: HeldCard | null = null) {
   const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
   if (!cards.length) return;
   const { step, left0 } = handSpacing(hand, cards.length);
-  cards.forEach((el, i) => {
-    el.style.left = `${left0 + i * step}px`;
-    el.style.zIndex = String(i + 1);
-  });
+  let slot = 0;
+  for (const el of cards) {
+    if (held && el.dataset.card === held.card) {
+      el.style.zIndex = '100';
+      continue;
+    }
+    if (held && slot === held.at) slot++;
+    el.style.left = `${left0 + slot * step}px`;
+    el.style.zIndex = String(slot + 1);
+    slot++;
+  }
+}
+
+/**
+ * The place in a hand of `count` (spread by handSpacing) that a dragged card's left edge at `x`
+ * (in the hand's own px) would land in: the nearest, never past either end.
+ */
+export function handSlot(x: number, spacing: { step: number; left0: number }, count: number) {
+  const i = spacing.step > 0 ? Math.round((x - spacing.left0) / spacing.step) : 0;
+  return Math.max(0, Math.min(count - 1, i));
+}
+
+/** Your hand with `card` moved to place `to` (the others keep their order). */
+export function moveCard<C>(cards: readonly C[], card: C, to: number): C[] {
+  const order = cards.filter((c) => c !== card);
+  order.splice(Math.max(0, Math.min(order.length, to)), 0, card);
+  return order;
 }
 
 /**

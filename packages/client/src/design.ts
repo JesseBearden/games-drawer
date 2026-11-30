@@ -22,8 +22,9 @@ import './jigsaw.css';
 import './tanks.css';
 import './felt.css';
 import type { MemberInfo } from '@tank/shared';
-import { cardHtml, fitOneLine, fitScoreTable, fitSeatText, notePx, scoreSheetHtml, seatNameHtml, seatRows, showTrick } from './heartsView';
-import { ttCardHtml } from './threeThirteenView';
+import { cardHtml, fitOneLine, fitScoreTable, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
+import { scoreSheetHtml, seatRows } from './scoreSheet';
+import { leftOver, ttCardHtml } from './threeThirteenView';
 import { teamChipHtml } from './spadesView';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
@@ -629,21 +630,23 @@ GROUPS.push(
     specs: [
       {
         title: 'A score chip',
-        about: 'Spades: each team’s score, its bags once it has any, and once play starts the tricks it has won of those it bid. Laid flat; on the table each design gives it a width, and on a phone held upright its parts take a line each.',
+        about: 'Spades: each team’s score, its bags once it has any, and once play starts the tricks it has won of those it bid. A chip of cream felt laid flat (.ct-chip, the same as Three Thirteen’s Left over); on the table each design gives it a width, and on a phone held upright its parts take a line each.',
         from: 'Built by teamChipHtml() in spadesView.ts; the chips around it are copied from spadesView.ts.',
         copied: true,
         stage: 'ds-baize',
-        html: `<div class="ct-teams"><div class="ct-team">${teamChipHtml('Us', { score: 120, bags: 0, bid: 4, tricks: 3 }, 'playing')}</div><div class="ct-team">${teamChipHtml('Them', { score: 85, bags: 2, bid: 5, tricks: 1 }, 'playing')}</div></div>`,
+        html: `<div class="ct-teams"><div class="ct-chip ct-team">${teamChipHtml('Us', { score: 120, bags: 0, bid: 4, tricks: 3 }, 'playing')}</div><div class="ct-chip ct-team">${teamChipHtml('Them', { score: 85, bags: 2, bid: 5, tricks: 1 }, 'playing')}</div></div>`,
         parts: [{ label: 'Score chip', sel: '.ct-team', text: [['Score', '.ct-team-score'], ['Tricks', '.ct-team-won']], corner: '' }],
       },
       {
         title: 'A status chip',
-        about: 'Three Thirteen: what’s left over in your hand, grass once it’s all in melds.',
-        from: copiedFrom('threeThirteenView.ts'),
+        about: 'Three Thirteen: the points still loose in your hand, mint once it’s all in melds (as the cards in a meld are tinted). The same cream chip as Spades’ Us and Them, 136 px wide on the table, room for three figures.',
+        from: 'Built by leftOver() in threeThirteenView.ts; the chip around it is copied from threeThirteenView.ts.',
         copied: true,
         stage: 'ds-baize',
-        html: '<div class="ds-row"><span class="tt-loose">Left over: 12 pts</span><span class="tt-loose done">All in melds</span></div>',
-        parts: [{ label: 'Status chip', sel: '.tt-loose', text: [['Words', '']], corner: '' }],
+        html: `<div class="ds-row">${[leftOver({ plan: { melds: [], loose: [], points: 135 }, phase: 'playing', cards: ['AS0'] }), leftOver({ plan: { melds: [], loose: [], points: 0 }, phase: 'playing', cards: ['AS0'] })]
+          .map((c) => `<div class="ct-chip ct-left${c!.done ? ' ct-done' : ''}">${c!.html}</div>`)
+          .join('')}</div>`,
+        parts: [{ label: 'Status chip', sel: '.ct-left', text: [['Words', '']], corner: '' }],
       },
       {
         title: 'A pop-up note',
@@ -862,10 +865,10 @@ GROUPS.push(
         from: `The back is feltBackHtml() in paperArt.ts. ${copiedFrom('threeThirteenView.ts (the pile)')}`,
         copied: true,
         stage: 'ds-baize hearts-view',
-        html: `<button class="tt-pile tt-stock" type="button" aria-label="The pile"><span class="card tt-back">${feltBackHtml(12)}</span><span class="tt-count">42</span></button>`,
+        html: `<button class="ct-pile ct-stock" type="button" aria-label="The pile"><span class="card ct-back">${feltBackHtml(12)}</span><span class="ct-count">42</span></button>`,
         parts: [
-          { label: 'Card back', sel: '.tt-back', skip: 'The back is the user’s art, with its own corners.' },
-          { label: 'Count chip', sel: '.tt-count', text: [['Number', '']], corner: '' },
+          { label: 'Card back', sel: '.ct-back', skip: 'The back is the user’s art, with its own corners.' },
+          { label: 'Count chip', sel: '.ct-count', text: [['Number', '']], corner: '' },
         ],
       },
       {

@@ -414,6 +414,7 @@ body {
 #game .tbtn.held,
 #game .ht-status,
 #game .ct-status,
+#game .ct-round,
 #game .dm-empty,
 #game .dm-info {
   text-shadow: 0 -1px 0 rgb(0 0 0 / 0.64);

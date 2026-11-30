@@ -6,9 +6,10 @@ import { escapeHtml, nameHtml } from './html';
 import { cardFaceSvg, suitSvg, SUIT_NAME, type Rank, type Suit } from './paperArt';
 import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
-import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
+import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
 import { AWAY_SVG, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
-export { scoreSheetHtml };
+// (Dominoes and Mahjong still take these from here.)
+export { scoreSheetHtml, seatRows };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -40,16 +41,6 @@ export function showTrick(root: HTMLElement, trick: readonly { seat: number; car
       here.map((t) => ({ key: t.card, className: cardClass(t.card, `played ${winner === t.seat ? 'winner' : ''}`), make: () => cardHtml(t.card) })),
     );
   }
-}
-
-/** A seat's name tag: its talking rings, the name, and words for computer players and people who are away. */
-/** Rows for a score sheet with one row per seat: you first, then in turn order. */
-export function seatRows(seats: { name: string; score: number }[], history: number[][], mySeat: number | null) {
-  const first = mySeat ?? 0;
-  return [0, 1, 2, 3].map((k) => {
-    const s = (first + k) % 4;
-    return { label: escapeHtml(seats[s].name), history: history.map((h) => h[s]), total: seats[s].score };
-  });
 }
 
 /** Score sheets: the names (one line each) shrink to fit if they must, sharing one size, then "…". */

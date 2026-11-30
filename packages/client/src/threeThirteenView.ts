@@ -1,11 +1,13 @@
+import './cardTable.css';
 import { CARD_SOUNDS } from './audio';
-import { isJoker, isWild, ttSuit, type GameServerMessage, type TTCard, type ThreeThirteenView } from '@tank/shared';
-import { fitScoreTable, fitSeatText, scoreSheetHtml, seatNameHtml } from './heartsView';
+import { isJoker, isWild, ttSuit, type GameServerMessage, type TTCard, type TTSeatView, type ThreeThirteenView } from '@tank/shared';
+import { fitScoreTable } from './heartsView';
 import { cardFaceSvg, feltBackHtml, type Rank, type Suit } from './paperArt';
 import { patchHtml, syncKeyed } from './dom';
 import { escapeHtml, nameHtml } from './html';
 import type { ShellApi, View } from './views';
-import { seatFelts } from './felts';
+import { CardTable, handSlot, handSpacing, moveCard, spreadHand } from './cardTable';
+import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, waitingHtml, winTitle } from './scoreSheet';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -15,7 +17,7 @@ const cardClass = (c: TTCard, extra: string) => `card s-${ttSuit(c)}${isJoker(c)
 /** How long to wait for the server to show a rearranged hand before believing it instead. */
 const ARRANGE_ECHO_MS = 1500;
 
-/** How far a press has to move before it's a drag rather than a tap. */
+/** How far a press has to move (on screen) before it's a drag rather than a tap. */
 const DRAG_PX = 8;
 
 /** "3s", "10s", "Jacks"… */
@@ -36,16 +38,86 @@ export function ttCardHtml(c: TTCard, round: number, extra = '') {
 }
 
 /**
- * Three Thirteen at a DOM table, laid out like Hearts (and sharing its styles): the pile and the
- * discards in the middle, your hand along the bottom. Drag cards to arrange them; tap one to lift
- * it, and tap it again (or the discards) to throw it away.
+ * Which round, and what's wild, over the piles: "Round 3 of 11 · 5s are wild". Two pieces, so a
+ * design can lay them on one line or two (cardTable.css).
+ */
+export function roundLineHtml(round: number, rounds: number, wild: number): string {
+  return `<span class="ct-round-n">Round ${round} of ${rounds}</span><b class="ct-wild">${wildName(wild)} are wild</b>`;
+}
+
+/**
+ * What a player's tag says after their name: their points, or "Went out" while everyone takes
+ * their last turn (their points can't change until the round is over, and the two together would
+ * leave a name too little room).
+ */
+export function seatLine(s: Pick<TTSeatView, 'score' | 'out'>): string {
+  return s.out ? '<span class="ct-badge">Went out</span>' : `${s.score} pts`;
+}
+
+/**
+ * The Left over chip (safe HTML): the points still loose in your hand ("Left over: 25 pts"), or
+ * "All in melds" (`done`, which turns the chip mint, like the cards in a meld). Nothing when you're
+ * watching or between rounds.
+ */
+export function leftOver(v: Pick<ThreeThirteenView, 'plan' | 'phase' | 'cards'>): { html: string; done: boolean } | null {
+  if (!v.plan || v.phase !== 'playing' || !v.cards.length) return null;
+  const n = v.plan.points;
+  // (One piece inside the chip, so the space after "Left over:" isn't lost.)
+  return n ? { html: `<span>Left over: <b>${n} ${n === 1 ? 'pt' : 'pts'}</b></span>`, done: false } : { html: '<span><b>All in melds</b></span>', done: true };
+}
+
+/**
+ * The line saying what's happening (safe HTML). Kept to two lines on the narrowest table, a phone
+ * held upright, with a 15-letter name: so after someone goes out it says whose last turn it is,
+ * and the tag of whoever went out says "Went out".
+ */
+export function statusHtml(v: ThreeThirteenView, lifted: boolean): string {
+  if (v.seat === null) return 'Watching. You’ll get a seat when one frees up.';
+  if (v.phase === 'roundEnd') return `Round ${v.round} done`;
+  if (v.phase !== 'playing' || v.turn === null) return '';
+  const last = v.outSeat !== null;
+  if (v.turn !== v.seat) return `${nameHtml(v.seats[v.turn].name)}’s ${last ? 'last turn' : 'turn'}`;
+  const turn = last ? 'Last turn' : 'Your turn';
+  if (v.step === 'draw') return `${turn}: take a card from the pile or the discards`;
+  if (v.goOut) return `${turn}: you can go out!`;
+  return `${turn}: ${lifted ? 'tap it again to throw it away' : 'tap a card to throw away'}`;
+}
+
+/** Between rounds, over the score sheet: everyone's hand (you first), melds first, then what's loose and what it cost. */
+export function revealHtml(v: ThreeThirteenView): string {
+  if (!v.result) return '';
+  let html = '<ul class="tt-reveal">';
+  for (const s of seatOrder(v.seats, v.seat)) {
+    const r = v.result[s];
+    const groups = r.melds.map((m) => `<span class="tt-group">${m.map((c) => ttCardHtml(c, v.round)).join('')}</span>`).join('');
+    const loose = r.loose.length ? `<span class="tt-group tt-left">${r.loose.map((c) => ttCardHtml(c, v.round)).join('')}</span>` : '';
+    const what = r.out ? 'went out' : r.points ? `+${r.points}` : 'all in melds';
+    html += `<li><div class="tt-who"><b class="pc-nm">${escapeHtml(s === v.seat ? 'You' : v.seats[s].name)}</b><span>${what}</span></div><div class="tt-cards">${groups}${loose}</div></li>`;
+  }
+  return html + '</ul>';
+}
+
+/** The middle of the table: the round and what's wild, then the pile and the discards side by side. */
+const MIDDLE_HTML = `
+          <div class="ct-round"></div>
+          <div class="ct-piles">
+            <button class="ct-pile ct-stock" type="button" aria-label="Take the top card from the pile"><span class="card ct-back" data-back=""></span><span class="ct-count"></span></button>
+            <button class="ct-pile ct-discard" type="button" aria-label="The discards"></button>
+          </div>`;
+
+/**
+ * Three Thirteen on the fixed card table (cardTable.ts), as Hearts and Spades are: one of four
+ * designs, scaled to fit the screen. The pile and the discards are in the middle, under the
+ * round and what's wild; Go out is under the line when you can; what's left over in your hand is a
+ * chip on the table. Drag cards to arrange them; tap one to lift it, and tap it again (or the
+ * discards) to throw it away.
  */
 export class ThreeThirteenTable implements View {
   readonly landscape = false;
   readonly helpHtml =
     '<p>Round 1 deals 3 cards, round 2 deals 4, up to 13. Jokers are always wild, and so is the card matching the number dealt (3s in round 1, Kings in round 11). Wild cards wear a small star.</p>' +
     '<p>On your turn, tap the pile or the discards to take a card. Then tap a card to lift it, and tap it again to throw it away (not the card you just took from the discards).</p>' +
-    '<p>Make sets (three or more of a kind) and runs (three or more in a row in one suit, Ace low). Cards already in a meld are tinted green, and the tag beside your name shows the points left over (what you’d score if the round ended now). When everything but one card fits, <b>Go out</b> lights up; everyone else then gets one last turn.</p>' +
+    '<p>Make sets (three or more of a kind) and runs (three or more in a row in one suit, Ace low). Cards already in a meld are tinted green, and the Left over chip on the table shows the points left over (what you’d score if the round ended now). When everything but one card fits, <b>Go out</b> lights up; everyone else then gets one last turn.</p>' +
     '<p>Drag your cards to arrange them however you like. Leftover cards count against you: Aces 1, number cards their number, J/Q/K 10, jokers 20. Lowest total after 11 rounds wins.</p>';
   private el = $('threethirteen-view');
   private view: ThreeThirteenView | null = null;
@@ -53,46 +125,45 @@ export class ThreeThirteenTable implements View {
   private pending = false;
   private readySent = false;
   private scoresOpen = false;
-  private speaking = new Set<string>();
   /** A press on a card in your hand: a tap, or (once it moves) a drag to rearrange. */
   private press: { id: number; card: TTCard; x: number; y: number; dragging: boolean; target: number } | null = null;
   /** The order you just dropped your cards into, until the server's answer shows it. */
   private arranged: { order: TTCard[]; until: number } | null = null;
-  private handObserver = new ResizeObserver(() => {
-    this.layoutHand();
-    fitSeatText(this.el);
-  });
+  /**
+   * The table every card game shares (cardTable.ts): the round and the piles in the middle, Go
+   * out under the line, and the Left over chip on the table.
+   */
+  private table: CardTable;
 
   constructor(private shell: ShellApi) {
-    this.el.hidden = false;
-    this.el.innerHTML = `
-      <div class="ht tt">
-        <div class="ht-seat ht-pos-2"></div>
-        <div class="ht-seat ht-pos-1"></div>
-        <div class="ht-seat ht-pos-3"></div>
-        <div class="ht-center">
-          <div class="tt-round"></div>
-          <div class="tt-piles">
-            <button class="tt-pile tt-stock" type="button" aria-label="Take the top card from the pile"><span class="card tt-back" data-back=""></span><span class="tt-count"></span></button>
-            <button class="tt-pile tt-discard" type="button" aria-label="The discards"></button>
-          </div>
-          <div class="ht-status" aria-live="polite">Dealing…</div>
-          <button class="pc-btn pc-btn-main tt-goout" type="button" hidden>Go out</button>
-        </div>
-        <div class="ht-mine"><div class="ht-seat ht-pos-0"></div><span class="tt-loose" aria-live="polite"></span><button class="ht-scores-btn pc-btn pc-btn-plain" type="button">Scores</button></div>
-        <div class="ht-hand tt-hand"></div>
-        <div class="ht-overlay" hidden></div>
-      </div>`;
+    this.table = new CardTable(
+      this.el,
+      {
+        middle: MIDDLE_HTML,
+        under: '<button class="pc-btn pc-btn-main ct-action" data-act="go-out" type="button" hidden>Go out</button>',
+        pieces: '<div class="ct-chip ct-left" aria-live="polite"></div>',
+      },
+      () => this.layoutHand(),
+    );
     this.el.addEventListener('click', this.onClick);
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement;
+    const hand = this.hand();
+    // (A hand you can rearrange: a finger on a card drags it, never the page.)
+    hand.classList.add('ct-arrange');
     hand.addEventListener('pointerdown', this.onDown);
     hand.addEventListener('pointermove', this.onMove);
     hand.addEventListener('pointerup', this.onUp);
     hand.addEventListener('pointercancel', this.onCancel);
     // iPhones sometimes never send the finger lifting; losing the pointer ends the drag too.
     hand.addEventListener('lostpointercapture', this.onCancel);
-    this.handObserver.observe(hand);
     shell.sfx.preloadSounds(CARD_SOUNDS);
+  }
+
+  private q<T extends HTMLElement = HTMLElement>(sel: string) {
+    return this.table.q<T>(sel);
+  }
+
+  private hand() {
+    return this.q('.ct-hand');
   }
 
   onGameMessage(m: GameServerMessage) {
@@ -120,21 +191,11 @@ export class ThreeThirteenTable implements View {
   }
 
   onSpeaking(aliases: Set<string>) {
-    this.speaking = aliases;
-    for (const el of this.el.querySelectorAll<HTMLElement>('.ht-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
+    this.table.onSpeaking(aliases);
   }
 
   resize() {
-    this.layoutHand();
-  }
-
-  /** Screen position (0 bottom, 1 left, 2 top, 3 right) of a seat. */
-  private pos(seat: number) {
-    return (seat - (this.view?.seat ?? 0) + 4) % 4;
-  }
-
-  private name(seat: number) {
-    return this.view!.seats[seat].name;
+    this.table.layout();
   }
 
   private myTurn() {
@@ -148,91 +209,61 @@ export class ThreeThirteenTable implements View {
     this.renderOverlay();
   }
 
-  /** Everything but your hand: name tags, the piles, the status line. */
+  /** Everything but your hand: the tags, the round, the piles, Go out, Left over and the line. */
   private renderTable() {
     const v = this.view;
     if (!v) return;
-    const q = <T extends HTMLElement>(sel: string) => this.el.querySelector(sel) as T;
-    q<HTMLElement>('.ht').dataset.phase = v.phase;
+    this.table.phase(v.phase);
 
-    let tagsChanged = false;
-    // Each player's own felt, the one their name has on Your table.
-    const felts = seatFelts(v.seats);
-    for (let seat = 0; seat < 4; seat++) {
-      const s = v.seats[seat];
-      const el = q<HTMLElement>(`.ht-pos-${this.pos(seat)}`);
-      // No card count (user, 2026-11-26): everyone holds the round's number, and on a phone the
-      // count left the name no room. The score stays, as in the other card games.
-      const detail = s.out ? ' · <b class="tt-went-out">Went out</b>' : '';
-      const changed = patchHtml(el, `${seatNameHtml(s.name, { bot: s.bot, away: s.away })}<div class="ht-score">${s.score} pts${detail}</div>`);
-      tagsChanged ||= changed;
-      el.dataset.felt = felts[seat];
-      el.classList.toggle('turn', v.turn === seat);
-      // A seat not in play (the table chose fewer players) keeps its place but shows nothing.
-      el.style.visibility = s.playing ? '' : 'hidden';
-      if (s.alias) el.dataset.alias = s.alias;
-      else delete el.dataset.alias;
-      el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
-    }
-    if (tagsChanged) fitSeatText(this.el);
+    // Each player's own felt, name and points. No card count (user, 2026-11-26): everyone holds
+    // the round's number. A seat not in play (the table chose fewer players) keeps its place but
+    // shows nothing.
+    this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat]));
 
-    patchHtml(q<HTMLElement>('.tt-round'), `Round ${v.round} of ${v.rounds} · <b>${wildName(v.wild)} are wild</b>`);
+    patchHtml(this.q('.ct-round'), roundLineHtml(v.round, v.rounds, v.wild));
     const mine = this.myTurn();
-    const stock = q<HTMLButtonElement>('.tt-stock');
-    stock.classList.toggle('can-take', mine && v.step === 'draw');
-    q<HTMLElement>('.tt-count').textContent = String(v.stock);
+    this.q('.ct-stock').classList.toggle('can-take', mine && v.step === 'draw');
+    this.q('.ct-count').textContent = String(v.stock);
     // This game's card back (the same for everyone at the table), drawn once per game.
-    const back = q<HTMLElement>('.tt-back');
+    const back = this.q('.ct-back');
     if (back.dataset.back !== String(v.back)) {
       back.dataset.back = String(v.back);
       back.innerHTML = feltBackHtml(v.back);
     }
-    const discard = q<HTMLButtonElement>('.tt-discard');
+    const discard = this.q('.ct-discard');
     const top = v.discardTop;
     syncKeyed(discard, [
       top
-        ? { key: cardKey(top, v.round), className: cardClass(top, 'tt-top'), make: () => ttCardHtml(top, v.round) }
-        : { key: 'empty', className: 'tt-empty', make: () => '<span></span>' },
+        ? { key: cardKey(top, v.round), className: cardClass(top, 'ct-top'), make: () => ttCardHtml(top, v.round) }
+        : { key: 'empty', className: 'ct-empty', make: () => '<span></span>' },
     ]);
     discard.classList.toggle('can-take', mine && v.step === 'draw' && !!v.discardTop);
     discard.classList.toggle('can-drop', mine && v.step === 'discard' && !!this.lifted);
     discard.setAttribute('aria-label', mine && v.step === 'discard' ? 'Throw the lifted card away' : 'Take the top discard');
 
-    const goOut = q<HTMLButtonElement>('.tt-goout');
+    const goOut = this.q<HTMLButtonElement>('.ct-action');
     goOut.hidden = !(mine && v.step === 'discard' && v.goOut);
     goOut.disabled = this.pending;
 
-    const loose = q<HTMLElement>('.tt-loose');
-    loose.textContent = v.plan && v.phase === 'playing' && v.cards.length ? (v.plan.points ? `Left over: ${v.plan.points} pts` : 'All in melds') : '';
-    loose.classList.toggle('done', !!v.plan && v.plan.points === 0 && v.cards.length > 0);
+    const left = leftOver(v);
+    const chip = this.q('.ct-left');
+    patchHtml(chip, left?.html ?? '');
+    chip.classList.toggle('ct-done', !!left?.done);
 
-    let text = '';
-    const out = v.outSeat;
-    const lastTurn = out !== null ? ' (last turn)' : '';
-    if (v.seat === null) text = 'Watching. You’ll get a seat when one frees up.';
-    else if (v.phase === 'playing') {
-      if (out !== null && out !== v.seat && v.turn !== v.seat) text = `${nameHtml(this.name(out))} went out! `;
-      if (mine) {
-        text = out !== null ? `${nameHtml(this.name(out))} went out. Your last turn: ` : 'Your turn: ';
-        if (v.step === 'draw') text += 'take a card from the pile or the discards.';
-        else if (v.goOut) text += 'you can go out!';
-        else if (this.lifted) text += 'tap it again to throw it away.';
-        else text += 'tap a card to throw away.';
-      } else if (v.turn !== null) text += `${nameHtml(this.name(v.turn))}’s turn${lastTurn}`;
-    } else if (v.phase === 'roundEnd') text = `Round ${v.round} done`;
-    patchHtml(q<HTMLElement>('.ht-status'), text);
+    this.table.status(statusHtml(v, !!this.lifted));
   }
 
   private renderHand() {
     const v = this.view;
     if (!v) return;
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement;
+    const hand = this.hand();
     const melded = new Set(v.plan?.melds.flat() ?? []);
     const classes = (c: TTCard) => {
       const cls: string[] = [];
       if (this.lifted === c) cls.push('raised');
       if (melded.has(c)) cls.push('tt-meld');
-      if (v.tookFromDiscard === c) cls.push('tt-took');
+      // (The card you just took from the discards: a "Taken" sticker, as Hearts' passed cards say "New".)
+      if (v.tookFromDiscard === c) cls.push('ct-took');
       if (v.goOut === c && !this.lifted) cls.push('tt-goout-card');
       return cls.join(' ');
     };
@@ -242,43 +273,19 @@ export class ThreeThirteenTable implements View {
     this.layoutHand();
   }
 
-  /** Where each card sits: spread to fit the width, overlapping as needed. */
-  private spacing(count: number) {
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement;
-    const first = hand.querySelector<HTMLElement>('.card');
-    const width = hand.clientWidth;
-    const cw = first?.offsetWidth || 60;
-    const step = count > 1 ? Math.min(cw * 0.72, (width - cw) / (count - 1)) : 0;
-    const left0 = Math.max(0, (width - (cw + step * (count - 1))) / 2);
-    return { cw, step, left0 };
-  }
-
+  /** Spread the hand to the design's width for it; while you drag a card, the others close up round where it would land. */
   private layoutHand() {
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement | null;
+    const hand = this.el.querySelector<HTMLElement>('.ct-hand');
     if (!hand) return;
-    const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
-    if (!cards.length) return;
-    const { step, left0 } = this.spacing(cards.length);
     const p = this.press?.dragging ? this.press : null;
-    // While dragging, the others close up around the spot the dragged card would land in.
-    let slot = 0;
-    cards.forEach((el) => {
-      if (p && el.dataset.card === p.card) {
-        el.style.zIndex = '100';
-        return;
-      }
-      if (p && slot === p.target) slot++;
-      el.style.left = `${left0 + slot * step}px`;
-      el.style.zIndex = String(slot + 1);
-      slot++;
-    });
+    spreadHand(hand, p && { card: p.card, at: p.target });
   }
 
   // ------------------------------------------------------------------ dragging and tapping
 
   private onDown = (e: PointerEvent) => {
     if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const el = (e.target as HTMLElement).closest<HTMLElement>('.tt-hand .card');
+    const el = (e.target as HTMLElement).closest<HTMLElement>('.ct-hand .card');
     if (!el || !this.view || this.view.seat === null) return;
     const cards = this.view.cards;
     this.press = { id: e.pointerId, card: el.dataset.card!, x: e.clientX, y: e.clientY, dragging: false, target: cards.indexOf(el.dataset.card!) };
@@ -290,22 +297,24 @@ export class ThreeThirteenTable implements View {
     if (!p || e.pointerId !== p.id) return;
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
+    const hand = this.hand();
     if (!p.dragging) {
       if (Math.hypot(dx, dy) < DRAG_PX) return;
       p.dragging = true;
-      this.el.querySelector('.tt-hand')!.classList.add('tt-dragging');
+      hand.classList.add('ct-dragging');
     }
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement;
     const el = hand.querySelector<HTMLElement>(`.card[data-card="${p.card}"]`);
     if (!el) return;
     const n = this.view!.cards.length;
-    const { cw, step, left0 } = this.spacing(n);
-    const x = e.clientX - hand.getBoundingClientRect().left - cw / 2;
+    const spacing = handSpacing(hand, n);
+    // The finger is on the screen; the hand is in the design's px, scaled to fit.
+    const scale = this.table.stage.scale || 1;
+    const x = (e.clientX - hand.getBoundingClientRect().left) / scale - spacing.cw / 2;
     // Follows the finger with no easing (the others still glide aside).
-    el.classList.add('tt-held');
+    el.classList.add('ct-held');
     el.style.left = `${x}px`;
-    el.style.transform = `translateY(${Math.min(0, dy)}px)`;
-    p.target = Math.max(0, Math.min(n - 1, step > 0 ? Math.round((x - left0) / step) : 0));
+    el.style.transform = `translateY(${Math.min(0, dy / scale)}px)`;
+    p.target = handSlot(x, spacing, n);
     this.layoutHand();
   };
 
@@ -313,8 +322,8 @@ export class ThreeThirteenTable implements View {
     const p = this.press;
     if (!p || e.pointerId !== p.id) return;
     this.press = null;
-    const hand = this.el.querySelector('.tt-hand') as HTMLElement;
-    hand.classList.remove('tt-dragging');
+    const hand = this.hand();
+    hand.classList.remove('ct-dragging');
     const el = hand.querySelector<HTMLElement>(`.card[data-card="${p.card}"]`);
     if (el) el.style.transform = '';
     if (!p.dragging) {
@@ -326,8 +335,7 @@ export class ThreeThirteenTable implements View {
     // everything now. A round that ended during the drag otherwise left no score sheet and no
     // Ready button: against computers nothing more ever arrives, and the game sat there.
     if (v.cards.includes(p.card)) {
-      const order = v.cards.filter((c) => c !== p.card);
-      order.splice(p.target, 0, p.card);
+      const order = moveCard(v.cards, p.card, p.target);
       if (order.join() !== v.cards.join()) {
         v.cards = order;
         this.arranged = { order, until: performance.now() + ARRANGE_ECHO_MS };
@@ -339,10 +347,10 @@ export class ThreeThirteenTable implements View {
 
   private onCancel = (e: PointerEvent) => {
     if (!this.press || e.pointerId !== this.press.id) return;
-    const el = this.el.querySelector<HTMLElement>(`.tt-hand .card[data-card="${this.press.card}"]`);
+    const el = this.el.querySelector<HTMLElement>(`.ct-hand .card[data-card="${this.press.card}"]`);
     if (el) el.style.transform = '';
     this.press = null;
-    this.el.querySelector('.tt-hand')!.classList.remove('tt-dragging');
+    this.hand().classList.remove('ct-dragging');
     this.render();
   };
 
@@ -387,20 +395,20 @@ export class ThreeThirteenTable implements View {
       this.renderOverlay();
       return;
     }
-    if (act === 'close-scores' || t.closest('.ht-scores-btn')) {
+    if (act === 'close-scores' || t.closest('.ct-scores')) {
       this.scoresOpen = act === 'close-scores' ? false : !this.scoresOpen;
       this.renderOverlay();
       return;
     }
-    if (t.closest('.tt-goout')) {
+    if (act === 'go-out') {
       if (v.goOut && !this.pending) this.throwAway(v.goOut);
       return;
     }
     if (!this.myTurn() || this.pending) return;
-    if (t.closest('.tt-stock') && v.step === 'draw') {
+    if (t.closest('.ct-stock') && v.step === 'draw') {
       this.pending = true;
       this.shell.sendGame({ t: 'tt-draw', from: 'stock' });
-    } else if (t.closest('.tt-discard')) {
+    } else if (t.closest('.ct-discard')) {
       if (v.step === 'draw' && v.discardTop) {
         this.pending = true;
         this.shell.sendGame({ t: 'tt-draw', from: 'discard' });
@@ -410,77 +418,35 @@ export class ThreeThirteenTable implements View {
 
   // ------------------------------------------------------------------ between rounds
 
+  /**
+   * The score sheet's box (scoreSheet.ts), as in every card game: between rounds everyone's hand
+   * comes first, then the sheet (headed Round), then who we're waiting for, and Ready.
+   */
   private renderOverlay() {
     const v = this.view;
     if (!v) return;
-    const box = this.el.querySelector('.ht-overlay') as HTMLElement;
+    const box = this.q('.ht-overlay');
     const show = v.phase !== 'playing' || this.scoresOpen;
     box.hidden = !show;
     if (!show) return;
-    let html = '<div class="ht-panel pc-sheet">';
-    if (v.phase === 'gameOver') {
-      const youWon = v.seat !== null && v.winners.includes(v.seat);
-      html += `<h2>${youWon ? 'You win!' : `${v.winners.map((i) => nameHtml(this.name(i))).join(' & ')} ${v.winners.length > 1 ? 'win' : 'wins'}!`}</h2>`;
-    } else if (v.phase === 'roundEnd') {
-      html += `<h2>Round ${v.round} done</h2>`;
-    } else {
-      html += '<h2>Scores</h2>';
-    }
-    if (v.result && v.phase !== 'playing') {
-      // Everyone's hand, melds first, then what's loose and what it cost.
-      html += '<ul class="tt-reveal">';
-      const order = this.inPlay();
-      for (const s of order) {
-        const r = v.result[s];
-        const groups = r.melds.map((m) => `<span class="tt-group">${m.map((c) => ttCardHtml(c, v.round)).join('')}</span>`).join('');
-        const loose = r.loose.length ? `<span class="tt-group tt-left">${r.loose.map((c) => ttCardHtml(c, v.round)).join('')}</span>` : '';
-        const what = r.out ? 'went out' : r.points ? `+${r.points}` : 'all in melds';
-        html += `<li><div class="tt-who"><b class="pc-nm">${escapeHtml(s === v.seat ? 'You' : this.name(s))}</b><span>${what}</span></div><div class="tt-cards">${groups}${loose}</div></li>`;
-      }
-      html += '</ul>';
-    }
-    const rows = this.inPlay().map((s) => ({ label: escapeHtml(v.seats[s].name), history: v.history.map((h) => h[s]), total: v.seats[s].score }));
-    html += scoreSheetHtml(rows, v.phase !== 'playing', 'Round');
-    html += `<p class="pc-small">Lowest total after ${v.rounds} rounds wins.</p>`;
-    if (v.phase === 'roundEnd') {
-      const wait = this.waitText();
-      if (wait) html += `<p class="dm-wait">${wait}</p>`;
-    }
-    html += '<div class="actions">';
-    if (v.phase === 'gameOver') {
-      if (v.seat !== null) html += '<button class="pc-btn pc-btn-main" data-act="again" type="button">New game</button>';
-      html += '<button class="pc-btn pc-btn-plain" data-act="lobby" type="button">Switch game</button>';
-    } else if (v.phase === 'roundEnd') {
-      if (v.seat !== null && !v.ready.includes(v.seat)) {
-        html += `<button class="pc-btn pc-btn-main" data-act="ready" type="button"${this.readySent ? ' disabled' : ''}>Ready for round ${v.round + 1}</button>`;
-      }
-    } else if (this.scoresOpen) {
-      html += '<button class="pc-btn pc-btn-main" data-act="close-scores" type="button">Close</button>';
-    }
-    html += '</div></div>';
+    let title = 'Scores';
+    if (v.phase === 'gameOver') title = winTitle(v.seat !== null && v.winners.includes(v.seat), v.winners.map((i) => nameHtml(v.seats[i].name)));
+    else if (v.phase === 'roundEnd') title = `Round ${v.round} done`;
+    let actions = '';
+    if (v.phase === 'gameOver') actions = gameOverActions(v.seat !== null);
+    else if (v.phase === 'roundEnd') {
+      if (v.seat !== null && !v.ready.includes(v.seat)) actions = readyButtonHtml(`Ready for round ${v.round + 1}`, this.readySent);
+    } else if (this.scoresOpen) actions = CLOSE_SCORES_HTML;
+    const html = sheetPanelHtml({
+      title,
+      before: v.phase !== 'playing' ? revealHtml(v) : '',
+      sheet: scoreSheetHtml(seatRows(v.seats, v.history, v.seat), v.phase !== 'playing', 'Round'),
+      note: `Lowest total after ${v.rounds} rounds wins.`,
+      after: v.phase === 'roundEnd' ? waitingHtml(v.seats, v.ready, v.seat) : '',
+      actions,
+    });
     patchHtml(box, html);
     fitScoreTable(box);
-  }
-
-  /** The seats in play, you first, then in turn order. */
-  private inPlay(): number[] {
-    const v = this.view!;
-    return [0, 1, 2, 3].map((k) => ((v.seat ?? 0) + k) % 4).filter((s) => v.seats[s].playing);
-  }
-
-  /**
-   * People at the table we're waiting on before the next round (not computers). Someone whose
-   * phone has just dropped is waited for too, for a few seconds until the computer takes over
-   * (the server's rule), so they're named rather than "Everyone else is ready" looking stuck.
-   */
-  private waitText(): string {
-    const v = this.view!;
-    const waiting = v.seats.flatMap((s, i) => (!s.bot && !v.ready.includes(i) ? [i] : []));
-    const mine = v.seat !== null && waiting.includes(v.seat);
-    const others = waiting.filter((i) => i !== v.seat).map((i) => nameHtml(this.name(i)) + (v.seats[i].away ? ' (dropped out)' : ''));
-    if (!mine) return others.length ? `Waiting for ${joinNames(others)}…` : '';
-    if (!others.length) return 'Everyone else is ready.';
-    return '';
   }
 
   private sounds(prev: ThreeThirteenView | null, v: ThreeThirteenView) {
@@ -497,13 +463,13 @@ export class ThreeThirteenTable implements View {
   }
 
   dispose() {
-    this.handObserver.disconnect();
+    const hand = this.hand();
+    hand.removeEventListener('pointerdown', this.onDown);
+    hand.removeEventListener('pointermove', this.onMove);
+    hand.removeEventListener('pointerup', this.onUp);
+    hand.removeEventListener('pointercancel', this.onCancel);
+    hand.removeEventListener('lostpointercapture', this.onCancel);
     this.el.removeEventListener('click', this.onClick);
-    this.el.hidden = true;
-    this.el.innerHTML = '';
+    this.table.dispose();
   }
-}
-
-function joinNames(names: string[]): string {
-  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
