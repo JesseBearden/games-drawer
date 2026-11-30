@@ -16,15 +16,15 @@ site code was written for them.
 | `6a-two-page-flow-mock.webp` | First mock: pick on one page, the clip and choices on a second. **Superseded.** |
 | `6b-set-up-pages-mock.webp` | First mock's set-up pages. **Superseded**: the get-ready page below has no clip. |
 | `7a-clip-on-your-table-mock.webp` | Second mock, phone. **The one to build from** (user: "Oh, I like the look"). |
-| `7b-clip-on-your-table-laptop-mock.webp` | Second mock, Your table on a laptop. **Superseded** by the laptop layout below. |
+| `7b-clip-on-your-table-laptop-mock.webp` | Second mock, Your table on a laptop. **Superseded** by `8`. |
+| `8-your-table-laptop-mock.webp` | Mock "D" (2026-11-30, drawn in the MacBook session), Your table on a laptop, 1280 × 800 with Messages open. **The one to build from** on a laptop. Mahjong's clip is a still. |
 
 Where the second mock is out of date:
 
 - It shows a get-ready page for Tanks. Tanks gets none: Play Tanks starts the game.
 - It shows the red "Turn on mic" inside the page. That one goes for now; the one in the menu stays.
 - Its laptop picture (7b) puts the clip card beside the tiles. The laptop layout decided on
-  2026-11-30 is different, and its picture (mock "D", drawn in the MacBook session) is not in this
-  folder yet.
+  2026-11-30 is different: see `8-your-table-laptop-mock.webp`.
 
 ## The stages
 
@@ -84,7 +84,6 @@ Where the second mock is out of date:
 
 ## Still open
 
-- The picture of the laptop Your table (mock "D") is to be added to this folder.
 - The clips themselves: none exist yet. They must be served from the site itself, because `/privacy`
   says the browser contacts nobody else.
 - Parked, not for now: a "roulette" when people pick different games.
