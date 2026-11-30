@@ -708,7 +708,7 @@ GROUPS.push(
     specs: [
       {
         title: 'The menu',
-        about: 'A felt sheet over the dimmed table, with its title and Close on a raised strip of kraft. Thin strips of kraft lie between its parts; your own tag is a button here (tap it to change your name).',
+        about: 'A felt sheet over the dimmed table, with its title and Close on a raised strip of kraft. Narrow cuts in the felt lie between its parts; your own tag is a button here (tap it to change your name).',
         from: `${copiedFrom('index.html (the menu)')} The name tags are built by memberTagHtml() and inviteTagHtml() in lobby.ts.`,
         copied: true,
         stage: 'ds-baize is-flush',
@@ -740,7 +740,7 @@ GROUPS.push(
           { label: 'Close', sel: '.sheet-top .pc-btn', text: [['Words', '']], corner: '' },
           { label: 'Menu rows', sel: '.sheet-body .pc-btn', text: [['Words', '']], corner: '' },
           { label: 'Your own tag', sel: '.pc-tag.is-editable', text: [['Name', '.pc-nm'], ['Note', '.pc-note']], corner: '' },
-          { label: 'Strips between parts', sel: '.sheet-part', corner: '::before' },
+          { label: 'Cuts between parts', sel: '.sheet-part', corner: '::before' },
         ],
       },
       {

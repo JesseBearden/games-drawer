@@ -874,8 +874,11 @@
     scrollbar-color: var(--line) rgb(var(--shade) / 0.08);
   }
 }
-/* Between the menu's parts: a thin strip of felt laid across, in place of headings (user,
-   2026-11-25: "Sound" seemed to head Full screen and Game Rules too). */
+/* Between the menu's parts: a narrow trench cut into the felt, in place of headings (user,
+   2026-11-25: "Sound" seemed to head Full screen and Game Rules too). Cut the way the volume
+   slider's groove is, a shadow along its top wall and light catching its bottom lip, so the
+   sheet's own felt shows at the bottom of it. It was a thin strip of kraft laid across (user,
+   2026-11-30: try a cut instead, to see how it looks). */
 .has-top .sheet-part {
   position: relative;
   padding-top: 18px;
@@ -886,11 +889,10 @@
   top: 2px;
   left: 0;
   right: 0;
-  height: 5px;
-  border-radius: 3px;
-  --fc: var(--line);
-  background: var(--line) var(--line-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
+  height: 4px;
+  border-radius: var(--corner-round);
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(255 255 255 / 0.35);
 }
 .menu-fullscreen {
   display: grid;
