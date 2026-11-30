@@ -309,7 +309,7 @@ export class ThreeThirteenTable implements View {
     const spacing = handSpacing(hand, n);
     // The finger is on the screen; the hand is in the design's px, scaled to fit.
     const scale = this.table.stage.scale || 1;
-    const x = (e.clientX - hand.getBoundingClientRect().left) / scale - spacing.cw / 2;
+    const x = this.table.stage.point(hand, e.clientX, e.clientY).x - spacing.cw / 2;
     // Follows the finger with no easing (the others still glide aside).
     el.classList.add('ct-held');
     el.style.left = `${x}px`;

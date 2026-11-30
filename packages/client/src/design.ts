@@ -28,6 +28,7 @@ import { leftOver, ttCardHtml } from './threeThirteenView';
 import { teamChipHtml } from './spadesView';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
+import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
 import { inviteTagHtml, memberTagHtml } from './lobby';
 import { colorCss, escapeHtml } from './html';
@@ -395,6 +396,18 @@ const GROUPS: Group[] = [
         html: '<button type="button" class="pc-link">Change</button>',
         parts: [{ label: 'Link', sel: '.pc-link', text: [['Words', '']] }],
       },
+      {
+        title: 'Scores, and Back to scores',
+        about: 'The one Scores button beside your name at a card table. After a hand, while you look at the board with the sheet put away (Dominoes), it’s the main button: Back to scores, on two lines, in the same place and size (80 × 48 here, as on a phone held upright).',
+        from: `CardTable.scoresButton() in cardTable.ts. ${copiedFrom('cardTable.ts (the button, sized as its design places it)')}`,
+        copied: true,
+        stage: 'ds-baize',
+        html: '<div class="ds-row"><button class="ct-scores pc-btn pc-btn-plain ds-scores" type="button">Scores</button><button class="ct-scores pc-btn pc-btn-main ct-scores-back ds-scores" type="button">Back to scores</button></div>',
+        parts: [
+          { label: 'Scores', sel: '.ct-scores:not(.ct-scores-back)', text: [['Words', '']], corner: '' },
+          { label: 'Back to scores', sel: '.ct-scores-back', text: [['Words', '']], corner: '' },
+        ],
+      },
     ],
   },
   {
@@ -649,6 +662,20 @@ GROUPS.push(
         parts: [{ label: 'Status chip', sel: '.ct-left', text: [['Words', '']], corner: '' }],
       },
       {
+        title: 'Ends add up to',
+        about: 'Dominoes: what the open ends add up to, and in a game for two or three how many tiles are left to draw. The same cream chip, 136 px wide.',
+        from: 'Built by endsChipHtml() in dominoesView.ts; the chip around it is copied from dominoesView.ts.',
+        copied: true,
+        stage: 'ds-baize',
+        html: `<div class="ds-row">${[4, 2]
+          .map((players) =>
+            endsChipHtml({ phase: 'playing', count: 15, boneyard: 13, seats: [0, 1, 2, 3].map((i) => ({ name: '', alias: null, color: 0, bot: false, away: false, score: 0, tiles: 7, playing: i < players })) }),
+          )
+          .map((html) => `<div class="ct-chip dm-ends">${html}</div>`)
+          .join('')}</div>`,
+        parts: [{ label: 'Ends chip', sel: '.dm-ends', text: [['Words', '']], corner: '' }],
+      },
+      {
         title: 'A pop-up note',
         about: 'Someone arriving, or a message while Messages is closed. It goes by itself (held still here).',
         from: copiedFrom('shell.ts (note)'),
@@ -877,20 +904,24 @@ GROUPS.push(
         from: `Built by tileSvg() in dominoLayout.ts. ${copiedFrom('dominoesView.ts (the hand)')}`,
         copied: true,
         stage: 'ds-baize hearts-view dominoes-view',
-        html: `<div class="ht-hand dm-hand my-turn"><div class="dm-hand-tiles">${handTile(3, 5, 'legal')}${handTile(1, 6, 'legal raised')}${handTile(0, 2, 'illegal')}</div></div>`,
+        html: `<div class="ct-hand my-turn ds-dm-hand">${handTile(3, 5, 'legal')}${handTile(1, 6, 'legal raised')}${handTile(0, 2, 'illegal')}</div>`,
         parts: [{ label: 'Domino', sel: '.dm-tile', skip: TILE_SKIP }],
       },
       {
         title: 'Dominoes lying down, on the table',
-        about: 'A line with a double crosswise. The tile just played keeps a sunflower edge.',
+        about: 'A line with a double crosswise. The tile just played keeps a sunflower edge; where a picked tile can go is dashed cobalt.',
         from: `Built by tileSvg() in dominoLayout.ts. ${copiedFrom('dominoesView.ts (the board)')}`,
         copied: true,
         stage: 'ds-baize hearts-view dominoes-view',
         html: `<div class="dm-board ds-board"><div class="dm-window"><div class="dm-layout">
           <div class="dm-tile dm-placed" style="left:0px;top:28px;width:80px;height:40px">${tileSvg(2, 4, true)}</div>
           <div class="dm-tile dm-placed dm-last" style="left:80px;top:8px;width:40px;height:80px">${tileSvg(4, 4, false)}</div>
+          <div class="dm-ghost h" style="left:120px;top:28px;width:80px;height:40px">${tileSvg(4, 1, true)}</div>
         </div></div></div>`,
-        parts: [{ label: 'Domino', sel: '.dm-tile', skip: TILE_SKIP }],
+        parts: [
+          { label: 'Domino', sel: '.dm-tile', skip: TILE_SKIP },
+          { label: 'Where it can go', sel: '.dm-ghost', skip: 'A spot’s corner is a share of the tile’s own width, as a tile’s is.' },
+        ],
       },
       {
         title: 'Mahjong tiles, face up',

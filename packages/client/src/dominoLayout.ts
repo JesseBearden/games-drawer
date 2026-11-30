@@ -186,6 +186,61 @@ export function ghostSpot(l: Layout, move: Move, seat: number, limits?: { across
   return after.find((s) => s.tile === move.tile) ?? after[before] ?? null;
 }
 
+// ------------------------------------------------------------------ the board on the table
+
+/*
+ * The board is part of the card table's fixed design (cardTable.ts), so everything here is in the
+ * design's px: the board's own room inside the design (never the window's), and a pointer's place
+ * once CardStage.point has taken the stage's scale out of it.
+ */
+
+/** How the board is zoomed and moved: a scale on top of the fitted board (1 shows all of it), and an offset in the board's px. */
+export interface Camera {
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+/**
+ * The tiles fitted to the board's room, `w` × `h`: how big half a domino is (never more than
+ * `most`), and where the first tile's middle (unit 0, 0) goes so they sit in the middle of it.
+ */
+export function fitBoard(b: ReturnType<typeof bounds>, w: number, h: number, most: number) {
+  const unit = Math.min(most, w / (b.maxX - b.minX + 1), h / (b.maxY - b.minY + 1));
+  return { unit, ox: (w - (b.maxX - b.minX) * unit) / 2 - b.minX * unit, oy: (h - (b.maxY - b.minY) * unit) / 2 - b.minY * unit };
+}
+
+/** Zoomed to `z`, the point of the board under (x, y) staying under it: the mouse wheel, or a trackpad pinch, round the pointer. */
+export function zoomAround(c: Camera, x: number, y: number, z: number): Camera {
+  return { zoom: z, panX: x - ((x - c.panX) / c.zoom) * z, panY: y - ((y - c.panY) / c.zoom) * z };
+}
+
+/**
+ * A pinch: `start` is the camera, and the spot between the fingers, when they landed; `now` is
+ * where that spot is now. Zoomed to `z`, the point of the board that was between them is still.
+ */
+export function pinchTo(start: Camera & { x: number; y: number }, now: { x: number; y: number }, z: number): Camera {
+  return { zoom: z, panX: now.x - ((start.x - start.panX) / start.zoom) * z, panY: now.y - ((start.y - start.panY) / start.zoom) * z };
+}
+
+/** Kept to a board `w` × `h`: zoomed no further than `most` (a hair over 1 is 1), and never panned off into nothing. */
+export function clampCamera(c: Camera, w: number, h: number, most: number): Camera {
+  const zoom = Math.min(most, c.zoom);
+  if (zoom < 1.02) return { zoom: 1, panX: 0, panY: 0 };
+  return { zoom, panX: Math.min(0, Math.max(w * (1 - zoom), c.panX)), panY: Math.min(0, Math.max(h * (1 - zoom), c.panY)) };
+}
+
+/**
+ * Where the table's cloth goes, along one side, so it zooms and pans with the tiles as if you
+ * leant in over a real table. `origin` is the board's edge from the game's (on screen), `pan` the
+ * board's (the design's px, which the stage draws `scale` times bigger). A point of the cloth at x
+ * shows where the tiles' own point there went, origin + pan·scale + zoom·(x − origin): the
+ * cloth's offset is origin·(1 − zoom) + pan·scale.
+ */
+export function feltOffset(origin: number, zoom: number, pan: number, scale: number) {
+  return origin * (1 - zoom) + pan * scale;
+}
+
 /** Bounds of a set of spots, in units. */
 export function bounds(spots: TileSpot[]) {
   let minX = Infinity;

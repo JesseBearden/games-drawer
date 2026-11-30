@@ -59,6 +59,16 @@ export function cardDesignFor(w: number, h: number, designs: readonly CardDesign
 }
 
 /**
+ * A point on screen (a pointer's clientX and clientY) in the design's px, measured from `box`'s
+ * top-left corner (an element on the stage, as getBoundingClientRect has it on screen). The stage
+ * is drawn `scale` times its design's size, so a finger that moves 14 px across a table drawn 1.4
+ * times its size has moved 10 of the design's px.
+ */
+export function designPoint(box: { left: number; top: number }, clientX: number, clientY: number, scale: number) {
+  return { x: (clientX - box.left) / scale, y: (clientY - box.top) / scale };
+}
+
+/**
  * Lays a fixed design out on the screen: picks the design for the view's size, gives the stage
  * that size and scales it (2D only, nothing that would make the browser stretch a stored picture
  * of it, so words stay sharp when it's scaled up). Centred across, with felt either side; height to
@@ -105,6 +115,15 @@ export class CardStage {
     this.stage.dataset.design = d.name;
     return changed;
   }
+
+  /**
+   * Where a pointer is, in `el`'s own px (the design's): what a drag, a pinch or a mouse wheel on
+   * a piece of the stage works from (Three Thirteen's hand, Dominoes' board). Pointer events say
+   * where on the screen; the pieces are placed in the design's px, which the stage scales.
+   */
+  point(el: Element, clientX: number, clientY: number) {
+    return designPoint(el.getBoundingClientRect(), clientX, clientY, this.scale || 1);
+  }
 }
 
 // ------------------------------------------------------------------ the table every card game shares
@@ -115,8 +134,8 @@ export class CardStage {
  * your tag and Scores, your hand, and the score sheet's box (scoreSheet.ts). A game brings only
  * what's its own: what lies in the middle (the trick, the piles, the board), the control under the
  * line (its one main button, or Spades' bids), and any piece of its own on the stage (Spades' Us
- * and Them, Three Thirteen's Left over: chips, .ct-chip in cardTable.css). Hearts, Spades and
- * Three Thirteen are on it; Dominoes is to follow.
+ * and Them, Three Thirteen's Left over, Dominoes' Ends add up to: chips, .ct-chip in
+ * cardTable.css). Hearts, Spades, Three Thirteen and Dominoes are all on it.
  */
 
 /** The cards played this trick, each in its player's slot (Hearts, Spades). */
@@ -127,9 +146,9 @@ export const TRICK_HTML =
 export interface TableParts {
   /** The middle of the table, above the line saying what's happening: TRICK_HTML, the piles, the board. */
   middle: string;
-  /** Under that line: the game's one main button (Pass, Go out, Draw), or Spades' bids. */
+  /** Under that line: the game's one main button (Pass, Go out, Draw a tile), or Spades' bids. */
   under?: string;
-  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them, Three Thirteen's Left over). */
+  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them, Three Thirteen's Left over, Dominoes' Ends add up to). */
   pieces?: string;
   /** What the line says before the game's first word. */
   status?: string;
@@ -237,6 +256,20 @@ export class CardTable {
   /** The line saying what's happening (safe HTML). */
   status(html: string) {
     patchHtml(this.q('.ct-status'), html);
+  }
+
+  /**
+   * The one Scores button beside your tag (DESIGN.md: there's only ever one). `back`: you're
+   * looking at the table with the sheet put away after a hand (Dominoes' See the board), so it's
+   * the cobalt Back to scores, on two lines where the button is too narrow for one.
+   */
+  scoresButton(back: boolean) {
+    const b = this.q('.ct-scores');
+    const label = back ? 'Back to scores' : 'Scores';
+    if (b.textContent !== label) b.textContent = label;
+    b.classList.toggle('pc-btn-main', back);
+    b.classList.toggle('pc-btn-plain', !back);
+    b.classList.toggle('ct-scores-back', back);
   }
 
   dispose() {

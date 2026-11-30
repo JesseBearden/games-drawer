@@ -8,7 +8,7 @@ import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
 import { AWAY_SVG, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
-// (Dominoes and Mahjong still take these from here.)
+// (Mahjong still takes these from here.)
 export { scoreSheetHtml, seatRows };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

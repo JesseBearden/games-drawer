@@ -353,6 +353,15 @@
   display: none;
 }
 
+/* Scores, while you look at the table with the sheet put away after a hand (Dominoes' See the
+   board): the cobalt "Back to scores" (CardTable.scoresButton). Every design's Scores is too
+   narrow for it on one line, so it takes two, in the same place and size. */
+#game .ct-scores.ct-scores-back {
+  padding: 4px 6px;
+  line-height: 1.15;
+  text-align: center;
+}
+
 /* ------------------------------------------------------------------ the four designs
 
    The tags' name room (max-inline-size) leaves room for the mark and the longest points
@@ -1074,5 +1083,372 @@
   max-inline-size: 185px;
 }
 #game .tt-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 201px;
+}
+
+/* ------------------------------------------------------------------ Dominoes
+
+   Dominoes is laid out as the card games are, with the same places for the tags, your tag and
+   Scores. What it has of its own:
+     - The middle is the board: the line of tiles, bent at the table's edges and shrunk to fit its
+       room (dominoLayout.ts), which a pinch, the mouse wheel or a controller zooms and a finger
+       drags (dominoesView.ts). The board is felt, so it takes the spare height too: the middle
+       runs from below the player across to above your tag. Under the board, only when there's
+       news, the line ("Nothing fits: draw a tile"), and Draw a tile when you have to.
+     - Ends add up to: a chip (.ct-chip), with the tiles left to draw on a second line in a game
+       with a boneyard (two or three players). 136 wide, as Three Thirteen's Left over is, and in
+       its places: held upright (phone or tablet) at the foot of the middle, over your tag, the
+       board stopping short of it; on a computer, left of your tag and as tall as it. On a phone
+       held sideways the middle is too short to share, so it's right of your tiles, which are a
+       size smaller there (as before the fixed table: user, 2026-11-22).
+     - Your tiles stand in a row in the middle of the hand, as big as the design has room for
+       seven, and shrink evenly once there are more than fit (a hand only grows by drawing).
+     - A player's tag says their points and tiles ("120 pts · 7 tiles"); yours leaves out the
+       tiles (they're right there). The longest, "· 250 pts · 14 tiles", is longer than Hearts'
+       points, so a name has a little less room where they share a line (below).
+     - After a hand you can put the sheet away and look at the board: Scores becomes Back to
+       scores (.ct-scores-back, above). */
+
+#game .dominoes-view .ct-mid {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+}
+/* Pieces that lie on the table stay over a zoomed board's tiles, which slide under them. */
+#game .dominoes-view :is(.ct-seat, .ct-scores, .ct-chip) {
+  z-index: 1;
+}
+/* The line under the board: only when there's news, as tall as what it says. */
+#game .dominoes-view .ct-status {
+  height: auto;
+}
+#game .dominoes-view .ct-status:empty {
+  display: none;
+}
+#game .dominoes-view .ct-action {
+  flex: none;
+  align-self: center;
+}
+
+/* The board. Fingers on it move the board, never the page. */
+#game .dm-board {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The tiles' layer and the window they show through (zoomed in, it reaches past the board
+   sideways: below). */
+#game .dm-window,
+#game .dm-layout {
+  position: absolute;
+  inset: 0;
+}
+#game .dm-layout {
+  transform-origin: 0 0;
+}
+#game .dm-board.zoomed {
+  cursor: grab;
+}
+#game .dm-board.moving {
+  cursor: grabbing;
+}
+#game .dm-board.moving .dm-layout {
+  will-change: transform;
+}
+/* Zoomed in, the tiles fade out softly on all four sides instead of being sliced off along a
+   hard line. They show through a window that, sideways, reaches past the board out to the
+   screen's edges (under the side tags) and fades there; up and down it fades at the board's top
+   and bottom. dominoesView sets --fade-l and --fade-r: how far the screen's edges are beyond the
+   board's, in the design's px. The tiles' own layer stays exactly over the board. Clip, not
+   scroll: focusing a spot must never scroll the tiles out from under the zoom. (The mask is
+   black and white, as a cut-out's is.) */
+#game .dm-board.zoomed .dm-window {
+  left: calc(-1 * var(--fade-l, 0px));
+  right: calc(-1 * var(--fade-r, 0px));
+  overflow: hidden;
+  overflow: clip;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent),
+    linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent),
+    linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-composite: intersect;
+}
+#game .dm-board.zoomed .dm-layout {
+  left: var(--fade-l, 0px);
+  right: var(--fade-r, 0px);
+}
+/* A domino, on the board or in your hand (tileSvg; its ceramic is in felt.css). */
+#game .dm-tile {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+}
+#game .dm-tile svg {
+  width: 100%;
+  height: 100%;
+}
+/* Where your picked tile can go: dashed cobalt, rounded like a tile (in proportion, so a small,
+   zoomed-in spot isn't a pill), with an edge that stays thin however far you zoom. */
+#game .dm-ghost {
+  position: absolute;
+  padding: 0;
+  border: calc(2.5px / var(--dm-zoom, 1)) dashed var(--cobalt);
+  border-radius: 14% / 7%;
+  background: color-mix(in oklab, var(--white) 55%, transparent);
+  line-height: 0;
+  cursor: pointer;
+}
+#game .dm-ghost.h {
+  border-radius: 7% / 14%;
+}
+#game .dm-ghost svg {
+  width: 100%;
+  height: 100%;
+  opacity: 0.5;
+}
+#game .dm-ghost.pad-cursor {
+  background: color-mix(in oklab, var(--white) 85%, transparent);
+  border-style: solid;
+}
+@media (hover: hover) {
+  #game .dm-ghost:hover {
+    background: color-mix(in oklab, var(--white) 85%, transparent);
+    border-style: solid;
+  }
+}
+/* Before the first tile: where it goes, in words on the table. */
+#game .dm-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--table-words);
+  font-size: var(--type-text);
+  font-weight: 400;
+  text-align: center;
+}
+/* "Liz +10": a chip of sunflower felt that floats up off the board. */
+#game .dm-pop {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  z-index: 1;
+  transform: translate(-50%, 0);
+  padding: 4px 14px;
+  border-radius: var(--corner-m);
+  --fc: var(--sunflower);
+  background: var(--sunflower) var(--sunflower-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-2);
+  color: var(--ink);
+  font: 800 var(--type-sub) / 1.2 var(--font);
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#game .dm-pop.go {
+  animation: dm-pop 1.5s ease-out forwards;
+}
+@keyframes dm-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.8);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -40px) scale(1);
+  }
+}
+
+/* Your tiles: a row in the middle of the hand, each --dw wide and twice as tall, their tops where
+   the card games' cards have theirs (12 px down, room for the one you pick to rise). More than
+   fit share the row evenly, smaller. */
+#game .dominoes-view .ct-hand {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--dgap);
+  padding-top: 12px;
+}
+#game .ct-hand .dm-mine {
+  position: relative;
+  flex: 0 1 var(--dw);
+  min-width: 0;
+  aspect-ratio: 1 / 2;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+#game .ct-hand .dm-mine :is(.dm-face, line, .dm-pips) {
+  transition:
+    fill 0.12s ease,
+    stroke 0.12s ease;
+}
+/* The one you picked rises (felt.css drops its shadow further). */
+#game .ct-hand .dm-mine.raised {
+  transform: translateY(-12px);
+}
+body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
+  transform: translateY(-12px);
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--corner-s);
+}
+
+/* Ends add up to (and the boneyard under it): a chip, its lines centred. */
+#game .dm-ends {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 136px;
+  min-height: 28px;
+  padding: 5px 6px;
+  text-align: center;
+  pointer-events: none;
+}
+#game .dm-ends b {
+  font-weight: 800;
+}
+
+/* How the hand went, over the score sheet. */
+#game .ht-panel .dm-result {
+  margin: 0 0 10px;
+  font-size: var(--type-text);
+  font-weight: 400;
+  text-align: center;
+}
+#game .ht-panel .dm-result b {
+  font-weight: 800;
+}
+
+/* A phone held upright: the board from under the player across to the chip, which sits at the
+   foot of the middle over your tag (the board stops short of it: one line's room, or two with the
+   boneyard; all of the middle between hands, when there's no chip). Seven tiles 44 wide. */
+#game .dominoes-view [data-design='small-upright'] .ct-mid {
+  top: 56px;
+  height: calc(270px + var(--extra));
+  padding-bottom: 34px;
+}
+#game .dominoes-view [data-design='small-upright']:has(.dm-bone) .ct-mid {
+  padding-bottom: 52px;
+}
+#game [data-design='small-upright'] .dm-ends {
+  left: 112px;
+  /* (The middle's foot: the stage is the design's 500 and the spare height tall, and so is the middle.) */
+  bottom: 174px;
+}
+#game .dominoes-view [data-design='small-upright'] .ct-hand {
+  --dw: 44px;
+  --dgap: 6px;
+}
+
+/* A phone on its side: the board has all of the middle, and when there's news the line and Draw
+   share one row under it (the middle is too short for one over the other). Your tiles are a size
+   smaller, with the chip on their right, as tall as your tag: your tag and the chip are mirror
+   images at the two ends of the row. */
+#game .dominoes-view [data-design='small-sideways'] .ct-mid {
+  top: 52px;
+  height: calc(144px + var(--extra));
+  display: grid;
+  grid-template-columns: 1fr auto auto 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
+  align-items: center;
+  gap: 6px 12px;
+}
+#game .dominoes-view [data-design='small-sideways'] .dm-board {
+  grid-column: 1 / -1;
+  align-self: stretch;
+}
+#game .dominoes-view [data-design='small-sideways'] .ct-status {
+  grid-column: 2;
+  width: auto;
+}
+#game .dominoes-view [data-design='small-sideways'] .ct-mid:has(.dm-draw[hidden]) .ct-status {
+  grid-column: 2 / 4;
+}
+#game .dominoes-view [data-design='small-sideways'] .dm-draw {
+  grid-column: 3;
+}
+/* (Level with your tag and the chip.) */
+#game .dominoes-view [data-design='small-sideways'] .ct-hand {
+  width: 232px;
+  padding-top: 26px;
+  --dw: 28px;
+  --dgap: 4px;
+}
+#game [data-design='small-sideways'] .dm-ends {
+  left: 500px;
+  top: calc(222px + var(--extra));
+  height: 64px;
+}
+
+/* Tablets and computers on their side: the board is the column between the side tags; the chip
+   is left of your tag and as tall as it. Seven tiles 56 wide, room for ten. */
+#game .dominoes-view [data-design='large-sideways'] .ct-mid {
+  top: 76px;
+  height: calc(240px + var(--extra));
+}
+#game [data-design='large-sideways'] .dm-ends {
+  left: 12px;
+  top: calc(320px + var(--extra));
+  height: 48px;
+}
+#game .dominoes-view [data-design='large-sideways'] .ct-hand {
+  --dw: 56px;
+  --dgap: 8px;
+}
+
+/* Tablets upright: the board is the column between the side tags, down to the chip at the foot
+   of the middle over your tag (as on a phone held upright). Seven tiles 60 wide. */
+#game .dominoes-view [data-design='large-upright'] .ct-mid {
+  top: 80px;
+  height: calc(413px + var(--extra));
+  padding-bottom: 34px;
+}
+#game .dominoes-view [data-design='large-upright']:has(.dm-bone) .ct-mid {
+  padding-bottom: 52px;
+}
+#game [data-design='large-upright'] .dm-ends {
+  left: 232px;
+  bottom: 207px;
+}
+#game .dominoes-view [data-design='large-upright'] .ct-hand {
+  --dw: 60px;
+  --dgap: 8px;
+}
+
+/* The names' room beside the longest a tag says: "· 250 pts · 14 tiles" on the other players'
+   lines (and a computer's or someone away's mark), only "· 250 pts" on yours, as in Three
+   Thirteen. (Lines only: on a block the points have a line of their own.) On a phone the other
+   players' lines keep 8 px at their ends, as the side ones always have, not the across one's 10:
+   99 px is room for an 11-letter word like "Bartholomew" in Note. */
+#game .dominoes-view [data-design='small-upright'] .ct-pos-2 .ct-in,
+#game .dominoes-view [data-design='small-sideways'] .ct-pos-2 .ct-in {
+  padding-inline: 8px;
+}
+#game .dominoes-view [data-design='small-upright'] .ct-seat .ct-nm,
+#game .dominoes-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
+  max-inline-size: 99px;
+}
+#game .dominoes-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 165px;
+}
+#game .dominoes-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: 185px;
+}
+#game .dominoes-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 201px;
 }

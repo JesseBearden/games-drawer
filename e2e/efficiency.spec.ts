@@ -165,7 +165,8 @@ test('the first page leaves the chat filter and the games’ own pictures for la
   expect(asked.filter((p) => /chat-filter|chatCheck|card-stock|windsock/.test(p))).toEqual([]);
   // The smaller picture, on this screen.
   expect(asked.filter((p) => p.includes('together'))).toEqual(['/art/together-1024.webp']);
-  await createRoom(page, 'Wren', 'dominoes');
+  // (A card game: the cards are card stock. Dominoes are ceramic, drawn by the page.)
+  await createRoom(page, 'Wren', 'hearts');
   await expect.poll(() => asked.some((p) => p.includes('chat-filter'))).toBe(true);
   await expect.poll(() => asked).toContain('/art/card-stock.webp');
 });

@@ -314,9 +314,22 @@
         min-height: 118px;
       }
       .ds-board {
-        width: 140px;
+        width: 200px;
         height: 96px;
         flex: none;
+      }
+      /* Your tiles and Scores, at a phone held upright's sizes (cardTable.css places them per design). */
+      .ds-dm-hand {
+        width: 200px;
+        height: 116px;
+        --dw: 44px;
+        --dgap: 6px;
+      }
+      .ds-scores {
+        flex: none;
+        width: 80px;
+        height: 48px;
+        min-height: 0;
       }
       .ds-frame {
         display: block;
@@ -416,7 +429,7 @@
   </head>
   <body>
     <!-- The shared SVG fills (copied from index.html: domino faces use them). -->
-    <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><pattern id="gd-stock" patternUnits="userSpaceOnUse" width="300" height="300"><image width="300" height="300" /></pattern><linearGradient id="gd-ivory" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fffbf2" /><stop offset="0.55" stop-color="#f6eedd" /><stop offset="1" stop-color="#ebdfc6" /></linearGradient><linearGradient id="gd-ceramic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4efe7" /><stop offset="0.6" stop-color="#ede7dd" /><stop offset="1" stop-color="#e4ddd1" /></linearGradient><linearGradient id="gd-pip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070d1c" /><stop offset="0.55" stop-color="#141d33" /><stop offset="1" stop-color="#2c3754" /></linearGradient><linearGradient id="gd-bevel" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.75" /><stop offset="0.12" stop-color="#fff" stop-opacity="0.2" /><stop offset="0.5" stop-color="#fff" stop-opacity="0" /><stop offset="0.88" stop-color="#8a7046" stop-opacity="0.12" /><stop offset="1" stop-color="#7d6342" stop-opacity="0.4" /></linearGradient></defs></svg>
+    <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="gd-ivory" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fffbf2" /><stop offset="0.55" stop-color="#f6eedd" /><stop offset="1" stop-color="#ebdfc6" /></linearGradient><linearGradient id="gd-ceramic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4efe7" /><stop offset="0.6" stop-color="#ede7dd" /><stop offset="1" stop-color="#e4ddd1" /></linearGradient><linearGradient id="gd-pip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070d1c" /><stop offset="0.55" stop-color="#141d33" /><stop offset="1" stop-color="#2c3754" /></linearGradient><linearGradient id="gd-bevel" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.75" /><stop offset="0.12" stop-color="#fff" stop-opacity="0.2" /><stop offset="0.5" stop-color="#fff" stop-opacity="0" /><stop offset="0.88" stop-color="#8a7046" stop-opacity="0.12" /><stop offset="1" stop-color="#7d6342" stop-opacity="0.4" /></linearGradient></defs></svg>
     <script type="module" src="/src/design.ts"></script>
   </body>
 </html>

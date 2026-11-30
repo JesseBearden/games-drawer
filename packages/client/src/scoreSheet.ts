@@ -74,17 +74,24 @@ export function joinNames(names: readonly string[]): string {
 }
 
 /**
- * Under the sheet between hands or rounds (Three Thirteen; Dominoes next): who the table is
- * waiting for. The next one starts once every person in the game has said they're ready (the
- * computers don't hold it up). Someone whose phone has just dropped is waited for too, for the few
- * seconds before the computer takes over (the server's rule), so they're named, rather than
- * "Everyone else is ready" looking stuck. Before you've said you're ready it names who already
- * has. Safe HTML: a line, or nothing.
+ * The seats the table is still waiting for between hands or rounds: every person in the game who
+ * hasn't said they're ready. The computers don't hold it up; someone whose phone has just dropped
+ * does, for the few seconds before the computer takes over (the server's rule).
+ */
+export function stillWaiting(seats: readonly { bot: boolean; playing?: boolean }[], ready: readonly number[]): number[] {
+  return seats.flatMap((s, i) => (s.playing !== false && !s.bot && !ready.includes(i) ? [i] : []));
+}
+
+/**
+ * Under the sheet between hands or rounds (Three Thirteen, Dominoes): who the table is waiting
+ * for (stillWaiting). Someone whose phone has just dropped is named, rather than "Everyone else is
+ * ready" looking stuck. Before you've said you're ready it names who already has. Safe HTML: a
+ * line, or nothing.
  */
 export function waitingHtml(seats: readonly { name: string; bot: boolean; away: boolean; playing?: boolean }[], ready: readonly number[], me: number | null): string {
   const inGame = (i: number) => seats[i].playing !== false;
   const name = (i: number) => nameHtml(seats[i].name);
-  const waiting = seats.flatMap((s, i) => (inGame(i) && !s.bot && !ready.includes(i) ? [i] : []));
+  const waiting = stillWaiting(seats, ready);
   const others = waiting.filter((i) => i !== me).map((i) => name(i) + (seats[i].away ? ' (dropped out)' : ''));
   let line = '';
   if (me === null || !waiting.includes(me)) line = others.length ? `Waiting for ${joinNames(others)}…` : '';

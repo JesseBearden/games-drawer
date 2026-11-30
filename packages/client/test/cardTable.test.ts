@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { CARD_DESIGNS, CARD_MAX_SCALE, cardDesignFor, cardTableHtml, handSlot, handSpacing, moveCard, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
+const { CARD_DESIGNS, CARD_MAX_SCALE, CardStage, CardTable, cardDesignFor, cardTableHtml, designPoint, handSlot, handSpacing, moveCard, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
 
 /**
  * The room a window gives the card table: the bar's 48 px come off the top, except in a window
@@ -158,5 +158,51 @@ describe('your hand', () => {
     expect(moveCard(cards, 'C', 9)).toEqual(['A', 'B', 'D', 'C']);
     // (A new array: the hand it came from is left as it was.)
     expect(cards).toEqual(['A', 'B', 'C', 'D']);
+  });
+});
+
+describe('a pointer on a scaled table', () => {
+  it('is in the design’s px: a finger 14 px across a table drawn 1.4 times its size has moved 10', () => {
+    expect(designPoint({ left: 100, top: 50 }, 240, 120, 1.4)).toEqual({ x: 100, y: 50 });
+    const moved = designPoint({ left: 100, top: 50 }, 254, 134, 1.4);
+    expect(moved.x).toBeCloseTo(110, 9);
+    expect(moved.y).toBeCloseTo(60, 9);
+    // A table shrunk to fit a small screen: the finger moves less than the design's px.
+    expect(designPoint({ left: 0, top: 0 }, 45, 9, 0.9)).toEqual({ x: 50, y: 10 });
+    expect(designPoint({ left: 20, top: 30 }, 20, 30, 1)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('is measured from the piece it’s on, at the stage’s scale now', () => {
+    const stage = new CardStage({} as HTMLElement, {} as HTMLElement, {} as HTMLElement);
+    const board = { getBoundingClientRect: () => ({ left: 388, top: 154 }) } as unknown as Element;
+    stage.scale = 1.4;
+    expect(stage.point(board, 388 + 70, 154 + 28)).toEqual({ x: 50, y: 20 });
+    stage.scale = 1;
+    expect(stage.point(board, 388 + 70, 154 + 28)).toEqual({ x: 70, y: 28 });
+  });
+});
+
+describe('the one Scores button', () => {
+  it('is Scores, or the cobalt Back to scores while you look at the table after a hand', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('document', {});
+    const classes = new Set(['pc-btn', 'pc-btn-plain']);
+    const button = { textContent: 'Scores', classList: { toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)) } };
+    const el = {
+      hidden: true,
+      innerHTML: '',
+      clientWidth: 0,
+      clientHeight: 0,
+      querySelector: (sel: string) => (sel === '.ct-scores' ? button : { style: { setProperty() {} }, dataset: {} }),
+    } as unknown as HTMLElement;
+    const table = new CardTable(el, { middle: '' });
+    table.scoresButton(true);
+    expect(button.textContent).toBe('Back to scores');
+    expect([...classes].sort()).toEqual(['ct-scores-back', 'pc-btn', 'pc-btn-main']);
+    table.scoresButton(false);
+    expect(button.textContent).toBe('Scores');
+    expect([...classes].sort()).toEqual(['pc-btn', 'pc-btn-plain']);
+    table.dispose();
+    vi.unstubAllGlobals();
   });
 });

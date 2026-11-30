@@ -1,29 +1,98 @@
+import './cardTable.css';
 import { DOMINO_SOUNDS, type SoundName } from './audio';
-import { DOMINOES_RULES, type DominoesView, type GameServerMessage, type Move, type TileId } from '@tank/shared';
-import { bounds, ghostSpot, layoutSpots, limitsFor, tileSvg, type TileSpot } from './dominoLayout';
-import { seatFelts } from './felts';
+import { DOMINOES_RULES, type DominoesSeatView, type DominoesView, type GameServerMessage, type Move, type TileId } from '@tank/shared';
+import { bounds, clampCamera, feltOffset, fitBoard, ghostSpot, layoutSpots, limitsFor, pinchTo, tileSvg, zoomAround, type Camera, type TileSpot } from './dominoLayout';
 import { focusForPad, type PadPress } from './gamepad';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
-import { escapeHtml, nameHtml } from './html';
-import { fitScoreTable, fitSeatText, scoreSheetHtml, seatNameHtml } from './heartsView';
+import { nameHtml } from './html';
+import { fitScoreTable } from './heartsView';
+import { CardTable, stepCursor } from './cardTable';
+import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from './scoreSheet';
 import type { SafariGesture, ShellApi, View } from './views';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Biggest a board unit (half a domino) gets, in pixels, before the layout fills the table. */
+/** Biggest half a domino gets on the board (the design's px), before the line fills it. */
 const MAX_UNIT = 40;
-/** Zooming in goes until half a domino is this big (and always at least ZOOM_MIN_MAX times). */
+/** Zooming in goes until half a domino is this big (the design's px), and always at least ZOOM_MIN_MAX times. */
 const ZOOM_UNIT = 64;
 const ZOOM_MIN_MAX = 1.6;
-/** Each tap of Zoom in or Zoom out (or a controller shoulder button). */
+/** Each tap of a controller's shoulder button. */
 const ZOOM_STEP = 1.5;
-/** A finger or mouse has to move this far (px) before it drags the board instead of tapping. */
+/** A finger or mouse has to move this far (on screen) before it drags the board instead of tapping. */
 const DRAG_SLOP = 8;
 
+/** The board: the tiles' layer, in a window that reaches past it when zoomed, and the "+10" that floats up over it. */
+const BOARD_HTML = '<div class="dm-board"><div class="dm-window"><div class="dm-layout"></div></div><div class="dm-pop" hidden></div></div>';
+
+/** "1 tile", "7 tiles". */
+const tilesWord = (n: number) => `${n} ${n === 1 ? 'tile' : 'tiles'}`;
+
 /**
- * Dominoes (All Fives) on the shared card-table layout: opponents around the edge, the board
- * in the middle (it bends at the edges and shrinks to fit), your tiles along the bottom. Tap a
- * tile to see where it can go, then tap the spot on the board (tapping the tile again puts it back).
+ * What a player's tag says after their name: their points and how many tiles they hold ("120
+ * pts · 7 tiles"). Your own leaves out your tiles: they're right there, under it.
+ */
+export function seatLine(s: Pick<DominoesSeatView, 'score' | 'tiles'>, mine: boolean): string {
+  return mine ? `${s.score} pts` : `${s.score} pts · ${tilesWord(s.tiles)}`;
+}
+
+/** A game for fewer than four has a boneyard to draw from (all 28 tiles are dealt to four). */
+export const hasBoneyard = (v: Pick<DominoesView, 'seats'>) => v.seats.filter((s) => s.playing).length < 4;
+
+/**
+ * The Ends add up to chip (safe HTML): what the open ends add up to, and, in a game with a
+ * boneyard, how many tiles are left in it on a second line (still there at 0, so the chip, and
+ * the board beside it, keep their size all hand). Nothing between hands.
+ */
+export function endsChipHtml(v: Pick<DominoesView, 'phase' | 'count' | 'boneyard' | 'seats'>): string {
+  if (v.phase !== 'playing') return '';
+  const bone = hasBoneyard(v) ? `<span class="dm-bone">Boneyard: <b>${v.boneyard}</b></span>` : '';
+  return `<span>Ends add up to <b>${v.count}</b></span>${bone}`;
+}
+
+/** The Draw button, with how many are left to draw. */
+export const drawLabel = (boneyard: number) => `Draw a tile (${boneyard} left)`;
+
+/**
+ * The line under the board (safe HTML), only when there's news: whose turn it is shows on the
+ * sunflower tag, and where a picked tile can go on the board. So: nothing fits (draw, or pass);
+ * the hand or the game is over; or you're watching.
+ */
+export function statusHtml(v: DominoesView): string {
+  if (v.seat === null) return 'Watching. You’ll get a seat when one frees up.';
+  if (v.phase === 'playing') {
+    if (v.turn !== v.seat) return '';
+    if (v.mustDraw) return 'Nothing fits: draw a tile';
+    return v.moves.length ? '' : 'Nothing fits: you pass';
+  }
+  if (v.phase === 'gameOver') return 'Game over.';
+  // (Looking at the board after a hand: the table waits only for you, so say so.)
+  const waiting = stillWaiting(v.seats, v.ready);
+  return `Hand ${v.hand} is over.${waiting.length === 1 && waiting[0] === v.seat ? ' Everyone else is ready.' : ''}`;
+}
+
+/** How the hand ended, over the score sheet (safe HTML). */
+export function resultHtml(v: Pick<DominoesView, 'result' | 'seats'>): string {
+  const res = v.result;
+  if (!res) return '';
+  const who = res.winner === null ? null : nameHtml(v.seats[res.winner].name);
+  const says = res.blocked
+    ? who
+      ? `Nobody could play. ${who} had the lowest hand and scores <b>${res.points}</b>.`
+      : 'Nobody could play, and the lowest hands tied: no points.'
+    : `${who} went out and scores <b>${res.points}</b> for the tiles left.`;
+  return `<p class="dm-result">${says}</p>`;
+}
+
+/** After a hand, and after the game: put the sheet away and look at the board. */
+const SEE_BOARD_HTML = '<button class="pc-btn pc-btn-plain" data-act="board" type="button">See the board</button>';
+
+/**
+ * Dominoes (All Fives) on the fixed card table (cardTable.ts), as the card games are: one of four
+ * designs, scaled to fit the screen, with the same tags, Scores and place for your hand. The
+ * middle is the board: the line bends at the table's edges and shrinks to fit, and it zooms and
+ * drags. Tap a tile to see where it can go, then tap the spot on the board (tapping the tile
+ * again puts it back).
  */
 export class DominoesTable implements View {
   readonly landscape = false;
@@ -40,46 +109,43 @@ export class DominoesTable implements View {
   private boardPeek = false;
   /** Sent "ready" and waiting to hear back. */
   private readySent = false;
-  private speaking = new Set<string>();
   private cursor: TileId | null = null;
-  private observer = new ResizeObserver(() => {
-    this.renderBoard();
-    this.fitSeats();
-  });
-  /** Board zoom: a scale and offset (px) on top of the fitted layout. 1 shows the whole board. */
+  /** The board's own room changes without the window's (the line or Draw coming and going). */
+  private observer = new ResizeObserver(() => this.renderBoard());
+  /** Board zoom: a scale and offset (the design's px) on top of the fitted layout. 1 shows the whole board. */
   private zoom = 1;
   private panX = 0;
   private panY = 0;
-  /** The fitted board: its box and how big half a domino is, before zooming. */
+  /** The fitted board: its room and how big half a domino is, before zooming (the design's px). */
   private boxW = 0;
   private boxH = 0;
   private popTimer: number | undefined;
   private fitUnit = MAX_UNIT;
   private hasTiles = false;
-  /** Fingers (or the mouse) on the board, and the pinch or drag they started. */
+  /** Fingers (or the mouse) on the board, on screen, and the pinch or drag they started (the board's px). */
   private pointers = new Map<number, { x: number; y: number }>();
   private gesture: { x: number; y: number; dist: number; zoom: number; panX: number; panY: number } | null = null;
   private dragging = false;
   /** Right after a drag or pinch, the click it ends with isn't a tap. */
   private noClickUntil = 0;
+  /**
+   * The table every card game shares (cardTable.ts): the board in the middle, Draw a tile under
+   * the line, and the Ends add up to chip on the table.
+   */
+  private table: CardTable;
 
   constructor(private shell: ShellApi) {
-    this.el.hidden = false;
-    document.querySelector('#gd-stock image')?.setAttribute('href', '/art/card-stock.webp');
-    this.el.innerHTML = `
-      <div class="ht">
-        <div class="ht-seat ht-pos-2"></div>
-        <div class="ht-seat ht-pos-1"></div>
-        <div class="ht-seat ht-pos-3"></div>
-        <div class="ht-center">
-          <div class="dm-board"><div class="dm-window"><div class="dm-layout"></div></div><div class="dm-pop" hidden></div></div>
-          <div class="ht-status" aria-live="polite">Shuffling…</div>
-          <button class="pc-btn pc-btn-main ht-action dm-draw" type="button" hidden></button>
-        </div>
-        <div class="ht-mine"><div class="ht-seat ht-pos-0"></div><button class="ht-scores-btn pc-btn pc-btn-plain" type="button">Scores</button></div>
-        <div class="dm-side"><div class="ht-hand dm-hand"></div><div class="dm-info"></div></div>
-        <div class="ht-overlay" hidden></div>
-      </div>`;
+    this.table = new CardTable(
+      this.el,
+      {
+        middle: BOARD_HTML,
+        under: '<button class="pc-btn pc-btn-main ct-action dm-draw" data-act="draw" type="button" hidden></button>',
+        pieces: '<div class="ct-chip dm-ends" aria-live="polite"></div>',
+        status: 'Shuffling…',
+      },
+      // A new design or scale: the board fits its room again (and the cloth and fades follow it on screen).
+      () => this.renderBoard(),
+    );
     this.el.addEventListener('click', this.onClick);
     const board = this.board();
     board.addEventListener('pointerdown', this.onPointerDown);
@@ -93,17 +159,24 @@ export class DominoesTable implements View {
     board.addEventListener('gesturechange', this.onGestureChange);
     board.addEventListener('gestureend', this.onGestureEnd);
     this.observer.observe(board);
-    this.observer.observe(this.middle());
     shell.sfx.preloadSounds([...DOMINO_SOUNDS, 'yourTurn', 'handEnd']);
   }
 
-  private board() {
-    return this.el.querySelector('.dm-board') as HTMLElement;
+  private q<T extends HTMLElement = HTMLElement>(sel: string) {
+    return this.table.q<T>(sel);
   }
 
-  /** The middle of the table: the board, and whatever shows under it. */
-  private middle() {
-    return this.el.querySelector('.ht-center') as HTMLElement;
+  private board() {
+    return this.q('.dm-board');
+  }
+
+  private hand() {
+    return this.q('.ct-hand');
+  }
+
+  /** Screen px per px of the design. */
+  private scale() {
+    return this.table.stage.scale || 1;
   }
 
   onGameMessage(m: GameServerMessage) {
@@ -123,20 +196,11 @@ export class DominoesTable implements View {
   }
 
   onSpeaking(aliases: Set<string>) {
-    this.speaking = aliases;
-    for (const el of this.el.querySelectorAll<HTMLElement>('.ht-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
+    this.table.onSpeaking(aliases);
   }
 
   resize() {
-    this.renderBoard();
-  }
-
-  private pos(seat: number) {
-    return (seat - (this.view?.seat ?? 0) + 4) % 4;
-  }
-
-  private name(seat: number) {
-    return this.view!.seats[seat].name;
+    this.table.layout();
   }
 
   private myMoves(tile: TileId | null): Move[] {
@@ -145,59 +209,30 @@ export class DominoesTable implements View {
     return v.moves.filter((m) => m.tile === tile);
   }
 
+  private myTurn() {
+    const v = this.view!;
+    return v.phase === 'playing' && v.seat !== null && v.turn === v.seat;
+  }
+
   // ------------------------------------------------------------------ rendering
 
   private render() {
     const v = this.view;
     if (!v) return;
-    const q = <T extends HTMLElement>(sel: string) => this.el.querySelector(sel) as T;
-    q<HTMLElement>('.ht').dataset.phase = v.phase;
+    this.table.phase(v.phase);
+    // Each player's own felt, name, points and tiles. With two or three playing, the empty seats
+    // keep their place but show nothing.
+    this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat], seat === v.seat));
+    this.table.status(statusHtml(v));
+    patchHtml(this.q('.dm-ends'), endsChipHtml(v));
 
-    let tagsChanged = false;
-    const felts = seatFelts(v.seats);
-    for (let seat = 0; seat < 4; seat++) {
-      const s = v.seats[seat];
-      const el = q<HTMLElement>(`.ht-pos-${this.pos(seat)}`);
-      const changed = patchHtml(el, `${seatNameHtml(s.name, { bot: s.bot, away: s.away })}
-        <div class="ht-score"><i>${s.score} pts</i> <i class="dm-tiles">· ${s.tiles} tile${s.tiles === 1 ? '' : 's'}</i></div>`);
-      tagsChanged ||= changed;
-      // Their own felt, the one their name has on Your table.
-      el.dataset.felt = felts[seat];
-      // With two or three playing, the empty seats' tags keep their place but don't show.
-      el.style.visibility = s.playing ? '' : 'hidden';
-      el.classList.toggle('turn', v.turn === seat);
-      if (s.alias) el.dataset.alias = s.alias;
-      else delete el.dataset.alias;
-      el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
-    }
-    if (tagsChanged) this.fitSeats();
-
-    const myTurn = v.phase === 'playing' && v.turn === v.seat && v.seat !== null;
-    let text = '';
-    if (v.seat === null) text = 'Watching. You’ll get a seat when one frees up.';
-    else if (v.phase === 'playing') {
-      if (myTurn && v.mustDraw) text = 'Nothing fits: draw a tile';
-      else if (myTurn && !v.moves.length) text = 'Nothing fits: you pass';
-    } else if (v.phase === 'handEnd') {
-      const waiting = this.waitingFor();
-      text = `Hand ${v.hand} is over.`;
-      if (v.seat !== null && waiting.length === 1 && waiting[0] === v.seat) text += ' Everyone else is ready.';
-    } else if (v.phase === 'gameOver') text = 'Game over.';
-    patchHtml(q<HTMLElement>('.ht-status'), text);
-    // With every tile dealt there's no boneyard to mention. Two pieces: on a phone held sideways
-    // they stack, in the narrow space beside your tiles.
-    patchHtml(q<HTMLElement>('.dm-info'), v.phase === 'playing' ? `<span>Ends add up to ${v.count}</span>${v.boneyard ? `<span>Boneyard: ${v.boneyard}</span>` : ''}` : '');
-
-    const draw = q<HTMLButtonElement>('.dm-draw');
+    const myTurn = this.myTurn();
+    const draw = this.q<HTMLButtonElement>('.dm-draw');
     draw.hidden = !(myTurn && v.mustDraw);
     draw.disabled = this.pending;
-    draw.textContent = `Draw a tile (${v.boneyard} left)`;
+    draw.textContent = drawLabel(v.boneyard);
     // One button next to your name: Scores, or (looking at the board after a hand) Back to scores.
-    const back = this.boardPeek && v.phase !== 'playing';
-    const scoresBtn = q<HTMLButtonElement>('.ht-scores-btn');
-    scoresBtn.textContent = back ? 'Back to scores' : 'Scores';
-    scoresBtn.classList.toggle('pc-btn-main', back);
-    scoresBtn.classList.toggle('pc-btn-plain', !back);
+    this.table.scoresButton(this.boardPeek && v.phase !== 'playing');
 
     this.renderHand(myTurn);
     this.renderBoard();
@@ -206,16 +241,10 @@ export class DominoesTable implements View {
 
   private renderHand(myTurn: boolean) {
     const v = this.view!;
-    const hand = this.el.querySelector('.dm-hand') as HTMLElement;
+    const hand = this.hand();
     hand.classList.toggle('my-turn', myTurn);
-    let row = hand.querySelector<HTMLElement>('.dm-hand-tiles');
-    if (!row) {
-      row = document.createElement('div');
-      row.className = 'dm-hand-tiles';
-      hand.append(row);
-    }
     syncKeyed(
-      row,
+      hand,
       v.tiles.map((t) => {
         const playable = v.moves.some((m) => m.tile === t);
         const cls = ['dm-tile', 'dm-mine', myTurn ? (playable ? 'legal' : 'illegal') : '', this.selected === t ? 'raised' : '', this.cursor === t ? 'pad-cursor' : ''].filter(Boolean).join(' ');
@@ -228,37 +257,34 @@ export class DominoesTable implements View {
     );
   }
 
-  /** Lay the board out to fit the space it has, with glowing spots for the selected tile. */
+  /** Lay the board out to fit the room it has in the design, with dashed spots for the selected tile. */
   private renderBoard() {
     const v = this.view;
-    const board = this.el.querySelector('.dm-board') as HTMLElement | null;
-    if (!v || !board) return;
-    const box = board.getBoundingClientRect();
-    if (!box.width || !box.height) return;
+    if (!v) return;
+    const board = this.board();
+    // (The design's px: the stage is scaled on screen, the board inside it isn't.)
+    const w = board.clientWidth;
+    const h = board.clientHeight;
+    if (!w || !h) return;
     // Where the lines bend comes from the whole middle of the table, which keeps its shape when
     // "Nothing fits" and Draw take room under the board: the tiles only shrink, they don't refold.
-    const middle = this.middle().getBoundingClientRect();
-    const limits = limitsFor(middle.width, middle.height);
+    const middle = this.q('.ct-mid');
+    const limits = limitsFor(middle.clientWidth, middle.clientHeight);
     const spots = layoutSpots(v.layout, limits);
     const ghosts: { spot: TileSpot; move: Move }[] = [];
     for (const move of this.myMoves(this.selected)) {
       const spot = ghostSpot(v.layout, move, v.seat ?? 0, limits);
       if (spot) ghosts.push({ spot, move });
     }
-    const b = bounds([...spots, ...ghosts.map((g) => g.spot)]);
-    const unitsW = b.maxX - b.minX + 1;
-    const unitsH = b.maxY - b.minY + 1;
-    const unit = Math.min(MAX_UNIT, box.width / unitsW, box.height / unitsH);
-    this.boxW = box.width;
-    this.boxH = box.height;
+    const { unit, ox, oy } = fitBoard(bounds([...spots, ...ghosts.map((g) => g.spot)]), w, h, MAX_UNIT);
+    this.boxW = w;
+    this.boxH = h;
     this.fitUnit = unit;
     this.hasTiles = spots.length > 0;
-    const ox = (box.width - (b.maxX - b.minX) * unit) / 2 - b.minX * unit;
-    const oy = (box.height - (b.maxY - b.minY) * unit) / 2 - b.minY * unit;
     const placeStyle = (s: TileSpot) => {
-      const w = (s.horizontal ? 2 : 1) * unit;
-      const h = (s.horizontal ? 1 : 2) * unit;
-      return `left:${ox + s.x * unit - w / 2}px;top:${oy + s.y * unit - h / 2}px;width:${w}px;height:${h}px`;
+      const tw = (s.horizontal ? 2 : 1) * unit;
+      const th = (s.horizontal ? 1 : 2) * unit;
+      return `left:${ox + s.x * unit - tw / 2}px;top:${oy + s.y * unit - th / 2}px;width:${tw}px;height:${th}px`;
     };
     const last = v.lastPlay?.tile;
     // Drawn from the top of the table down, so each tile's shadow (which falls downward) tucks
@@ -266,7 +292,7 @@ export class DominoesTable implements View {
     // up drew each new tile over the last one, shadow and all (user, 2026-11-20).
     const byRow = [...spots].sort((a, b) => a.y - b.y || a.x - b.x);
     const items: KeyedItem[] = byRow.map((s) => ({
-      // (Keyed by how it lies too: the board re-folds when its space changes.)
+      // (Keyed by how it lies too: the board re-folds when its room changes.)
       key: `${s.tile} ${s.first} ${s.second} ${s.horizontal}`,
       className: `dm-tile dm-placed${s.tile === last ? ' dm-last' : ''}`,
       style: placeStyle(s),
@@ -290,8 +316,8 @@ export class DominoesTable implements View {
   private revealedFor: TileId | null = null;
 
   /**
-   * Zoomed in, every place your picked tile can go may be off screen, with nothing pointing to it.
-   * When that happens the board glides to show the first one (the zoom stays).
+   * Zoomed in, every place your picked tile can go may be off the board, with nothing pointing to
+   * it. When that happens the board glides to show the first one (the zoom stays).
    */
   private revealSpots(board: HTMLElement) {
     if (!this.selected) {
@@ -316,23 +342,21 @@ export class DominoesTable implements View {
     this.applyZoom();
   }
 
-  /** Names and scores on one line each (see fitSeatText). */
-  private fitSeats() {
-    fitSeatText(this.el);
-  }
-
   // ------------------------------------------------------------------ zoom
 
   private maxZoom() {
     return Math.max(ZOOM_MIN_MAX, ZOOM_UNIT / this.fitUnit);
   }
 
-  /** Zoom to z, keeping the board point under (px, py) (board pixels) where it is. */
-  private zoomAt(px: number, py: number, z: number) {
-    z = Math.min(this.maxZoom(), Math.max(1, z));
-    this.panX = px - ((px - this.panX) / this.zoom) * z;
-    this.panY = py - ((py - this.panY) / this.zoom) * z;
-    this.zoom = z;
+  /** The board's zoom and pan now, or set to `c`. */
+  private camera(c?: Camera): Camera {
+    if (c) ({ zoom: this.zoom, panX: this.panX, panY: this.panY } = c);
+    return { zoom: this.zoom, panX: this.panX, panY: this.panY };
+  }
+
+  /** Zoom to z, keeping the board point under (x, y) (the board's px) where it is. */
+  private zoomAt(x: number, y: number, z: number) {
+    this.camera(zoomAround(this.camera(), x, y, Math.min(this.maxZoom(), Math.max(1, z))));
     this.applyZoom();
   }
 
@@ -343,35 +367,29 @@ export class DominoesTable implements View {
   /** Puts the zoom on the board, kept inside it: no panning off into nothing. */
   private applyZoom() {
     const board = this.board();
-    if (!board) return;
     if (!this.hasTiles) this.zoom = 1;
-    this.zoom = Math.min(this.maxZoom(), this.zoom);
-    if (this.zoom < 1.02) {
-      this.zoom = 1;
-      this.panX = this.panY = 0;
-    }
-    this.panX = Math.min(0, Math.max(this.boxW * (1 - this.zoom), this.panX));
-    this.panY = Math.min(0, Math.max(this.boxH * (1 - this.zoom), this.panY));
+    this.camera(clampCamera(this.camera(), this.boxW, this.boxH, this.maxZoom()));
     const zoomed = this.zoom > 1;
     const layout = board.querySelector('.dm-layout') as HTMLElement;
     layout.style.transform = zoomed ? `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})` : '';
     layout.style.setProperty('--dm-zoom', String(this.zoom));
     board.classList.toggle('zoomed', zoomed);
-    // Zoomed tiles carry on sideways past the board, out to the screen's edges, and fade there.
+    // Zoomed tiles carry on sideways past the board, out to the screen's edges (under the side
+    // tags), and fade there. (On screen, so in the design's px that's divided by the scale.)
     if (zoomed) {
+      const s = this.scale();
       const b = board.getBoundingClientRect();
       const v = this.el.getBoundingClientRect();
-      board.style.setProperty('--fade-l', `${Math.max(0, b.left - v.left)}px`);
-      board.style.setProperty('--fade-r', `${Math.max(0, v.right - b.right)}px`);
+      board.style.setProperty('--fade-l', `${Math.max(0, b.left - v.left) / s}px`);
+      board.style.setProperty('--fade-r', `${Math.max(0, v.right - b.right) / s}px`);
     }
     this.zoomTable(board);
   }
 
   /**
    * The table's cloth zooms and pans with the tiles, as if looking closer at a real table (the
-   * felt look draws it from these: --felt-zoom, --felt-x, --felt-y on #game). A point of the
-   * cloth that sat at x (from the game's left) now shows where the tiles' own point there went:
-   * origin + pan + zoom * (x - origin), so the texture's offset is origin * (1 - zoom) + pan.
+   * felt look draws it from these: --felt-zoom, --felt-x, --felt-y on #game, which is on screen
+   * and isn't scaled: feltOffset).
    */
   private zoomTable(board: HTMLElement) {
     const game = this.el.closest<HTMLElement>('#game');
@@ -382,18 +400,23 @@ export class DominoesTable implements View {
       game.style.removeProperty('--felt-y');
       return;
     }
-    // The tiles' layer covers the board exactly (cards.css: .dm-window), so its origin is the board's.
+    // The tiles' layer covers the board exactly (cardTable.css: .dm-window), so its origin is the board's.
     const g = game.getBoundingClientRect();
     const b = board.getBoundingClientRect();
-    const ox = b.left - g.left;
-    const oy = b.top - g.top;
+    const s = this.scale();
     game.style.setProperty('--felt-zoom', String(this.zoom));
-    game.style.setProperty('--felt-x', `${ox * (1 - this.zoom) + this.panX}px`);
-    game.style.setProperty('--felt-y', `${oy * (1 - this.zoom) + this.panY}px`);
+    game.style.setProperty('--felt-x', `${feltOffset(b.left - g.left, this.zoom, this.panX, s)}px`);
+    game.style.setProperty('--felt-y', `${feltOffset(b.top - g.top, this.zoom, this.panY, s)}px`);
+  }
+
+  /** A pointer's place on the board, in the board's px (the design's: the stage is scaled on screen). */
+  private onBoard(clientX: number, clientY: number) {
+    return this.table.stage.point(this.board(), clientX, clientY);
   }
 
   /** A trackpad pinch: the zoom it started from (null while fingers are doing it instead). */
   private padPinch: { zoom: number } | null = null;
+  /** Where the pointer last was over the board, on screen (Safari's pinch doesn't always say). */
   private hoverAt: { x: number; y: number } | null = null;
 
   private onGestureStart = (e: Event) => {
@@ -406,9 +429,8 @@ export class DominoesTable implements View {
     if (!this.padPinch || this.pointers.size > 0) return;
     const g = e as SafariGesture;
     const r = this.board().getBoundingClientRect();
-    const x = g.clientX ?? this.hoverAt?.x ?? r.left + r.width / 2;
-    const y = g.clientY ?? this.hoverAt?.y ?? r.top + r.height / 2;
-    this.zoomAt(x - r.left, y - r.top, this.padPinch.zoom * g.scale);
+    const at = this.onBoard(g.clientX ?? this.hoverAt?.x ?? r.left + r.width / 2, g.clientY ?? this.hoverAt?.y ?? r.top + r.height / 2);
+    this.zoomAt(at.x, at.y, this.padPinch.zoom * g.scale);
   };
 
   private onGestureEnd = (e: Event) => {
@@ -416,14 +438,12 @@ export class DominoesTable implements View {
     this.padPinch = null;
   };
 
-  /** Where the pointers are, in board pixels: their middle, and how far apart the first two are. */
+  /** Where the pointers are, in the board's px: their middle, and how far apart the first two are. */
   private pointerSpread() {
-    const r = this.board().getBoundingClientRect();
     const pts = [...this.pointers.values()];
-    const x = pts.reduce((n, p) => n + p.x, 0) / pts.length - r.left;
-    const y = pts.reduce((n, p) => n + p.y, 0) / pts.length - r.top;
-    const dist = pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
-    return { x, y, dist };
+    const at = this.onBoard(pts.reduce((n, p) => n + p.x, 0) / pts.length, pts.reduce((n, p) => n + p.y, 0) / pts.length);
+    const dist = pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) / this.scale() : 0;
+    return { x: at.x, y: at.y, dist };
   }
 
   private startGesture() {
@@ -451,16 +471,13 @@ export class DominoesTable implements View {
     if (this.pointers.size >= 2 && g.dist > 0) {
       // Pinch: zoom by how far the fingers spread, keeping the spot between them under them.
       this.startDrag(e);
-      const z = Math.min(this.maxZoom(), Math.max(1, (g.zoom * now.dist) / g.dist));
-      this.panX = now.x - ((g.x - g.panX) / g.zoom) * z;
-      this.panY = now.y - ((g.y - g.panY) / g.zoom) * z;
-      this.zoom = z;
+      this.camera(pinchTo(g, now, Math.min(this.maxZoom(), Math.max(1, (g.zoom * now.dist) / g.dist))));
       this.applyZoom();
       return;
     }
-    // One finger (or the mouse) moves a zoomed-in board around.
+    // One finger (or the mouse) moves a zoomed-in board around, exactly as far as it moves.
     if (this.zoom <= 1) return;
-    if (!this.dragging && Math.hypot(now.x - g.x, now.y - g.y) < DRAG_SLOP) return;
+    if (!this.dragging && Math.hypot(now.x - g.x, now.y - g.y) < DRAG_SLOP / this.scale()) return;
     this.startDrag(e);
     this.panX = g.panX + now.x - g.x;
     this.panY = g.panY + now.y - g.y;
@@ -496,83 +513,37 @@ export class DominoesTable implements View {
     if (!this.hasTiles) return;
     e.preventDefault();
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    const r = this.board().getBoundingClientRect();
-    this.zoomAt(e.clientX - r.left, e.clientY - r.top, this.zoom * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)));
+    const at = this.onBoard(e.clientX, e.clientY);
+    this.zoomAt(at.x, at.y, this.zoom * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)));
   };
 
+  /** The score sheet's box every card game shares (scoreSheet.ts): how the hand went, the sheet, who we're waiting for, and its buttons. */
   private renderOverlay() {
     const v = this.view!;
-    const box = this.el.querySelector('.ht-overlay') as HTMLElement;
+    const box = this.q('.ht-overlay');
     const show = v.phase === 'playing' ? this.scoresOpen : !this.boardPeek;
     box.hidden = !show;
     if (!show) return;
-    let html = '<div class="ht-panel pc-sheet">';
-    const res = v.result;
-    if (v.phase === 'gameOver') {
-      const youWon = v.seat !== null && v.winners.includes(v.seat);
-      html += `<h2>${youWon ? 'You win!' : `${v.winners.map((i) => nameHtml(this.name(i))).join(' & ')} ${v.winners.length > 1 ? 'win' : 'wins'}!`}</h2>`;
-    } else if (v.phase === 'handEnd') {
-      html += `<h2>Hand ${v.hand} done</h2>`;
-    } else {
-      html += '<h2>Scores</h2>';
-    }
-    if (res && v.phase !== 'playing') {
-      const who = res.winner === null ? null : nameHtml(this.name(res.winner));
-      html += `<p class="dm-result">${
-        res.blocked
-          ? who
-            ? `Nobody could play. ${who} had the lowest hand and scores <b>${res.points}</b>.`
-            : 'Nobody could play, and the lowest hands tied: no points.'
-          : `${who} went out and scores <b>${res.points}</b> for the tiles left.`
-      }</p>`;
-    }
-    const rows = this.inPlay().map((s) => ({ label: escapeHtml(v.seats[s].name), history: v.history.map((h) => h[s]), total: v.seats[s].score }));
-    html += scoreSheetHtml(rows, v.phase === 'handEnd' || v.phase === 'gameOver');
-    html += `<p class="pc-small">First to ${v.target} wins.</p>`;
-    if (v.phase === 'handEnd') {
-      const wait = this.waitText();
-      if (wait) html += `<p class="dm-wait">${wait}</p>`;
-    }
-    html += '<div class="actions">';
-    if (v.phase === 'gameOver') {
-      if (v.seat !== null) html += '<button class="pc-btn pc-btn-main" data-act="again" type="button">New game</button>';
-      html += '<button class="pc-btn pc-btn-plain" data-act="board" type="button">See the board</button>';
-      html += '<button class="pc-btn pc-btn-plain" data-act="lobby" type="button">Switch game</button>';
-    } else if (v.phase === 'handEnd') {
-      if (v.seat !== null && !v.ready.includes(v.seat)) {
-        html += `<button class="pc-btn pc-btn-main" data-act="ready" type="button"${this.readySent ? ' disabled' : ''}>Ready for hand ${v.hand + 1}</button>`;
-      }
-      html += '<button class="pc-btn pc-btn-plain" data-act="board" type="button">See the board</button>';
-    } else if (this.scoresOpen) {
-      html += '<button class="pc-btn pc-btn-main" data-act="close-scores" type="button">Close</button>';
-    }
-    html += '</div></div>';
-    patchHtml(box, html);
+    let title = 'Scores';
+    if (v.phase === 'gameOver') title = winTitle(v.seat !== null && v.winners.includes(v.seat), v.winners.map((i) => nameHtml(v.seats[i].name)));
+    else if (v.phase === 'handEnd') title = `Hand ${v.hand} done`;
+    let actions = '';
+    if (v.phase === 'gameOver') actions = gameOverActions(v.seat !== null, SEE_BOARD_HTML);
+    else if (v.phase === 'handEnd') actions = (v.seat !== null && !v.ready.includes(v.seat) ? readyButtonHtml(`Ready for hand ${v.hand + 1}`, this.readySent) : '') + SEE_BOARD_HTML;
+    else if (this.scoresOpen) actions = CLOSE_SCORES_HTML;
+    const ended = v.phase !== 'playing';
+    patchHtml(
+      box,
+      sheetPanelHtml({
+        title,
+        before: ended ? resultHtml(v) : '',
+        sheet: scoreSheetHtml(seatRows(v.seats, v.history, v.seat), ended),
+        note: `First to ${v.target} wins.`,
+        after: v.phase === 'handEnd' ? waitingHtml(v.seats, v.ready, v.seat) : '',
+        actions,
+      }),
+    );
     fitScoreTable(box);
-  }
-
-  /** The seats playing this game, from yours round the table (two, three or four). */
-  private inPlay(): number[] {
-    const v = this.view!;
-    return [0, 1, 2, 3].map((k) => ((v.seat ?? 0) + k) % 4).filter((s) => v.seats[s].playing);
-  }
-
-  /** Players at the table we're waiting on before the next hand (not bots, not anyone away). */
-  private waitingFor(): number[] {
-    const v = this.view!;
-    return v.seats.flatMap((s, i) => (!s.bot && !s.away && !v.ready.includes(i) ? [i] : []));
-  }
-
-  /** Who's ready and who isn't, under the scores between hands. */
-  private waitText(): string {
-    const v = this.view!;
-    const waiting = this.waitingFor();
-    const mine = v.seat !== null && waiting.includes(v.seat);
-    const others = waiting.filter((i) => i !== v.seat).map((i) => nameHtml(this.name(i)));
-    if (!mine) return others.length ? `Waiting for ${joinNames(others)}…` : '';
-    if (!others.length) return 'Everyone else is ready.';
-    const ready = v.ready.filter((i) => i !== v.seat).map((i) => nameHtml(this.name(i)));
-    return ready.length ? `${joinNames(ready)} ${ready.length > 1 ? 'are' : 'is'} ready.` : '';
   }
 
   private sounds(prev: DominoesView | null, v: DominoesView) {
@@ -602,8 +573,8 @@ export class DominoesTable implements View {
 
   /** A "+10" that floats up over the board when someone scores. */
   private popPoints(points: number, seat: number) {
-    const pop = this.el.querySelector('.dm-pop') as HTMLElement;
-    pop.textContent = `${seat === this.view?.seat ? 'You' : this.name(seat)} +${points}`;
+    const pop = this.q('.dm-pop');
+    pop.textContent = `${seat === this.view?.seat ? 'You' : this.view!.seats[seat].name} +${points}`;
     pop.hidden = false;
     pop.classList.remove('go');
     void pop.offsetWidth;
@@ -629,8 +600,8 @@ export class DominoesTable implements View {
       this.renderOverlay();
       return;
     }
-    if (act === 'board' || act === 'scores') {
-      this.boardPeek = act === 'board';
+    if (act === 'board') {
+      this.boardPeek = true;
       this.render();
       return;
     }
@@ -639,8 +610,8 @@ export class DominoesTable implements View {
       this.renderOverlay();
       return;
     }
-    if (t.closest('.ht-scores-btn')) return this.toggleScores();
-    if (t.closest('.dm-draw')) return this.draw();
+    if (act === 'draw') return this.draw();
+    if (t.closest('.ct-scores')) return this.toggleScores();
     const ghost = t.closest<HTMLElement>('.dm-ghost');
     if (ghost && this.selected) return this.play(this.selected, ghost.dataset.arm!);
     const tile = t.closest<HTMLElement>('.dm-mine')?.dataset.tile;
@@ -670,13 +641,7 @@ export class DominoesTable implements View {
       return;
     }
     // You play by tapping the spot on the board; tapping the picked tile again puts it back.
-    if (this.selected === tile) {
-      this.selected = null;
-      this.ghostIndex = -1;
-      this.render();
-      return;
-    }
-    this.selected = tile;
+    this.selected = this.selected === tile ? null : tile;
     this.ghostIndex = -1;
     this.render();
   }
@@ -715,7 +680,7 @@ export class DominoesTable implements View {
       return true;
     }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    if (focused && !focused.closest('.dm-hand')) {
+    if (focused && !focused.closest('.ct-hand')) {
       if (b === 'down' && this.el.contains(focused)) {
         focused.blur();
         this.moveCursor(0);
@@ -759,7 +724,7 @@ export class DominoesTable implements View {
       return true;
     }
     if (b === 'up') {
-      const btn = this.el.querySelector<HTMLElement>('.dm-draw:not([hidden]), .ht-scores-btn');
+      const btn = this.el.querySelector<HTMLElement>('.dm-draw:not([hidden]), .ct-scores');
       if (btn) focusForPad(btn);
       return true;
     }
@@ -768,13 +733,11 @@ export class DominoesTable implements View {
 
   private moveCursor(step: number) {
     const v = this.view;
-    if (!v || !v.tiles.length) return;
-    let i = this.cursor ? v.tiles.indexOf(this.cursor) : -1;
-    if (i < 0) i = Math.max(0, v.tiles.findIndex((t) => v.moves.some((m) => m.tile === t)));
-    else i = (i + step + v.tiles.length) % v.tiles.length;
-    this.cursor = v.tiles[i];
+    const next = v && stepCursor(v.tiles, v.moves.map((m) => m.tile), this.cursor, step);
+    if (!next) return;
+    this.cursor = next;
     document.body.classList.add('pad-mode');
-    this.renderHand(v.phase === 'playing' && v.turn === v.seat);
+    this.renderHand(this.myTurn());
   }
 
   padOrigin() {
@@ -804,12 +767,6 @@ export class DominoesTable implements View {
     board.removeEventListener('gesturestart', this.onGestureStart);
     board.removeEventListener('gesturechange', this.onGestureChange);
     board.removeEventListener('gestureend', this.onGestureEnd);
-    this.el.hidden = true;
-    this.el.innerHTML = '';
+    this.table.dispose();
   }
-}
-
-/** "A", "A and B", "A, B and C". */
-function joinNames(names: string[]): string {
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }

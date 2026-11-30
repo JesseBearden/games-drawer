@@ -1,8 +1,9 @@
 /*
- * Hearts, Spades and Dominoes in the Cut Paper look. They share one table layout (room.css,
- * .hearts-view); this file only changes how it looks: the blue mat, paper name tags, card-stock
- * cards and dominoes, paper buttons and sheets. Layout and phone sizes stay in room.css.
- * Rules start with #game so they win over room.css.
+ * The card games in the Cut Paper look, on the old reflowing table (room.css, .hearts-view): the
+ * blue mat, paper name tags, card-stock cards, paper buttons and sheets. Layout and phone sizes
+ * stay in room.css. Rules start with #game so they win over room.css. (Hearts, Spades, Three
+ * Thirteen and Dominoes are drawn on the fixed card table now, cardTable.css; the score sheet
+ * and cards here are still theirs.)
  */
 
 /* Phones held upright have height to spare: bigger cards and tiles, so the corners and pips are
@@ -11,9 +12,6 @@
   #game .hearts-view {
     --cw: clamp(56px, 21vw, 92px);
     --tw: clamp(56px, 18vw, 84px);
-  }
-  #game .dominoes-view {
-    --dw: clamp(30px, 11.5vw, 52px);
   }
 }
 
@@ -357,109 +355,6 @@ body.pad-mode #game .card.pad-cursor {
   color: var(--card-red);
 }
 
-/* ------------------------------------------------------------------ Dominoes */
-
-/* Tiles are card stock (the shared #gd-stock pattern), navy pips, a brown dividing line. */
-#game .dm-face {
-  fill: url(#gd-stock) var(--card);
-  stroke: rgb(110 80 50 / 0.3);
-  stroke-width: 2;
-}
-#game .dm-tile line,
-#game .dm-ghost line {
-  stroke: #9b7f60;
-  stroke-width: 4;
-}
-#game .dm-pips {
-  fill: var(--card-black);
-}
-/* The lip and bevel are for the felt look's ivory tiles only. */
-#game .dm-lip,
-#game .dm-bevel {
-  display: none;
-}
-#game .dm-tile svg {
-  filter: drop-shadow(0 1.5px 1.5px rgb(17 40 117 / 0.3));
-}
-/* The tile just played: a sunflower edge. */
-#game .dm-placed.dm-last .dm-face {
-  fill: url(#gd-stock) var(--card);
-  stroke: var(--sunflower);
-  stroke-width: 9;
-}
-/* Where your picked tile can go: a dashed cobalt outline (no pulsing). */
-#game .dm-ghost {
-  border: 2.5px dashed var(--cobalt);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.55);
-  animation: none;
-}
-#game .dm-ghost svg {
-  opacity: 0.5;
-}
-#game .dm-ghost.pad-cursor,
-#game .dm-ghost:hover {
-  background: rgb(255 255 255 / 0.85);
-  border-style: solid;
-}
-#game .dm-empty,
-#game .dm-info {
-  color: var(--ink-soft);
-}
-/* "Liz +10": a sunflower chip of paper that floats up off the board. */
-#game .dm-pop {
-  padding: 4px 14px;
-  border-radius: var(--radius);
-  --fc: var(--sunflower);
-  background: var(--sunflower) var(--sunflower-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-2);
-  color: var(--ink);
-  font: 800 1.4rem var(--font);
-  text-shadow: none;
-}
-/* The board zooms: pinch it, or use the mouse wheel on a computer (the controller's shoulder
-   buttons too). Fingers on it move the board, never the page. */
-#game .dm-board {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-#game .dm-layout {
-  transform-origin: 0 0;
-}
-#game .dm-board.zoomed {
-  cursor: grab;
-}
-#game .dm-board.moving {
-  cursor: grabbing;
-}
-#game .dm-board.moving .dm-layout {
-  will-change: transform;
-}
-/* The line under the board only shows when there's something to say ("Nothing fits: you pass",
-   "Hand 1 is over"); otherwise the board has the room. Whose turn it is shows on the yellow name
-   tag, and where a picked tile can go shows on the board. */
-#game .dominoes-view .ht-status:empty {
-  display: none;
-}
-/* Your tiles, and under them what the open ends add up to. */
-#game .dominoes-view .ht {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-}
-#game .dm-side {
-  grid-area: hand;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-}
-#game .dm-side .dm-hand {
-  align-self: stretch;
-  height: calc(var(--dw) * 2 + 10px);
-}
-#game .dm-side .dm-info {
-  margin-top: 6px;
-}
 /* Names and scores keep to one line each, in every card game: fitSeatText shrinks a long one
    to fit, then it ends in "…". */
 #game .hearts-view .ht-name {
@@ -499,23 +394,7 @@ body.pad-mode #game .card.pad-cursor {
 #game .ht-seat.turn .ht-cpu {
   color: var(--ink);
 }
-/* Your tiles sit straight on the mat: ivory on blue needs no rack under it. */
-#game .dm-hand.my-turn .dm-mine.illegal .dm-face {
-  fill: #b9ab98;
-}
-#game .dm-hand.my-turn .dm-mine.illegal line {
-  stroke: #7d6c58;
-}
-#game .dm-hand.my-turn .dm-mine.illegal .dm-pips {
-  fill: #3a3d52;
-}
-#game .dm-mine.raised svg {
-  filter: drop-shadow(0 0 0 var(--cobalt)) drop-shadow(0 0 2px var(--cobalt)) drop-shadow(0 3px 3px rgb(17 40 117 / 0.3));
-}
-body.pad-mode #game .dm-mine.pad-cursor {
-  outline: 3px solid var(--ink);
-}
-#game :is(.dm-wait, .ht-wait) {
+#game .ht-wait {
   color: var(--ink);
 }
 
@@ -530,16 +409,10 @@ body.pad-mode #game .dm-mine.pad-cursor {
   #game .ht-mine > .ht-seat {
     margin-block: 0;
   }
-  /* Your tiles: a fifth smaller than they were here (the user, 2026-11-22), so the board gets
-     the height. */
-  #game .dominoes-view {
-    --dw: clamp(21px, 8.4dvh, 32px);
-  }
   /* The player across: one line along the top, between the mic and menu tabs. The players on
      your left and right: tags turned on their side halfway up the edges, the name on one line
-     and the points and tiles on a second beside it. Along the bottom: your tiles in a row, your
-     name over Scores to their left, and (Dominoes) what the ends add up to on their right. The
-     side tags are thin, so the board or the trick runs out to them; the pieces beside your hand
+     and the points on a second beside it. Along the bottom: your cards in a row, your name over
+     Scores to their left. The side tags are thin, so the trick runs out to them; the pieces beside your hand
      need more width, which they take from under the middle's ends (the second and fourth
      columns). The card games' hand runs on to the right edge. */
   #game .hearts-view .ht {
@@ -553,14 +426,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
       'left center center center right'
       'mine mine hand hand hand';
     column-gap: 10px;
-  }
-  #game .dominoes-view .ht {
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      '. top top top .'
-      'left center center center right'
-      'mine mine hand info info';
-    gap: 4px 10px;
   }
   #game .hearts-view .ht-seat {
     display: flex;
@@ -636,91 +501,14 @@ body.pad-mode #game .dm-mine.pad-cursor {
     align-self: center;
     gap: 7px;
   }
-  /* (Down by the room the tiles leave over them to rise into, so all three line up.) */
-  #game .dominoes-view .ht-mine {
-    margin-top: 10px;
-  }
   #game .hearts-view .ht-mine > .ht-seat.ht-pos-0 {
     width: auto;
     max-width: none;
     padding-block: 4px;
   }
-  /* Your tiles are right there, so your tag leaves out how many you have. */
-  #game .dominoes-view .ht-pos-0 .dm-tiles {
-    display: none;
-  }
-  /* Your name and Scores together are as tall as a tile (with room between for the yellow ring
-     round your name on your turn). */
-  #game .dominoes-view .ht-scores-btn {
-    min-height: 32px;
-    padding: 4px 8px;
-  }
-  #game .dominoes-view .dm-side {
-    display: contents;
-  }
-  #game .dominoes-view .dm-side .dm-hand {
-    grid-area: hand;
-    min-width: 0;
-  }
-  #game .dominoes-view .dm-side .dm-info {
-    grid-area: info;
-    align-self: center;
-    margin: 10px 0 0;
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    text-align: center;
-  }
-  /* Each piece on one line: on a narrow phone it may reach a little past the side tag's width. */
-  #game .dominoes-view .dm-info > span {
-    display: block;
-    white-space: nowrap;
-  }
-  #game .dominoes-view .dm-info > span + span::before {
-    content: none;
-  }
 }
 
 /* ------------------------------------------------------------------ fixes from testing (2026-11-20) */
-
-/* Zoomed in, the tiles fade out softly on all four sides instead of being sliced off along a
-   hard line. They show through a window (.dm-window) that, sideways, reaches past the board out
-   to the screen's edges (under the side name tags) and fades there; up and down it fades at the
-   board's top and bottom. dominoesView sets --fade-l and --fade-r: how far the screen's edges
-   are beyond the board's. The tiles' own layer stays exactly over the board.
-   Clip, not scroll: focusing a spot must never scroll the tiles out from under the zoom. */
-#game .dm-board.zoomed .dm-window {
-  left: calc(-1 * var(--fade-l, 0px));
-  right: calc(-1 * var(--fade-r, 0px));
-  overflow: hidden;
-  overflow: clip;
-  -webkit-mask-image:
-    linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent),
-    linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent),
-    linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  mask-composite: intersect;
-}
-#game .dm-board.zoomed .dm-layout {
-  left: var(--fade-l, 0px);
-  right: var(--fade-r, 0px);
-}
-/* The name tags stay on top of tiles that slide under them. */
-#game .dominoes-view .ht-seat,
-#game .dominoes-view .ht-scores-btn {
-  position: relative;
-  z-index: 3;
-}
-/* Where a tile can go: corners rounded like a tile's (in proportion, so a small, zoomed-in spot
-   isn't a pill), and a dashed edge that stays thin however far you zoom. */
-#game .dm-ghost {
-  border-radius: 14% / 7%;
-  border-width: calc(2.5px / var(--dm-zoom, 1));
-}
-#game .dm-ghost.h {
-  border-radius: 7% / 14%;
-}
 
 /* While Scores is open, the table's own line under the board hides (it poked out underneath). */
 #game .hearts-view:has(.ht-overlay:not([hidden])) .ht-status {
@@ -736,10 +524,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
   #game .ht-panel h2 {
     font-size: var(--type-sub);
     margin-bottom: 4px;
-  }
-  #game .ht-panel .dm-result {
-    margin: 0 0 4px;
-    font-size: 0.95rem;
   }
   #game .ht-panel .actions {
     position: sticky;
@@ -774,13 +558,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
 #game .ht-scores-btn {
   min-height: 44px;
 }
-/* What the open ends add up to: easy to read on a phone. */
-#game .dm-info {
-  font-size: 0.95rem;
-}
-#game .dm-info > span + span::before {
-  content: ' · ';
-}
 
 /* ------------------------------------------------------------------ name tags: one size (2026-11-20)
    Everyone's name tag is the same size whatever their name (the user's rule): a long name shrinks
@@ -802,9 +579,7 @@ body.pad-mode #game .dm-mine.pad-cursor {
    edges, so the left tag reads upward and the right one downward: mirror images, never a
    pinwheel. Every tag is one line, name then score ("Robo-Bob · 5 pts · 5 tiles"), so they're
    thin (the user, 2026-11-22: two lines gave back too little of the board), and all four are the
-   same length. In Dominoes yours leaves out your tile count (your tiles are right there), and
-   what the open ends add up to sits just above it. The marks (computer, zzz) turn with the
-   writing. fitOneLine measures a sideways line by its height. */
+   same length. The marks (computer, zzz) turn with the writing. fitOneLine measures a sideways line by its height. */
 @media (max-width: 600px) and (min-height: 461px) {
   #game .hearts-view .ht {
     --tag-len: clamp(170px, 32dvh, 240px);
@@ -812,15 +587,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
     grid-template-areas:
       '. top .'
       'left center right'
-      'mine mine mine'
-      'hand hand hand';
-  }
-  #game .dominoes-view .ht {
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-    grid-template-areas:
-      '. top .'
-      'left center right'
-      'info info info'
       'mine mine mine'
       'hand hand hand';
   }
@@ -841,9 +607,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
     width: var(--tag-len);
     min-width: 0;
     padding-inline: 12px;
-  }
-  #game .dominoes-view .ht-pos-0 .dm-tiles {
-    display: none;
   }
   #game .hearts-view .ht-pos-1,
   #game .hearts-view .ht-pos-3 {
@@ -884,20 +647,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
   }
   #game .hearts-view .ht-seat .ht-score::before {
     content: '· ';
-  }
-  /* What the open ends add up to: its own line just above your name and Scores (the user,
-     2026-11-22), not under your tiles. */
-  #game .dominoes-view .dm-side {
-    display: contents;
-  }
-  #game .dominoes-view .dm-side .dm-hand {
-    grid-area: hand;
-    min-width: 0;
-  }
-  #game .dominoes-view .dm-side .dm-info {
-    grid-area: info;
-    justify-self: center;
-    margin: 0 0 4px;
   }
   /* The marks are pictures, which sideways writing leaves standing up: turn them a quarter too
      (the left one's piece is already turned over, which finishes the job). */

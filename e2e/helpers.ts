@@ -92,7 +92,7 @@ export async function sendChat(page: Page, text: string) {
   }
 }
 
-/** Your hand in any card game: the fixed table's (.ct-hand: Hearts, Spades, Three Thirteen) or Dominoes' (.ht-hand). */
+/** Your hand in any card game: the fixed table's (.ct-hand: Hearts, Spades, Three Thirteen, Dominoes) or Mahjong's (.ht-hand). */
 const HAND = ':is(.ht-hand, .ct-hand)';
 
 /** Cards overlap, so tap the visible strip at each card's left edge. */
@@ -170,14 +170,14 @@ export async function smallestWords(page: Page, view: string) {
   );
 }
 
-/** Every card in the hand is fully on screen, and the hand is centred under the table. */
-export async function expectHandFits(page: Page) {
+/** Every card (or Dominoes' tile: `piece`) in the hand is fully on screen, and the hand is centred under the table. */
+export async function expectHandFits(page: Page, piece = '.card') {
   const { width } = page.viewportSize()!;
   // Cards slide into place, so wait for them to settle rather than measuring mid-slide.
   await expect
     .poll(
       async () => {
-        const boxes = await page.locator('.ct-hand .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+        const boxes = await page.locator(`.ct-hand ${piece}`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
         if (!boxes.length) return 'no cards';
         const left = Math.min(...boxes.map((b) => b.left));
         const right = Math.max(...boxes.map((b) => b.right));

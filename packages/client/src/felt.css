@@ -314,17 +314,17 @@ body *::after {
 }
 /* Your tiles that can't go anywhere this turn: a greyer, darker ceramic with faded pips.
    Recoloured, never a CSS filter (Safari on iPad drew filtered tiles in the wrong place, cut off). */
-#game .dm-hand.my-turn .dm-mine.illegal .dm-face,
-#game .dm-hand.my-turn .dm-mine.illegal .dm-face.h {
+#game .ct-hand.my-turn .dm-mine.illegal .dm-face,
+#game .ct-hand.my-turn .dm-mine.illegal .dm-face.h {
   fill: #cdc5b7;
 }
-#game .dm-hand.my-turn .dm-mine.illegal line {
+#game .ct-hand.my-turn .dm-mine.illegal line {
   stroke: #6e7183;
 }
-#game .dm-hand.my-turn .dm-mine.illegal .dm-pips {
+#game .ct-hand.my-turn .dm-mine.illegal .dm-pips {
   fill: #6e7183;
 }
-#game .dm-hand.my-turn .dm-mine.illegal .dm-lip {
+#game .ct-hand.my-turn .dm-mine.illegal .dm-lip {
   opacity: 0.35;
 }
 /* The tile you picked: lifted off the table (no outline), so its shadow falls further. */
@@ -359,12 +359,10 @@ body *::after {
 }
 /* Words straight on a table (the green and the grey) are near-white: ink is too dark on either.
    On the green that's 4.6:1 (--table-words); on the grey, bold and a touch bigger. */
-#game .ht-status,
-#game .dm-empty,
-#game .dm-info {
+#game .ht-status {
   color: var(--table-words);
 }
-#game .hearts-view:not(.dominoes-view) .ht-status {
+#game .hearts-view .ht-status {
   font-weight: 800;
   font-size: var(--type-strong);
 }
@@ -415,8 +413,7 @@ body {
 #game .ht-status,
 #game .ct-status,
 #game .ct-round,
-#game .dm-empty,
-#game .dm-info {
+#game .dm-empty {
   text-shadow: 0 -1px 0 rgb(0 0 0 / 0.64);
 }
 

@@ -1,5 +1,8 @@
+import type { Page } from '@playwright/test';
+import { cloneLayout, dealDominoes, DominoesRound, dominoesBotMove, endCount, movesFor, type DominoesView } from '../packages/shared/src/dominoes';
+import { Rng } from '../packages/shared/src/rng';
 import { expect, test } from './fixtures';
-import { createRoom, watchErrors } from './helpers';
+import { createRoom, createTable, expectApart, expectClearOf, expectHandFits, ready, smallestWords, watchErrors } from './helpers';
 
 test('Dominoes in a private room: pick a tile and play it where it glows', async ({ page }) => {
   const errors = watchErrors(page);
@@ -7,9 +10,9 @@ test('Dominoes in a private room: pick a tile and play it where it glows', async
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'dominoes');
   const view = page.locator('#dominoes-view');
   await expect(view.locator('.dm-mine')).toHaveCount(7);
-  await expect(view.locator('.dm-info')).toContainText('Ends add up to');
+  await expect(view.locator('.dm-ends')).toContainText('Ends add up to');
   // All 28 tiles are dealt, so there's no boneyard and never a Draw button.
-  await expect(view.locator('.dm-info')).not.toContainText('Boneyard');
+  await expect(view.locator('.dm-ends')).not.toContainText('Boneyard');
 
   // Play two of our turns (bots play theirs), drawing whenever nothing fits.
   let played = 0;
@@ -24,11 +27,11 @@ test('Dominoes in a private room: pick a tile and play it where it glows', async
       await page.waitForTimeout(250);
       continue;
     }
-    const legal = view.locator('.dm-hand.my-turn .dm-mine.legal');
+    const legal = view.locator('.ct-hand.my-turn .dm-mine.legal');
     if (await legal.count()) {
       // Tiles that don't fit are greyed by recolouring the tile, never with a CSS filter: Safari
       // on iPad drew filtered tiles in the wrong place, cut off.
-      const looks = await view.locator('.dm-hand.my-turn .dm-mine').evaluateAll((tiles) =>
+      const looks = await view.locator('.ct-hand.my-turn .dm-mine').evaluateAll((tiles) =>
         tiles.map((t) => ({
           legal: t.classList.contains('legal'),
           filter: getComputedStyle(t).filter,
@@ -68,10 +71,10 @@ test('the board zooms with the mouse wheel; you play by tapping the spot, not th
   // No zoom buttons: pinch on a phone or tablet, the mouse wheel on a computer.
   await expect(view.locator('[data-zoom]')).toHaveCount(0);
   // Our first play: tapping the picked tile again puts it back; tapping its spot plays it.
-  const status = view.locator('.ht-status');
+  const status = view.locator('.ct-status');
   const deadline = Date.now() + 60_000;
   while ((await view.locator('.dm-mine').count()) === 7 && Date.now() < deadline) {
-    const legal = view.locator('.dm-hand.my-turn .dm-mine.legal');
+    const legal = view.locator('.ct-hand.my-turn .dm-mine.legal');
     if (await legal.count()) {
       const tile = await legal.first().getAttribute('data-tile');
       const mine = view.locator(`.dm-mine[data-tile="${tile}"]`);
@@ -116,7 +119,7 @@ test('after a hand you can look back at the board, and the next hand waits until
   const overlay = view.locator('.ht-overlay');
   const deadline = Date.now() + 120_000;
   while (!(await overlay.isVisible()) && Date.now() < deadline) {
-    const legal = view.locator('.dm-hand.my-turn .dm-mine.legal');
+    const legal = view.locator('.ct-hand.my-turn .dm-mine.legal');
     if (await legal.count()) {
       const placedBefore = await view.locator('.dm-placed').count();
       await legal.first().click();
@@ -139,11 +142,11 @@ test('after a hand you can look back at the board, and the next hand waits until
   const placed = await view.locator('.dm-placed').count();
 
   // Look at the board, then come back to the scores: the one button by your name says so.
-  const scoresBtn = view.locator('.ht-scores-btn');
+  const scoresBtn = view.locator('.ct-scores');
   await overlay.locator('[data-act="board"]').click();
   await expect(overlay).toBeHidden();
   await expect(view.locator('.dm-placed')).toHaveCount(placed);
-  await expect(view.locator('.ht-status')).toHaveText('Hand 1 is over. Everyone else is ready.');
+  await expect(view.locator('.ct-status')).toHaveText('Hand 1 is over. Everyone else is ready.');
   await expect(scoresBtn).toHaveText('Back to scores');
   await scoresBtn.click();
   await expect(overlay).toBeVisible();
@@ -153,6 +156,261 @@ test('after a hand you can look back at the board, and the next hand waits until
   await ready.click();
   await expect(overlay).toBeHidden();
   await expect(view.locator('.dm-mine')).toHaveCount(7);
-  await expect(view.locator('.ht-status')).not.toContainText('over');
+  await expect(view.locator('.ct-status')).not.toContainText('over');
+  expect(errors).toEqual([]);
+});
+
+test('Dominoes: the table can choose 2 players, with a boneyard to draw from', async ({ page }) => {
+  const errors = watchErrors(page);
+  await createTable(page, 'Dot', 'dominoes');
+  await page.locator('[data-players="2"]').click();
+  await expect(page.locator('[data-players="2"]')).toHaveAttribute('aria-checked', 'true');
+  await ready(page);
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'dominoes');
+  const view = page.locator('#dominoes-view');
+  // You and the player across; the empty seats keep their place but don't show.
+  await expect(view.locator('.ct-seat:visible')).toHaveCount(2);
+  await expect(view.locator('.ct-pos-2')).toBeVisible();
+  await expect(view.locator('.dm-ends')).toContainText(/Ends add up to \d+Boneyard: \d+/);
+  expect(errors).toEqual([]);
+});
+
+// ------------------------------------------------------------------ the fixed card table
+
+const VIEW = '#dominoes-view';
+
+/** The pieces on the table: the tags, Scores, the chip, the line and Draw. None may lie on another. */
+const expectPiecesApart = (page: Page) => expectApart(page, `${VIEW} :is(.ct-seat, .ct-scores, .dm-ends, .ct-status, .dm-draw)`);
+
+/** The board, clear of everything round it: the tags, Scores, the chip, the line, Draw and your tiles. */
+const expectBoardClear = (page: Page) => expectClearOf(page, `${VIEW} .dm-board`, `${VIEW} :is(.ct-seat, .ct-scores, .dm-ends, .ct-status, .dm-draw, .ct-hand)`);
+
+/** Everything a design has to hold: pieces apart, the board clear of them, your tiles on screen and centred, no word under Note. */
+async function expectFits(page: Page) {
+  await page.waitForTimeout(300);
+  await expectPiecesApart(page);
+  await expectBoardClear(page);
+  await expectHandFits(page, '.dm-mine');
+  expect(await smallestWords(page, VIEW)).toBeGreaterThanOrEqual(15);
+  // No name ends in "…" (a 15-letter name takes two lines where it must).
+  const cut = await page.locator(`${VIEW} .ct-seat:visible .ct-nm`).evaluateAll((els) => els.filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+  expect(cut).toEqual([]);
+}
+
+/**
+ * From here on the table shows a hand well under way, whatever the game at the table is doing
+ * (only what the page is shown changes): a long line played by the shared rules' computers,
+ * 15-letter names with three-figure scores, everyone else away (the widest mark), and your
+ * tiles. `two`: just you and the player across, with a hand of 14, as if you'd drawn the
+ * boneyard's last seven (and their tag says 14 too, the longest a tag says).
+ */
+async function showHand(page: Page, opts: { two?: boolean } = {}) {
+  const seats = opts.two ? [0, 2] : [0, 1, 2, 3];
+  // A real game, the computers playing every seat, until 15 tiles are down (6 with two), or someone goes out.
+  const rng = new Rng(3);
+  const round = new DominoesRound(dealDominoes((n) => Math.floor(rng.next() * n), seats), { leader: 0 });
+  const down = () => round.layout.arms.reduce((n, a) => n + a.tiles.length, 0) + (round.layout.root ? 1 : 0);
+  while (round.phase === 'playing' && down() < (opts.two ? 6 : 15)) {
+    const t = round.turn;
+    const m = dominoesBotMove(round, t, () => rng.next() * 3);
+    if (m) round.play(t, m.tile, m.arm);
+    else if (round.mustDraw(t)) round.draw(t);
+    else round.pass(t);
+  }
+  const shown = (v: DominoesView): DominoesView => {
+    const me = v.seat ?? 0;
+    const onBoard = new Set([round.layout.root?.tile, ...round.layout.arms.flatMap((a) => a.tiles.map((t) => t.tile))]);
+    const free = [...round.boneyard, ...round.hands.flat()].filter((t) => !onBoard.has(t));
+    const tiles = free.slice(0, opts.two ? 14 : 7);
+    return {
+      ...v,
+      phase: 'playing',
+      seats: v.seats.map((s, i) => ({
+        ...s,
+        name: i === me ? s.name : ['Bartholomew Joe', 'Maximiliana Woo', 'Christopher Lee'][(i - me + 3) % 4],
+        bot: false,
+        // (Someone away has the widest mark.)
+        away: i !== me,
+        score: [187, 245, 196, 254][i],
+        tiles: i === me ? tiles.length : 14,
+        playing: seats.includes((i - me + 4) % 4),
+      })),
+      layout: cloneLayout(round.layout),
+      count: endCount(round.layout),
+      boneyard: 0,
+      tiles,
+      moves: movesFor(round.layout, tiles),
+      mustDraw: false,
+      turn: me,
+      lastPlay: round.lastPlay,
+      result: null,
+    };
+  };
+  const patch = (text: string) => {
+    try {
+      const frame = JSON.parse(text);
+      const fix = (m: { t: string; m?: { t: string; view: DominoesView } }) => (m.t === 'g' && m.m?.t === 'dominoes' ? { ...m, m: { ...m.m, view: shown(m.m.view) } } : m);
+      return JSON.stringify(frame.t === 'batch' ? { ...frame, msgs: frame.msgs.map(fix) } : fix(frame));
+    } catch {
+      return text;
+    }
+  };
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(typeof m === 'string' ? patch(m) : m));
+  });
+  // (How many tiles are down: the hand can end before it gets that far.)
+  return down();
+}
+
+test('Dominoes fits a phone held either way: the board clear of the tags, your tiles on screen', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone layout only');
+  const errors = watchErrors(page);
+  await createRoom(page, 'Pip', 'dominoes');
+  const stage = page.locator(`${VIEW} .ct-stage`);
+  await expect(stage).toHaveAttribute('data-design', 'small-upright');
+  await expect(page.locator(`${VIEW} .dm-mine`)).toHaveCount(7);
+  await expect(page.locator(`${VIEW} .dm-ends`)).toContainText('Ends add up to');
+  await expectFits(page);
+  // Sideways.
+  await page.setViewportSize({ width: 711, height: 340 });
+  await expect(stage).toHaveAttribute('data-design', 'small-sideways');
+  await expectFits(page);
+  // And back upright.
+  await page.setViewportSize({ width: 393, height: 711 });
+  await expect(stage).toHaveAttribute('data-design', 'small-upright');
+  await expectFits(page);
+  expect(errors).toEqual([]);
+});
+
+for (const two of [false, true]) {
+  test(`Dominoes well under way fits a phone held either way: a long line, long names, ${two ? 'two players and a hand grown to 14 by drawing' : 'four players and a full hand'}`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'phone layout only');
+    test.skip(!!process.env.E2E_BASE_URL, 'local only');
+    const down = await showHand(page, { two });
+    expect(down).toBeGreaterThanOrEqual(two ? 6 : 12);
+    await createRoom(page, 'Wendy Woodworth', 'dominoes');
+    await expect(page.locator(`${VIEW} .dm-mine`)).toHaveCount(two ? 14 : 7);
+    await expect(page.locator(`${VIEW} .dm-placed`)).toHaveCount(down);
+    await expect(page.locator(`${VIEW} .ct-seat:visible`)).toHaveCount(two ? 2 : 4);
+    for (const [w, h, design] of [
+      [393, 711, 'small-upright'],
+      [711, 340, 'small-sideways'],
+      [360, 560, 'small-upright'],
+      [640, 360, 'small-sideways'],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await expect(page.locator(`${VIEW} .ct-stage`)).toHaveAttribute('data-design', design);
+      await expectFits(page);
+    }
+  });
+}
+
+test('Dominoes is a fixed design scaled to the window, with no words under Note', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'it sets its own screen sizes');
+  test.skip(!!process.env.E2E_BASE_URL, 'local only');
+  await page.setViewportSize({ width: 900, height: 640 });
+  const down = await showHand(page);
+  await createRoom(page, 'Wendy Woodworth', 'dominoes');
+  // (Messages open beside the table would take some of its room.)
+  const collapse = page.locator('#chat-collapse');
+  if (await collapse.isVisible()) await collapse.click();
+  const stage = page.locator(`${VIEW} .ct-stage`);
+  await expect(stage).toHaveAttribute('data-design', 'large-sideways');
+  // 700 × 500, as big as fits the 900 × 592 under the bar.
+  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(592 / 500, 3);
+  await expect(page.locator(`${VIEW} .dm-placed`)).toHaveCount(down);
+  await expectFits(page);
+  // A long name fits your tag on one line here.
+  expect(await page.locator(`${VIEW} .ct-pos-0 .ct-nm`).evaluate((el) => el.scrollWidth <= el.clientWidth && !el.classList.contains('ct-two'))).toBe(true);
+  // A laptop, as big as the design goes; a tablet held upright; a window too narrow for the
+  // large design at full size, which gets the upright phone's, bigger.
+  for (const [w, h, design] of [
+    [1280, 800, 'large-sideways'],
+    [834, 1112, 'large-upright'],
+    [600, 640, 'small-upright'],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await expect(stage).toHaveAttribute('data-design', design);
+    await expectFits(page);
+  }
+});
+
+test('Dominoes on a table scaled up: the board zooms round the pointer, drags with it, and a tile goes where you tap', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'it sets its own screen sizes');
+  test.skip(!!process.env.E2E_BASE_URL, 'local only');
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  // A laptop: the design is drawn 1.4 times its size, so the pointer and the board's px differ.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await createRoom(page, 'Dot', 'dominoes');
+  const collapse = page.locator('#chat-collapse');
+  if (await collapse.isVisible()) await collapse.click();
+  const view = page.locator(VIEW);
+  await expect.poll(() => view.locator('.ct-stage').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(1.4, 3);
+
+  // Wait for a turn of ours with a tile down and one we can play (leading the hand, play it).
+  const legal = view.locator('.ct-hand.my-turn .dm-mine.legal');
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (await legal.count()) {
+      if (await view.locator('.dm-placed').count()) break;
+      await legal.first().click();
+      await view.locator('.dm-ghost').first().click();
+      await expect(view.locator('.dm-placed')).toHaveCount(1);
+    }
+    await page.waitForTimeout(200);
+  }
+  await expect(legal.first()).toBeVisible();
+
+  const centres = () => view.locator('.dm-placed').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left + r.width / 2, r.top + r.height / 2]));
+  const zoomOf = () => view.locator('.dm-layout').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform.replace('none', '')).a);
+  const board = (await view.locator('.dm-board').boundingBox())!;
+  // The mouse wheel, a little off the board's middle: every tile moves away from the pointer by
+  // the zoom, so the point under the pointer stays under it.
+  const at = { x: board.x + board.width * 0.45, y: board.y + board.height * 0.55 };
+  const before = await centres();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(zoomOf).toBeGreaterThan(1.3);
+  await page.waitForTimeout(100);
+  const zoom = await zoomOf();
+  const after = await centres();
+  after.forEach(([x, y], i) => {
+    expect(Math.abs(x - (at.x + zoom * (before[i][0] - at.x)))).toBeLessThan(1.5);
+    expect(Math.abs(y - (at.y + zoom * (before[i][1] - at.y)))).toBeLessThan(1.5);
+  });
+
+  // A drag moves the board exactly as far as the pointer.
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y - 20, { steps: 8 });
+  await page.mouse.up();
+  const dragged = await centres();
+  dragged.forEach(([x, y], i) => {
+    expect(Math.abs(x - after[i][0] - 40)).toBeLessThan(1.5);
+    expect(Math.abs(y - after[i][1] + 20)).toBeLessThan(1.5);
+  });
+  // (Right after a drag, a click on the board is the drag's end, not a tap.)
+  await page.waitForTimeout(500);
+
+  // Back out, then play: pick a tile, and its dashed spot is where a tap lands; the tile goes there.
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(zoomOf).toBe(1);
+  const placed = await view.locator('.dm-placed').count();
+  await legal.first().click();
+  const ghost = view.locator('.dm-ghost').first();
+  await expect(ghost).toBeVisible();
+  const g = (await ghost.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.dm-ghost'), [g.x + g.width / 2, g.y + g.height / 2])).toBe(true);
+  const single = (await view.locator('.dm-ghost').count()) === 1;
+  await page.mouse.click(g.x + g.width / 2, g.y + g.height / 2);
+  await expect(view.locator('.dm-placed')).toHaveCount(placed + 1);
+  // With one spot to go to, nothing else on the board moves: the tile lies just where its spot was.
+  if (single) {
+    const last = (await view.locator('.dm-placed.dm-last').boundingBox())!;
+    expect(Math.abs(last.x + last.width / 2 - (g.x + g.width / 2))).toBeLessThan(1.5);
+    expect(Math.abs(last.y + last.height / 2 - (g.y + g.height / 2))).toBeLessThan(1.5);
+  }
   expect(errors).toEqual([]);
 });

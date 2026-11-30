@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLOSE_SCORES_HTML, gameOverActions, joinNames, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, waitingHtml, winTitle } from '../src/scoreSheet';
+import { CLOSE_SCORES_HTML, gameOverActions, joinNames, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from '../src/scoreSheet';
 
 /** The sheet's cells, read back from its HTML: each row's cells as [class, text]. */
 function cells(html: string) {
@@ -138,6 +138,13 @@ describe('between hands or rounds', () => {
   it('leaves out seats not in the game, and keeps names in one piece', () => {
     expect(words(waitingHtml(seats({ 2: { playing: false, bot: true } }), [0], 0))).toBe('Waiting for Sam…');
     expect(waitingHtml(seats(), [0], 0)).toBe('<p class="ht-wait">Waiting for <span class="pc-nw">Sam</span> and <span class="pc-nw">Liz</span>…</p>');
+  });
+
+  it('waits for every person in the game who isn’t ready: never the computers, or a seat not in play', () => {
+    expect(stillWaiting(seats(), [1])).toEqual([0, 2]);
+    expect(stillWaiting(seats({ 2: { away: true } }), [0, 1])).toEqual([2]);
+    expect(stillWaiting(seats({ 2: { playing: false } }), [0])).toEqual([1]);
+    expect(stillWaiting(seats(), [0, 1, 2])).toEqual([]);
   });
 
   it('has Ready, greyed once you’ve said so', () => {
