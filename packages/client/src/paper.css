@@ -499,28 +499,49 @@ body.pad-mode .pc-choice:has(input:focus) {
 #game .ct-seat .pc-talk i {
   display: none;
 }
-/* Each ring is an outline round the tile, pushed out from it at one steady speed (user,
-   2026-11-28: the old one was jerky at the end). It used to slow down as it went (ease-out), so
-   on a screen's whole pixels its last steps came far apart, the last of them a faint ring drawn
-   for a few frames and then gone; now it moves evenly, fades in as it leaves the tile, and has
-   faded to nothing by 13px out, while it is still moving, so no last ring is left standing. An
-   outline sits the same distance out on every side and takes no room, so a tag at the screen's
-   edge never makes the page scroll. At rest a ring is where it starts, unseen, so the second ring
-   shows nothing in the half loop it waits to start. Each ring is a layer of its own (will-change:
-   opacity), so growing it redraws just the thin ring each frame, not the felt tile and its
-   shadows underneath. Not will-change: transform, whose layer snaps to whole pixels while the
-   tile doesn't, which put the ring a screen pixel off on two sides, flickering. (A scale would
-   cost less still, but it can't grow a long, thin tag by the same distance on every side.) */
+/* Each ring is a band of the tile's colour pushed out from it at one steady speed. It was an
+   outline, but a browser moves an outline only in whole pixels: it sat still for five frames, then
+   jumped, which showed most at the end, where the ring is faint and clear of the tile (the user,
+   2026-11-28 and 29: jerky at the end). Now the band is cut from a wide, still shadow by a clip of
+   two loops, the tile grown by --ring-d and by --ring-d + 3px, and a clip is drawn between pixels,
+   so the ring glides. The loops' corners turn about the tile's own corner centres, so they round
+   out as the ring grows, as an outline's did; at 15 degrees a step, each flat is within a third of
+   a pixel of the curve. A shadow and a clip take no room, so a tag at the screen's edge never
+   makes the page scroll. At rest a ring is where it starts, unseen, so the second ring shows
+   nothing in the half loop it waits to start. Each ring is a layer of its own (will-change:
+   opacity), so moving it redraws just the thin ring each frame, not the felt tile and its shadows
+   underneath. Not will-change: transform, whose layer snaps to whole pixels while the tile
+   doesn't, which put the ring a screen pixel off on two sides, flickering. (A scale would cost
+   less still, but it can't grow a long, thin tag by the same distance on every side.) */
+@property --ring-d {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 :is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
 :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
 #game :is(.ht-seat, .ct-seat).speaking .pc-talk::before,
 #game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
+  --ring-r: var(--corner-m);
+  --ring-R: calc(var(--ring-r) + var(--ring-w, 0px) + var(--ring-d));
+  --ring-R3: calc(var(--ring-R) + 3px);
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  outline: 3px solid var(--fc);
-  outline-offset: var(--ring-w, 0px);
+  box-shadow: 0 0 0 calc(var(--ring-w, 0px) + 24px) var(--fc);
+  clip-path: polygon(
+    evenodd,
+    calc(var(--ring-r) - var(--ring-R3)) var(--ring-r), calc(var(--ring-r) - var(--ring-R3) * 0.9659) calc(var(--ring-r) - var(--ring-R3) * 0.2588), calc(var(--ring-r) - var(--ring-R3) * 0.866) calc(var(--ring-r) - var(--ring-R3) * 0.5), calc(var(--ring-r) - var(--ring-R3) * 0.7071) calc(var(--ring-r) - var(--ring-R3) * 0.7071), calc(var(--ring-r) - var(--ring-R3) * 0.5) calc(var(--ring-r) - var(--ring-R3) * 0.866), calc(var(--ring-r) - var(--ring-R3) * 0.2588) calc(var(--ring-r) - var(--ring-R3) * 0.9659), var(--ring-r) calc(var(--ring-r) - var(--ring-R3)),
+    calc(100% - var(--ring-r)) calc(var(--ring-r) - var(--ring-R3)), calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588) calc(var(--ring-r) - var(--ring-R3) * 0.9659), calc(100% - var(--ring-r) + var(--ring-R3) * 0.5) calc(var(--ring-r) - var(--ring-R3) * 0.866), calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071) calc(var(--ring-r) - var(--ring-R3) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R3) * 0.866) calc(var(--ring-r) - var(--ring-R3) * 0.5), calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659) calc(var(--ring-r) - var(--ring-R3) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R3)) var(--ring-r),
+    calc(100% - var(--ring-r) + var(--ring-R3)) calc(100% - var(--ring-r)), calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R3) * 0.866) calc(100% - var(--ring-r) + var(--ring-R3) * 0.5), calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R3) * 0.5) calc(100% - var(--ring-r) + var(--ring-R3) * 0.866), calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659), calc(100% - var(--ring-r)) calc(100% - var(--ring-r) + var(--ring-R3)),
+    var(--ring-r) calc(100% - var(--ring-r) + var(--ring-R3)), calc(var(--ring-r) - var(--ring-R3) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659), calc(var(--ring-r) - var(--ring-R3) * 0.5) calc(100% - var(--ring-r) + var(--ring-R3) * 0.866), calc(var(--ring-r) - var(--ring-R3) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071), calc(var(--ring-r) - var(--ring-R3) * 0.866) calc(100% - var(--ring-r) + var(--ring-R3) * 0.5), calc(var(--ring-r) - var(--ring-R3) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588), calc(var(--ring-r) - var(--ring-R3)) calc(100% - var(--ring-r)),
+    calc(var(--ring-r) - var(--ring-R3)) var(--ring-r),
+    calc(var(--ring-r) - var(--ring-R)) var(--ring-r), calc(var(--ring-r) - var(--ring-R) * 0.9659) calc(var(--ring-r) - var(--ring-R) * 0.2588), calc(var(--ring-r) - var(--ring-R) * 0.866) calc(var(--ring-r) - var(--ring-R) * 0.5), calc(var(--ring-r) - var(--ring-R) * 0.7071) calc(var(--ring-r) - var(--ring-R) * 0.7071), calc(var(--ring-r) - var(--ring-R) * 0.5) calc(var(--ring-r) - var(--ring-R) * 0.866), calc(var(--ring-r) - var(--ring-R) * 0.2588) calc(var(--ring-r) - var(--ring-R) * 0.9659), var(--ring-r) calc(var(--ring-r) - var(--ring-R)),
+    calc(100% - var(--ring-r)) calc(var(--ring-r) - var(--ring-R)), calc(100% - var(--ring-r) + var(--ring-R) * 0.2588) calc(var(--ring-r) - var(--ring-R) * 0.9659), calc(100% - var(--ring-r) + var(--ring-R) * 0.5) calc(var(--ring-r) - var(--ring-R) * 0.866), calc(100% - var(--ring-r) + var(--ring-R) * 0.7071) calc(var(--ring-r) - var(--ring-R) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R) * 0.866) calc(var(--ring-r) - var(--ring-R) * 0.5), calc(100% - var(--ring-r) + var(--ring-R) * 0.9659) calc(var(--ring-r) - var(--ring-R) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R)) var(--ring-r),
+    calc(100% - var(--ring-r) + var(--ring-R)) calc(100% - var(--ring-r)), calc(100% - var(--ring-r) + var(--ring-R) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R) * 0.866) calc(100% - var(--ring-r) + var(--ring-R) * 0.5), calc(100% - var(--ring-r) + var(--ring-R) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R) * 0.5) calc(100% - var(--ring-r) + var(--ring-R) * 0.866), calc(100% - var(--ring-r) + var(--ring-R) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R) * 0.9659), calc(100% - var(--ring-r)) calc(100% - var(--ring-r) + var(--ring-R)),
+    var(--ring-r) calc(100% - var(--ring-r) + var(--ring-R)), calc(var(--ring-r) - var(--ring-R) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R) * 0.9659), calc(var(--ring-r) - var(--ring-R) * 0.5) calc(100% - var(--ring-r) + var(--ring-R) * 0.866), calc(var(--ring-r) - var(--ring-R) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R) * 0.7071), calc(var(--ring-r) - var(--ring-R) * 0.866) calc(100% - var(--ring-r) + var(--ring-R) * 0.5), calc(var(--ring-r) - var(--ring-R) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R) * 0.2588), calc(var(--ring-r) - var(--ring-R)) calc(100% - var(--ring-r)),
+    calc(var(--ring-r) - var(--ring-R)) var(--ring-r)
+  );
   opacity: 0;
   animation: pc-ripple 1.4s linear infinite;
   will-change: opacity;
@@ -529,28 +550,42 @@ body.pad-mode .pc-choice:has(input:focus) {
 #game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
   animation-delay: 0.7s;
 }
-/* The ring's inside edge travels from the tile's edge to 16px out at one speed. It is at full
-   strength 1px out, about half by 7px, and fades a little faster from 11px, so it is all but gone
-   by 12px and gone by 13px: no faint ring hangs about at the end. */
+/* The ring's inside edge travels from the tile's edge to 16px out at one speed, and its strength
+   rises and falls as a sine squared (sampled every eighth of the way): nothing at the tile, full
+   8px out, nothing again at 16px. The second ring is half a loop behind, and each of these
+   strengths and the one half a loop on add up to 0.9, so whenever one ring is coming in the other
+   is going out by just as much: the two together never brighten or dim, and the loop has no seam.
+   It used to be near full strength from 1px out (the user, 2026-11-30: it looked like it was
+   starting over): every 0.7s a bright ring flashed on by the tile, then everything dimmed until
+   the next one, with one ring alone for the last quarter. */
 @keyframes pc-ripple {
   0% {
-    outline-offset: var(--ring-w, 0px);
+    --ring-d: 0px;
     opacity: 0;
   }
-  6% {
-    opacity: 0.95;
+  12.5% {
+    opacity: 0.13;
   }
-  45% {
-    opacity: 0.5;
+  25% {
+    opacity: 0.45;
   }
-  70% {
-    opacity: 0.15;
+  37.5% {
+    opacity: 0.77;
   }
-  82% {
-    opacity: 0;
+  50% {
+    opacity: 0.9;
+  }
+  62.5% {
+    opacity: 0.77;
+  }
+  75% {
+    opacity: 0.45;
+  }
+  87.5% {
+    opacity: 0.13;
   }
   100% {
-    outline-offset: calc(var(--ring-w, 0px) + 16px);
+    --ring-d: 16px;
     opacity: 0;
   }
 }
@@ -655,7 +690,7 @@ body.pad-mode .pc-choice:has(input:focus) {
   }
   :is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
   #game :is(.ht-seat, .ct-seat).speaking .pc-talk::before {
-    outline-offset: calc(var(--ring-w, 0px) + 3px);
+    --ring-d: 3px;
     opacity: 0.9;
   }
   :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
