@@ -1,39 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createRoom, passThree } from './helpers';
+import { createRoom, expectApart, expectHandFits, passThree } from './helpers';
 
 test.skip(({ isMobile }) => !isMobile, 'phone layout only');
 
-/** Every card in the hand is fully on screen, and the hand is centred under the table. */
-async function expectHandFits(page: Page) {
-  const { width } = page.viewportSize()!;
-  // Cards slide into place, so wait for them to settle rather than measuring mid-slide.
-  await expect
-    .poll(
-      async () => {
-        const boxes = await page.locator('.ct-hand .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
-        if (!boxes.length) return 'no cards';
-        const left = Math.min(...boxes.map((b) => b.left));
-        const right = Math.max(...boxes.map((b) => b.right));
-        const hand = (await page.locator('.ct-hand').boundingBox())!;
-        if (left < 0 || right > width) return `off screen: ${left}-${right} of ${width}`;
-        const offCentre = Math.abs((left + right) / 2 - (hand.x + hand.width / 2));
-        return offCentre < 4 ? 'ok' : `off centre by ${offCentre}`;
-      },
-      { timeout: 5000 },
-    )
-    .toBe('ok');
-}
-
-function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
 /** No two name tags, and no tag and the Scores button, lie on each other. */
-async function expectTagsApart(page: Page) {
-  const boxes = await page.locator('.ct-seat, .ct-scores').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j]), `${i} and ${j}`).toBe(false);
-}
+const expectTagsApart = (page: Page) => expectApart(page, '.ct-seat, .ct-scores');
 
 test('Hearts fits a phone held either way, and turning it keeps the hand centred', async ({ page }) => {
   await createRoom(page, 'Pip', 'hearts');

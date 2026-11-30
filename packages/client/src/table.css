@@ -1094,9 +1094,6 @@
   #game:is(.phone, .compact) .lobby-view {
     padding-top: 56px;
   }
-  #game:is(.phone, .compact) .sp-score {
-    top: 56px;
-  }
   #game:is(.phone, .compact) .pz-status {
     top: 54px;
   }

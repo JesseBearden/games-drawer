@@ -1,18 +1,59 @@
+import './cardTable.css';
 import { CARD_SOUNDS } from './audio';
-import { suitOf, type Card, type GameServerMessage, type SpadesView } from '@tank/shared';
+import { suitOf, type Card, type GameServerMessage, type SpadesSeatView, type SpadesTeamView, type SpadesView } from '@tank/shared';
 import { patchHtml } from './dom';
-import { fitSeatText, scoreSheetHtml, seatNameHtml, showHand, showTrick } from './heartsView';
+import { showHand, showTrick } from './heartsView';
+import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
 import { suitSvg, SUIT_NAME, type Suit } from './paperArt';
 import { nameHtml } from './html';
 import { focusForPad, type PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
-import { seatFelts } from './felts';
+import { CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+type Phase = SpadesView['phase'];
+
+/** Once play starts, until the scores are in: the tricks won count. */
+const counting = (phase: Phase) => phase === 'playing' || phase === 'handEnd';
+
+const num = (x: number) => (x < 0 ? `−${-x}` : String(x));
+
 /**
- * Spades at a DOM table, laid out like Hearts (and sharing its styles): you sit at the bottom
- * and your partner across the top. Bidding happens in the middle of the table.
+ * What a player's tag says after their name (safe HTML): "Bidding…" until they've bid, then their
+ * bid ("Bid 3", or "Nil"), bold as soon as it's made, and once play starts the tricks they've won.
+ */
+export function seatLine(s: Pick<SpadesSeatView, 'bid' | 'tricks'>, phase: Phase): string {
+  if (s.bid === null) return phase === 'bidding' ? 'Bidding…' : '';
+  const bid = `<span class="ct-badge">${s.bid === 0 ? 'Nil' : `Bid ${s.bid}`}</span>`;
+  return counting(phase) ? `${bid} · ${s.tricks} won` : bid;
+}
+
+/**
+ * A team's chip (safe HTML): "Us 120", its bags once it has any ("2 bags"), and once play starts
+ * the tricks it has won of the ones it bid ("3 of 5 won"; a team that bid nothing but nil just
+ * counts them). Each design lays these on two lines or three (cardTable.css).
+ */
+export function teamChipHtml(label: string, t: SpadesTeamView, phase: Phase): string {
+  let html = `<b class="ct-team-score">${label} ${num(t.score)}</b>`;
+  if (t.bags) html += `<span class="ct-team-bags">${t.bags} ${t.bags === 1 ? 'bag' : 'bags'}</span>`;
+  if (counting(phase)) html += `<span class="ct-team-won">${t.bid ? `${t.tricks} of ${t.bid} won` : `${t.tricks} won`}</span>`;
+  return html;
+}
+
+/** The bid buttons: Nil, then 1 to 13. */
+export function bidButtonsHtml(disabled: boolean): string {
+  let html = '';
+  for (let n = 0; n <= 13; n++) {
+    html += `<button class="pc-btn pc-btn-plain" type="button" data-bid="${n}" aria-label="Bid ${n === 0 ? 'nil' : n}"${disabled ? ' disabled' : ''}>${n === 0 ? 'Nil' : n}</button>`;
+  }
+  return html;
+}
+
+/**
+ * Spades on the fixed card table (cardTable.ts), as Hearts is: one of four designs, scaled to fit
+ * the screen. You sit at the bottom and your partner across the top. Bidding happens in the middle
+ * of the table, and each team's score is a chip on the table: Us and Them.
  */
 export class SpadesTable implements View {
   readonly landscape = false;
@@ -20,39 +61,36 @@ export class SpadesTable implements View {
     '<p>You and the player across are a team. Each of you bids how many tricks you’ll take (Nil means none). Follow suit if you can; spades beat everything but can’t be led until one has been played.</p><p>Make your team’s bid for 10 points a trick. Extra tricks are bags: 10 bags cost 100. First team to 500 wins.</p><p>On a phone, tap a card once to lift it and again to play it.</p>';
   private el = $('spades-view');
   private view: SpadesView | null = null;
+  /** Touch: the card lifted by the first tap. */
   private lifted: Card | null = null;
+  /** A bid or play is on its way; ignore taps until the server answers. */
   private pending = false;
   private scoresOpen = false;
-  private speaking = new Set<string>();
   /** The card a controller has highlighted. */
   private cursor: Card | null = null;
-  private handObserver = new ResizeObserver(() => {
-    this.layoutHand();
-    fitSeatText(this.el);
-  });
+  /**
+   * The table every card game shares (cardTable.ts): the trick in the middle, the bid buttons
+   * under the line, and Us and Them on the table.
+   */
+  private table: CardTable;
 
   constructor(private shell: ShellApi) {
-    this.el.hidden = false;
-    this.el.innerHTML = `
-      <div class="ht">
-        <div class="ht-seat ht-pos-2"></div>
-        <div class="ht-seat ht-pos-1"></div>
-        <div class="ht-seat ht-pos-3"></div>
-        <div class="ht-center">
-          <div class="sp-score" aria-live="polite"></div>
-          <div class="ht-trick">
-            <div class="ht-slot ht-slot-0"></div><div class="ht-slot ht-slot-1"></div><div class="ht-slot ht-slot-2"></div><div class="ht-slot ht-slot-3"></div>
-          </div>
-          <div class="sp-bids" hidden></div>
-          <div class="ht-status" aria-live="polite">Dealing…</div>
-        </div>
-        <div class="ht-mine"><div class="ht-seat ht-pos-0"></div><button class="ht-scores-btn pc-btn pc-btn-plain" type="button">Scores</button></div>
-        <div class="ht-hand"></div>
-        <div class="ht-overlay" hidden></div>
-      </div>`;
+    this.table = new CardTable(
+      this.el,
+      {
+        middle: TRICK_HTML,
+        under: '<div class="ct-bids" role="group" aria-label="Your bid" hidden></div>',
+        pieces: '<div class="ct-teams" aria-live="polite"><div class="ct-team ct-us"></div><div class="ct-team ct-them"></div></div>',
+      },
+      () => this.layoutHand(),
+    );
     this.el.addEventListener('click', this.onClick);
-    this.handObserver.observe(this.el.querySelector('.ht-hand')!);
+    // Card sounds aren't loaded with the tank ones; fetch them now so the first deal has them.
     shell.sfx.preloadSounds(CARD_SOUNDS);
+  }
+
+  private q<T extends HTMLElement = HTMLElement>(sel: string) {
+    return this.table.q<T>(sel);
   }
 
   onGameMessage(m: GameServerMessage) {
@@ -66,19 +104,19 @@ export class SpadesTable implements View {
   }
 
   onSpeaking(aliases: Set<string>) {
-    this.speaking = aliases;
-    for (const el of this.el.querySelectorAll<HTMLElement>('.ht-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
+    this.table.onSpeaking(aliases);
   }
 
   resize() {
-    this.layoutHand();
+    this.table.layout();
   }
 
   // ------------------------------------------------------------------ controller
 
   /**
-   * Controller: left/right moves a highlight through your hand and A plays (or picks) that
-   * card; up moves to the buttons, down comes back. View shows the scores.
+   * Controller: left/right moves a highlight through your hand and A plays that card; up moves to
+   * the buttons, down comes back. While it's your turn to bid, the controller moves between the
+   * bid buttons and A bids. View shows the scores.
    */
   onPad(p: PadPress, down: boolean): boolean {
     if (!down || !this.view) return false;
@@ -90,7 +128,7 @@ export class SpadesTable implements View {
     }
     if (this.padScope()) return false;
     // Bidding: the controller moves between the bid buttons (starting on 3) and A bids.
-    const bids = this.el.querySelector('.sp-bids') as HTMLElement;
+    const bids = this.q('.ct-bids');
     if (!bids.hidden && !bids.contains(document.activeElement)) {
       const start = bids.querySelector<HTMLElement>('[data-bid="3"]') ?? bids.querySelector<HTMLElement>('button');
       if (start) focusForPad(start);
@@ -98,7 +136,7 @@ export class SpadesTable implements View {
     }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     if (focused) {
-      if (b === 'down' && this.el.contains(focused)) {
+      if (b === 'down' && this.el.contains(focused) && bids.hidden) {
         focused.blur();
         this.moveCursor(0);
         return true;
@@ -119,17 +157,15 @@ export class SpadesTable implements View {
 
   private moveCursor(step: number) {
     const v = this.view;
-    if (!v || !v.cards.length) return;
-    let i = this.cursor ? v.cards.indexOf(this.cursor) : -1;
-    if (i < 0) i = Math.max(0, v.cards.findIndex((c) => v.legal.includes(c)));
-    else i = (i + step + v.cards.length) % v.cards.length;
-    this.cursor = v.cards[i];
+    const next = v && stepCursor(v.cards, v.legal, this.cursor, step);
+    if (!next) return;
+    this.cursor = next;
     document.body.classList.add('pad-mode');
     this.renderHand();
   }
 
   padOrigin() {
-    const el = this.cursor ? this.el.querySelector(`.ht-hand .card[data-card="${this.cursor}"]`) : null;
+    const el = this.cursor ? this.el.querySelector(`.ct-hand .card[data-card="${this.cursor}"]`) : null;
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top };
@@ -140,9 +176,11 @@ export class SpadesTable implements View {
     return o && !o.hidden ? o : null;
   }
 
+  // ------------------------------------------------------------------ rendering
+
   /** Screen position (0 bottom, 1 left, 2 top, 3 right) of a seat. */
   private pos(seat: number) {
-    return (seat - (this.view?.seat ?? 0) + 4) % 4;
+    return seatPos(seat, this.view?.seat ?? null);
   }
 
   private name(seat: number) {
@@ -157,64 +195,39 @@ export class SpadesTable implements View {
   private render() {
     const v = this.view;
     if (!v) return;
-    const q = <T extends HTMLElement>(sel: string) => this.el.querySelector(sel) as T;
-    q<HTMLElement>('.ht').dataset.phase = v.phase;
+    this.table.phase(v.phase);
 
-    let tagsChanged = false;
-    // Each player's own felt, the one their name has on Your table.
-    const felts = seatFelts(v.seats);
-    for (let seat = 0; seat < 4; seat++) {
-      const s = v.seats[seat];
-      const el = q<HTMLElement>(`.ht-pos-${this.pos(seat)}`);
-      const bid = s.bid === null ? (v.phase === 'bidding' ? '<span class="sp-bid pending">Bidding…</span>' : '') : `<span class="sp-bid${s.bid === 0 ? ' nil' : ''}">${s.bid === 0 ? 'Nil' : `Bid ${s.bid}`}</span>`;
-      const won = v.phase === 'playing' || v.phase === 'handEnd' ? ` · ${s.tricks} won` : '';
-      const changed = patchHtml(el, `${seatNameHtml(s.name, { bot: s.bot, away: s.away })}
-        <div class="ht-score">${bid}${won}</div>`);
-      tagsChanged ||= changed;
-      el.dataset.felt = felts[seat];
-      el.classList.toggle('turn', v.turn === seat);
-      if (s.alias) el.dataset.alias = s.alias;
-      else delete el.dataset.alias;
-      el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
-    }
-    if (tagsChanged) fitSeatText(this.el);
+    // Each player's own felt (the one their name has on Your table), name, bid and tricks won.
+    this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat], v.phase));
 
-    // Team scores, with this hand's bid and tricks once bidding is done.
-    const us = v.teams[this.myTeam()];
-    const them = v.teams[1 - this.myTeam()];
-    const line = (label: string, t: (typeof v.teams)[number]) =>
-      `<span><b>${label} ${t.score}</b>${v.phase === 'playing' ? ` <small>${t.tricks} of ${t.bid} tricks</small>` : ''}${t.bags ? ` <small>${t.bags} bag${t.bags === 1 ? '' : 's'}</small>` : ''}</span>`;
-    patchHtml(q<HTMLElement>('.sp-score'), `${line('Us', us)}${line('Them', them)}`);
+    // Us and Them.
+    const mine = this.myTeam();
+    patchHtml(this.q('.ct-us'), teamChipHtml('Us', v.teams[mine], v.phase));
+    patchHtml(this.q('.ct-them'), teamChipHtml('Them', v.teams[1 - mine], v.phase));
 
-    showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat));
-    q<HTMLElement>('.ht-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
+    // Trick: each card sits toward the player who played it.
+    showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
+    this.q('.ct-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
 
-    // Bidding: my turn shows the picker; the hint says what partner bid.
-    const bids = q<HTMLElement>('.sp-bids');
+    // Bidding: the buttons show in the middle while it's your turn.
+    const bids = this.q('.ct-bids');
     const myBidTurn = v.phase === 'bidding' && v.seat !== null && v.turn === v.seat;
     bids.hidden = !myBidTurn;
-    if (myBidTurn) {
-      const partnerBid = v.seats[(v.seat! + 2) % 4].bid;
-      let html = '';
-      for (let n = 0; n <= 13; n++) html += `<button class="pc-btn ${n === 0 ? 'pc-btn-plain' : 'pc-btn-main'}" type="button" data-bid="${n}"${this.pending ? ' disabled' : ''}>${n === 0 ? 'Nil' : n}</button>`;
-      patchHtml(bids, html);
-      bids.dataset.partner = partnerBid === null ? '' : partnerBid === 0 ? 'Partner bid nil' : `Partner bid ${partnerBid}`;
-    }
+    if (myBidTurn) patchHtml(bids, bidButtonsHtml(this.pending));
 
     let text = '';
     if (v.seat === null) text = 'Watching. You’ll get a seat when one frees up.';
     else if (v.phase === 'bidding') {
-      if (myBidTurn) {
-        const pb = v.seats[(v.seat + 2) % 4].bid;
-        text = `How many tricks will you take?${pb === null ? '' : ` Your partner bid ${pb === 0 ? 'nil' : pb}.`}`;
-      } else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn to bid`;
+      // (Your partner's bid is on their tag, across the table.)
+      if (myBidTurn) text = 'How many tricks will you take?';
+      else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn to bid`;
     } else if (v.phase === 'playing') {
       if (v.trickWinner !== null) text = v.trickWinner === v.seat ? 'You take the trick' : `${nameHtml(this.name(v.trickWinner))} takes the trick`;
       else if (v.turn === v.seat) text = this.shell.device.touch ? (this.lifted ? 'Tap it again to play' : 'Your turn: tap a card') : 'Your turn';
       else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn`;
-      if (v.spadesBroken) text += ` <span class="ht-broken">${suitSvg('S')} broken</span>`;
+      if (v.spadesBroken) text += ` <span class="ct-broken">${suitSvg('S')} broken</span>`;
     } else if (v.phase === 'handEnd') text = 'Next hand coming up…';
-    patchHtml(q<HTMLElement>('.ht-status'), text);
+    this.table.status(text);
 
     this.renderHand();
     this.renderOverlay();
@@ -222,7 +235,7 @@ export class SpadesTable implements View {
 
   private renderHand() {
     const v = this.view!;
-    const hand = this.el.querySelector('.ht-hand') as HTMLElement;
+    const hand = this.q('.ct-hand');
     const myTurn = v.phase === 'playing' && v.turn === v.seat && v.trickWinner === null;
     showHand(hand, v.cards, (c) => {
       const cls: string[] = [];
@@ -235,67 +248,55 @@ export class SpadesTable implements View {
     this.layoutHand();
   }
 
-  /** Spread the hand to fit the width, overlapping as needed. */
+  /** Spread the hand to fit the design's width for it, overlapping as needed. */
   private layoutHand() {
-    const hand = this.el.querySelector('.ht-hand') as HTMLElement | null;
-    if (!hand) return;
-    const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
-    if (!cards.length) return;
-    const width = hand.clientWidth;
-    const cw = cards[0].offsetWidth || 60;
-    const step = cards.length > 1 ? Math.min(cw * 0.72, (width - cw) / (cards.length - 1)) : 0;
-    const left0 = Math.max(0, (width - (cw + step * (cards.length - 1))) / 2);
-    cards.forEach((el, i) => {
-      el.style.left = `${left0 + i * step}px`;
-      el.style.zIndex = String(i + 1);
-    });
+    const hand = this.el.querySelector('.ct-hand') as HTMLElement | null;
+    if (hand) spreadHand(hand);
   }
 
   private renderOverlay() {
     const v = this.view!;
-    const box = this.el.querySelector('.ht-overlay') as HTMLElement;
+    const box = this.q('.ht-overlay');
     const show = v.phase === 'handEnd' || v.phase === 'gameOver' || this.scoresOpen;
     box.hidden = !show;
     if (!show) return;
     const mine = this.myTeam();
     const teamName = (t: number) => (t === mine ? 'Us' : 'Them');
-    const players = (t: number) => [t, t + 2].map((s) => nameHtml(this.name(s))).join(' & ');
-    let html = '<div class="ht-panel pc-sheet">';
+    const players = (t: number) => [t, t + 2].map((s) => nameHtml(this.name(s)));
+    let title = 'Scores';
     if (v.phase === 'gameOver') {
       const weWon = v.winners.includes(mine) && v.seat !== null;
-      html += `<h2>${weWon ? 'You win!' : v.winners.length > 1 ? 'A tie!' : `${players(v.winners[0])} win!`}</h2>`;
+      title = !weWon && v.winners.length > 1 ? 'A tie!' : winTitle(weWon, players(v.winners[0]));
     } else if (v.phase === 'handEnd') {
-      html += `<h2>Hand ${v.hand} done</h2>`;
-    } else {
-      html += '<h2>Scores</h2>';
+      title = `Hand ${v.hand} done`;
     }
+    let before = '';
     if (v.result && v.phase !== 'bidding' && v.phase !== 'playing') {
-      html += '<ul class="sp-result">';
+      before += '<ul class="sp-result">';
       for (const t of [mine, 1 - mine]) {
         const r = v.result[t];
         const parts: string[] = [];
         if (r.bid > 0) parts.push(r.set ? `bid ${r.bid}, took ${r.tricks}: set` : `bid ${r.bid}, took ${r.tricks}`);
         for (const n of r.nils) parts.push(`${nameHtml(this.name(n.seat))} ${n.made ? 'made' : 'missed'} nil`);
         if (r.bagPenalty) parts.push('10 bags: −100');
-        html += `<li><b>${teamName(t)}</b> <small>(${players(t)})</small>: ${parts.join(', ')} → <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${r.points}</b></li>`;
+        before += `<li><b>${teamName(t)}</b> <small>(${players(t).join(' & ')})</small>: ${parts.join(', ')} → <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${r.points}</b></li>`;
       }
-      html += '</ul>';
+      before += '</ul>';
     }
-    html += scoreSheetHtml(
-      [mine, 1 - mine].map((t) => ({ label: teamName(t), history: v.history.map((h) => h[t]), total: v.teams[t].score })),
-      v.phase === 'handEnd' || v.phase === 'gameOver',
-    );
-    html += `<p class="pc-small">First team to ${v.target} wins. Bags: us ${v.teams[mine].bags}, them ${v.teams[1 - mine].bags} (10 cost 100).</p>`;
-    html += '<div class="actions">';
-    if (v.phase === 'gameOver') {
-      if (v.seat !== null) html += '<button class="pc-btn pc-btn-main" data-act="again" type="button">New game</button>';
-      html += '<button class="pc-btn pc-btn-plain" data-act="lobby" type="button">Switch game</button>';
-    } else if (this.scoresOpen) {
-      html += '<button class="pc-btn pc-btn-main" data-act="close-scores" type="button">Close</button>';
-    }
-    html += '</div></div>';
+    const html = sheetPanelHtml({
+      title,
+      before,
+      sheet: scoreSheetHtml(
+        [mine, 1 - mine].map((t) => ({ label: teamName(t), history: v.history.map((h) => h[t]), total: v.teams[t].score })),
+        v.phase === 'handEnd' || v.phase === 'gameOver',
+      ),
+      note: `First team to ${v.target} wins. Bags: us ${v.teams[mine].bags}, them ${v.teams[1 - mine].bags} (10 cost 100).`,
+      actions: v.phase === 'gameOver' ? gameOverActions(v.seat !== null) : this.scoresOpen ? CLOSE_SCORES_HTML : '',
+    });
     patchHtml(box, html);
   }
+
+  // ------------------------------------------------------------------ sounds
 
   private sounds(prev: SpadesView | null, v: SpadesView) {
     const play = (name: string) => this.shell.play(name);
@@ -309,6 +310,8 @@ export class SpadesTable implements View {
     if (prev.turn !== v.seat && v.turn === v.seat && v.seat !== null && v.trickWinner === null) play('yourTurn');
     if (prev.phase !== v.phase && (v.phase === 'handEnd' || v.phase === 'gameOver')) play(v.phase === 'gameOver' && v.seat !== null && v.winners.includes(this.myTeam()) ? 'win' : 'handEnd');
   }
+
+  // ------------------------------------------------------------------ input
 
   private onClick = (e: Event) => {
     const t = e.target as HTMLElement;
@@ -328,12 +331,12 @@ export class SpadesTable implements View {
       this.render();
       return;
     }
-    if (t.closest('.ht-scores-btn')) {
+    if (t.closest('.ct-scores')) {
       this.scoresOpen = !this.scoresOpen;
       this.renderOverlay();
       return;
     }
-    const cardEl = t.closest<HTMLElement>('.ht-hand .card');
+    const cardEl = t.closest<HTMLElement>('.ct-hand .card');
     if (cardEl) this.tapCard(cardEl.dataset.card!);
   };
 
@@ -345,6 +348,7 @@ export class SpadesTable implements View {
       this.shell.toast(this.whyIllegal(v));
       return;
     }
+    // Phones: first tap lifts the card, second plays it (no misplays from a stray tap).
     if (this.shell.device.touch && !direct && this.lifted !== c) {
       this.lifted = c;
       this.render();
@@ -361,9 +365,7 @@ export class SpadesTable implements View {
   }
 
   dispose() {
-    this.handObserver.disconnect();
     this.el.removeEventListener('click', this.onClick);
-    this.el.hidden = true;
-    this.el.innerHTML = '';
+    this.table.dispose();
   }
 }

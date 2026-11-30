@@ -641,3 +641,168 @@
   left: 156px;
   top: 53px;
 }
+
+/* ------------------------------------------------------------------ Spades
+
+   Spades is laid out as Hearts is, with the same places for the tags, the trick, your hand and
+   Scores. What it has of its own:
+     - The bid buttons: Nil, then 1 to 13, in the middle of the table while it's your turn to bid
+       (there's no trick yet), under the line asking how many tricks you'll take. White felt with
+       cobalt numbers, as every button but the one main button is; 44 px square where there's
+       room. Five across (Nil two wide) held upright, seven across held sideways.
+     - Us and Them: a chip of cream felt laid on the table for each team, with the team's score,
+       its bags once it has any, and once play starts the tricks it has won of those it bid. On a
+       phone held sideways they sit in the middle's top-left corner, under the player across; on
+       tablets and computers, in the table's top-left corner. On a phone held upright there's no
+       room for both in one corner at Note, so Us takes the middle's top-left corner and Them its
+       top-right one, mirror images, each a line narrower (a question for the user).
+     - A player's tag says their bid ("Bid 3", or "Nil") and, once play starts, the tricks they've
+       won: "Bid 3 · 2 won". Each tag keeps room for the longest, "Bid 13 · 13 won", so where
+       that's longer than Hearts' points the name's room is a little less (below). */
+
+/* (A tag with nothing after the name yet: no "· ".) */
+#game .ct-score:empty {
+  display: none;
+}
+#game .ct-stage[data-phase='bidding'] .ct-trick {
+  display: none;
+}
+
+#game .ct-bids {
+  display: grid;
+  flex: none;
+  grid-auto-rows: 44px;
+  gap: 6px;
+}
+#game .ct-bids[hidden] {
+  display: none;
+}
+#game .ct-bids .pc-btn {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+#game .ct-teams {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+#game .ct-team {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  padding: 4px 6px;
+  border-radius: var(--corner-m);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  text-shadow: none;
+  font-size: var(--type-note);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+#game .ct-team:empty {
+  display: none;
+}
+#game .ct-team-score {
+  font-weight: 800;
+}
+/* Two lines: "Us 120 · 2 bags", then "3 of 5 won". */
+#game .ct-team-bags::before {
+  content: '· ';
+}
+#game .ct-team-won {
+  flex-basis: 100%;
+}
+
+/* A phone held upright: Us in the middle's top-left corner and Them in its top-right one, each
+   between the player across's card and the card of the player beside it, on three lines. */
+#game [data-design='small-upright'] .ct-teams {
+  left: 52px;
+  top: calc(54px + var(--extra) / 2);
+  width: 256px;
+  flex-direction: row;
+  justify-content: space-between;
+}
+#game [data-design='small-upright'] .ct-team {
+  width: 92px;
+  justify-content: center;
+  text-align: center;
+}
+#game [data-design='small-upright'] .ct-team > * {
+  flex-basis: 100%;
+}
+#game [data-design='small-upright'] .ct-team-bags::before {
+  content: none;
+}
+/* The buttons sit at the foot of the middle, clear of the chips. */
+#game [data-design='small-upright'] .ct-mid:has(.ct-bids:not([hidden])) {
+  justify-content: flex-end;
+}
+#game [data-design='small-upright'] .ct-bids {
+  grid-template-columns: repeat(5, 44px);
+}
+
+/* A phone on its side: Us over Them in the middle's top-left corner, left of the trick. While
+   you bid, the question and the buttons sit to the right of them. */
+#game [data-design='small-sideways'] .ct-teams {
+  left: 76px;
+  top: calc(52px + var(--extra) / 2);
+}
+#game [data-design='small-sideways'] .ct-team {
+  width: 150px;
+}
+#game .ct-stage[data-design='small-sideways'][data-phase='bidding'] .ct-mid {
+  padding-left: 154px;
+}
+#game [data-design='small-sideways'] .ct-bids {
+  grid-template-columns: repeat(7, 42px);
+}
+
+/* Tablets and computers: Us over Them in the table's top-left corner, as wide as the side tags. */
+#game [data-design='large-sideways'] .ct-teams {
+  left: 12px;
+  top: 6px;
+}
+#game [data-design='large-sideways'] .ct-team {
+  width: 150px;
+}
+#game [data-design='large-sideways'] .ct-bids {
+  grid-template-columns: repeat(7, 44px);
+}
+#game [data-design='large-upright'] .ct-teams {
+  left: 12px;
+  top: 8px;
+}
+#game [data-design='large-upright'] .ct-team {
+  width: 160px;
+}
+#game [data-design='large-upright'] .ct-bids {
+  grid-template-columns: repeat(5, 44px);
+  gap: 5px;
+}
+/* Held upright, Nil is two buttons wide, so 1 to 13 run on in rows of five. */
+#game :is([data-design='small-upright'], [data-design='large-upright']) .ct-bids [data-bid='0'] {
+  grid-column: span 2;
+}
+
+/* The names' room beside "Bid 13 · 13 won" (and a computer's mark), where that's longer than
+   Hearts' points: a long name takes its second line a little sooner, and never shrinks mid-game. */
+#game .spades-view [data-design='small-upright'] .ct-pos-2 .ct-nm,
+#game .spades-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
+  max-inline-size: 106px;
+}
+#game .spades-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 128px;
+}
+#game .spades-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: 148px;
+}
+#game .spades-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
+  max-inline-size: 164px;
+}

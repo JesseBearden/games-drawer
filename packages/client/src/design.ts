@@ -24,6 +24,7 @@ import './felt.css';
 import type { MemberInfo } from '@tank/shared';
 import { cardHtml, fitOneLine, fitScoreTable, fitSeatText, notePx, scoreSheetHtml, seatNameHtml, seatRows, showTrick } from './heartsView';
 import { ttCardHtml } from './threeThirteenView';
+import { teamChipHtml } from './spadesView';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { tileHtml } from './mahjongView';
@@ -628,12 +629,12 @@ GROUPS.push(
     specs: [
       {
         title: 'A score chip',
-        about: 'Spades: each team’s score, laid flat.',
-        from: copiedFrom('spadesView.ts'),
+        about: 'Spades: each team’s score, its bags once it has any, and once play starts the tricks it has won of those it bid. Laid flat; on the table each design gives it a width, and on a phone held upright its parts take a line each.',
+        from: 'Built by teamChipHtml() in spadesView.ts; the chips around it are copied from spadesView.ts.',
         copied: true,
         stage: 'ds-baize',
-        html: '<div class="sp-score"><span><b>Us 120</b> <small>3 of 4 tricks</small></span><span><b>Them 85</b> <small>1 of 5 tricks</small> <small>2 bags</small></span></div>',
-        parts: [{ label: 'Score chip', sel: '.sp-score > span', text: [['Score', 'b'], ['Tricks', 'small']], corner: '' }],
+        html: `<div class="ct-teams"><div class="ct-team">${teamChipHtml('Us', { score: 120, bags: 0, bid: 4, tricks: 3 }, 'playing')}</div><div class="ct-team">${teamChipHtml('Them', { score: 85, bags: 2, bid: 5, tricks: 1 }, 'playing')}</div></div>`,
+        parts: [{ label: 'Score chip', sel: '.ct-team', text: [['Score', '.ct-team-score'], ['Tricks', '.ct-team-won']], corner: '' }],
       },
       {
         title: 'A status chip',

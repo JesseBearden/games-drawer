@@ -183,51 +183,7 @@
   display: none;
 }
 
-/* ------------------------------------------------------------------ spades (on the hearts table) */
-
-.sp-score {
-  display: flex;
-  gap: 14px;
-  justify-content: center;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.sp-score b {
-  color: var(--text);
-}
-
-.sp-score small {
-  margin-left: 2px;
-}
-
-.sp-bids {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(36px, 52px));
-  gap: 6px;
-  justify-content: center;
-}
-
-.sp-bids .btn {
-  padding: 8px 0;
-  font-size: 16px;
-}
-
-.sp-bids .btn:first-child {
-  grid-column: span 2;
-}
-
-.sp-bid {
-  color: var(--accent);
-}
-
-.sp-bid.nil {
-  color: #6dff9a;
-}
-
-.sp-bid.pending {
-  color: var(--muted);
-}
+/* ------------------------------------------------------------------ spades: how the hand went, on its score sheet */
 
 .sp-result {
   list-style: none;
@@ -600,17 +556,6 @@
 
   .ht-status {
     font-size: 14px;
-  }
-
-  /* Spades: the team scores move to the empty top-left corner, leaving the middle to the trick. */
-  .sp-score {
-    position: absolute;
-    top: calc(10px + var(--safe-t));
-    left: calc(12px + var(--safe-l));
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    font-size: 13px;
   }
 }
 

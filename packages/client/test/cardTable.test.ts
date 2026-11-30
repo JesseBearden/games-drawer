@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { CARD_DESIGNS, CARD_MAX_SCALE, cardDesignFor } = await import('../src/cardTable');
+const { CARD_DESIGNS, CARD_MAX_SCALE, cardDesignFor, cardTableHtml, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
 
 /**
  * The room a window gives the card table: the bar's 48 px come off the top, except in a window
@@ -85,5 +85,41 @@ describe('the card table’s design for the screen', () => {
   it('has one design for each of the four layouts, upright ones taller than wide', () => {
     expect(CARD_DESIGNS.map((d) => d.name).sort()).toEqual(['large-sideways', 'large-upright', 'small-sideways', 'small-upright']);
     for (const d of CARD_DESIGNS) expect(d.h > d.w).toBe(d.name.endsWith('upright'));
+  });
+});
+
+describe('the table every card game shares', () => {
+  it('puts you at the bottom and the others round the table in seat order', () => {
+    // You in seat 2: seat 3 on your left, 0 across, 1 on your right.
+    expect([0, 1, 2, 3].map((seat) => seatPos(seat, 2))).toEqual([2, 3, 0, 1]);
+    // Someone watching sees the table from seat 0.
+    expect([0, 1, 2, 3].map((seat) => seatPos(seat, null))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('has a place for each tag, the middle, the line, Scores and your hand, and the game’s own pieces', () => {
+    const html = cardTableHtml({ middle: TRICK_HTML, under: '<i class="mine"></i>', pieces: '<b class="own"></b>' });
+    for (const p of [0, 1, 2, 3]) expect(html).toContain(`ct-seat ct-pos-${p}`);
+    for (const p of [0, 1, 2, 3]) expect(html).toContain(`ct-slot ct-slot-${p}`);
+    // The game's control comes under the line, inside the middle; its own pieces lie on the stage.
+    expect(html.indexOf('ct-status')).toBeLessThan(html.indexOf('class="mine"'));
+    expect(html.indexOf('class="mine"')).toBeLessThan(html.indexOf('ct-pos-0'));
+    expect(html.indexOf('class="own"')).toBeLessThan(html.indexOf('ct-mid'));
+    // The score sheet is outside the stage, so it's never scaled.
+    expect(html.indexOf('ht-overlay')).toBeGreaterThan(html.indexOf('ct-hand'));
+    expect(html).toContain('>Dealing…<');
+    expect(cardTableHtml({ middle: '', status: 'Shuffling…' })).toContain('>Shuffling…<');
+  });
+
+  it('moves a controller’s highlight through the hand, round the ends', () => {
+    const cards = ['2C', '5D', 'KH', 'AS'];
+    // Nothing highlighted yet: the first card you can play.
+    expect(stepCursor(cards, ['KH', 'AS'], null, 1)).toBe('KH');
+    expect(stepCursor(cards, [], null, 0)).toBe('2C');
+    expect(stepCursor(cards, [], '5D', 1)).toBe('KH');
+    expect(stepCursor(cards, [], 'AS', 1)).toBe('2C');
+    expect(stepCursor(cards, [], '2C', -1)).toBe('AS');
+    // The card it was on has been played.
+    expect(stepCursor(cards, ['AS'], 'QS', 1)).toBe('AS');
+    expect(stepCursor([], [], null, 1)).toBe(null);
   });
 });

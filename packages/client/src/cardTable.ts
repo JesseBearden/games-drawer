@@ -1,4 +1,5 @@
 import { patchHtml } from './dom';
+import { seatFelts } from './felts';
 
 /**
  * The card games' table, drawn at a fixed size and scaled to fit the screen, as Mahjong's is
@@ -104,6 +105,195 @@ export class CardStage {
     this.stage.dataset.design = d.name;
     return changed;
   }
+}
+
+// ------------------------------------------------------------------ the table every card game shares
+
+/*
+ * Where the card and tile games overlap they're one thing, not a copy each (user, 2026-11-30):
+ * the stage and its design, the four name tags round the table, the line saying what's happening,
+ * your tag and Scores, your hand, and the score sheet's box (scoreSheet.ts). A game brings only
+ * what's its own: what lies in the middle (the trick, the piles, the board), the control under the
+ * line (its one main button, or Spades' bids), and any piece of its own on the stage (Spades' Us
+ * and Them). Hearts and Spades are on it; Three Thirteen and Dominoes are to follow.
+ */
+
+/** The cards played this trick, each in its player's slot (Hearts, Spades). */
+export const TRICK_HTML =
+  '<div class="ct-trick"><div class="ct-slot ct-slot-0"></div><div class="ct-slot ct-slot-1"></div><div class="ct-slot ct-slot-2"></div><div class="ct-slot ct-slot-3"></div></div>';
+
+/** What a game puts on the shared table (all safe HTML). */
+export interface TableParts {
+  /** The middle of the table, above the line saying what's happening: TRICK_HTML, the piles, the board. */
+  middle: string;
+  /** Under that line: the game's one main button (Pass, Go out, Draw), or Spades' bids. */
+  under?: string;
+  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them). */
+  pieces?: string;
+  /** What the line says before the game's first word. */
+  status?: string;
+}
+
+/**
+ * The table's HTML: the stage with the three other players' tags, the game's own pieces, the
+ * middle (the game's middle, the line, what goes under it), your tag, Scores and your hand; then
+ * the score sheet's box (outside the stage, so never scaled) and the unseen safe-area reader.
+ */
+export function cardTableHtml(t: TableParts) {
+  return `
+      <div class="ct-stage">
+        ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}${t.pieces ?? ''}
+        <div class="ct-mid">
+          ${t.middle}
+          <div class="ct-status" aria-live="polite">${t.status ?? 'Dealing…'}</div>
+          ${t.under ?? ''}
+        </div>
+        ${tagSkeleton(0)}
+        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
+        <div class="ct-hand"></div>
+      </div>
+      <div class="ht-overlay" hidden></div>
+      <div class="ct-safe" aria-hidden="true"></div>`;
+}
+
+/** What a seat's tag needs from a game's view of that seat. `playing: false`: an empty seat in a game for fewer than four. */
+export interface TableSeat {
+  name: string;
+  bot: boolean;
+  away: boolean;
+  alias: string | null;
+  color: number;
+  playing?: boolean;
+}
+
+/** Where a seat sits on screen for the player in seat `me` (you at the bottom; someone watching sees seat 0's): 0 bottom, 1 left, 2 across, 3 right. */
+export const seatPos = (seat: number, me: number | null) => (seat - (me ?? 0) + 4) % 4;
+
+/**
+ * The shared table on screen, inside a game's view element: it builds the table, keeps the design
+ * fitted to the room the game has (turning a phone, resizing a window, Messages opening beside
+ * it), fits the names again when the design changes or the site's font arrives, and fills in the
+ * tags and the line. `onLayout` runs after each fitting (to spread your hand).
+ */
+export class CardTable {
+  readonly stage: CardStage;
+  private observer = new ResizeObserver(() => this.layout());
+  private speaking: ReadonlySet<string> = new Set();
+  private disposed = false;
+
+  constructor(
+    readonly el: HTMLElement,
+    parts: TableParts,
+    private onLayout: () => void = () => {},
+  ) {
+    el.hidden = false;
+    el.innerHTML = cardTableHtml(parts);
+    this.stage = new CardStage(el, this.q('.ct-stage'), this.q('.ct-safe'));
+    this.observer.observe(el);
+    this.layout();
+    // (Names are measured in the site's font: again once it has arrived, if it hadn't.)
+    void document.fonts?.ready.then(() => {
+      if (!this.disposed) fitTagNames(el);
+    });
+  }
+
+  q<T extends HTMLElement = HTMLElement>(sel: string) {
+    return this.el.querySelector(sel) as T;
+  }
+
+  /** Picks the design and scale for the screen; the names fit again when the design changes. */
+  layout() {
+    if (this.stage.fit()) fitTagNames(this.el);
+    this.onLayout();
+  }
+
+  /** The game's phase, for the designs' rules (no trick while passing or bidding). */
+  phase(p: string) {
+    this.q('.ct-stage').dataset.phase = p;
+  }
+
+  /**
+   * Everyone's tag: their name and mark, what `score` says after it (safe HTML), their own felt,
+   * the sunflower band when it's their turn and the rings while they talk. An empty seat keeps its
+   * place but shows nothing.
+   */
+  tags(seats: readonly TableSeat[], me: number | null, turn: number | null, score: (seat: number) => string) {
+    const felts = seatFelts(seats);
+    seats.forEach((s, seat) => {
+      const tag = this.q(`.ct-pos-${seatPos(seat, me)}`);
+      setTag(tag, { name: s.name, bot: s.bot, away: s.away, score: score(seat) });
+      markSeat(tag, { felt: felts[seat], turn: turn === seat, alias: s.alias }, this.speaking);
+      if (s.playing !== undefined) tag.style.visibility = s.playing ? '' : 'hidden';
+    });
+  }
+
+  /** Who's talking changed: the rings on everyone's tag follow it. */
+  onSpeaking(aliases: ReadonlySet<string>) {
+    this.speaking = aliases;
+    markSpeaking(this.el, aliases);
+  }
+
+  /** The line saying what's happening (safe HTML). */
+  status(html: string) {
+    patchHtml(this.q('.ct-status'), html);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.observer.disconnect();
+    this.el.hidden = true;
+    this.el.innerHTML = '';
+  }
+}
+
+/** Where each card in a hand of `count` sits: spread to the hand's width, overlapping as much as it must. */
+export function handSpacing(hand: HTMLElement, count: number) {
+  const width = hand.clientWidth;
+  const cw = hand.querySelector<HTMLElement>('.card')?.offsetWidth || 60;
+  const step = count > 1 ? Math.min(cw * 0.72, (width - cw) / (count - 1)) : 0;
+  const left0 = Math.max(0, (width - (cw + step * (count - 1))) / 2);
+  return { cw, step, left0 };
+}
+
+/** Spreads your hand across the design's width for it. */
+export function spreadHand(hand: HTMLElement) {
+  const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
+  if (!cards.length) return;
+  const { step, left0 } = handSpacing(hand, cards.length);
+  cards.forEach((el, i) => {
+    el.style.left = `${left0 + i * step}px`;
+    el.style.zIndex = String(i + 1);
+  });
+}
+
+/**
+ * A controller's highlight in your hand, moved `step` cards along (round the ends). With nothing
+ * highlighted yet, or the card gone, it lands on the first card you can play (or the first card).
+ * Null with no cards.
+ */
+export function stepCursor<C>(cards: readonly C[], legal: readonly C[], cursor: C | null, step: number): C | null {
+  if (!cards.length) return null;
+  let i = cursor === null ? -1 : cards.indexOf(cursor);
+  if (i < 0) i = Math.max(0, cards.findIndex((c) => legal.includes(c)));
+  else i = (i + step + cards.length) % cards.length;
+  return cards[i];
+}
+
+/**
+ * The rest of a seat's tag besides its words: the player's own felt, the sunflower band when it's
+ * their turn, and the rings while they talk (`speaking`: the aliases talking now).
+ */
+export function markSeat(tag: HTMLElement, t: { felt: string; turn: boolean; alias: string | null }, speaking: ReadonlySet<string>) {
+  tag.dataset.felt = t.felt;
+  tag.classList.toggle('turn', t.turn);
+  if (t.alias) tag.dataset.alias = t.alias;
+  else delete tag.dataset.alias;
+  tag.classList.toggle('speaking', !!t.alias && speaking.has(t.alias));
+}
+
+/** Who's talking changed: the rings on everyone's tag follow it. */
+export function markSpeaking(root: ParentNode, speaking: ReadonlySet<string>) {
+  for (const el of root.querySelectorAll<HTMLElement>('.ct-seat[data-alias]')) el.classList.toggle('speaking', speaking.has(el.dataset.alias!));
 }
 
 // ------------------------------------------------------------------ name tags

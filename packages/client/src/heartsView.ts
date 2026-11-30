@@ -6,9 +6,8 @@ import { escapeHtml, nameHtml } from './html';
 import { cardFaceSvg, suitSvg, SUIT_NAME, type Rank, type Suit } from './paperArt';
 import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
-import { scoreSheetHtml } from './scoreSheet';
-import { seatFelts } from './felts';
-import { AWAY_SVG, CardStage, COMPUTER_SVG, fitTagNames, setTag, tagSkeleton } from './cardTable';
+import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
+import { AWAY_SVG, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
 export { scoreSheetHtml };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -153,52 +152,16 @@ export class HeartsTable implements View {
   /** A play or pass is on its way; ignore taps until the server answers. */
   private pending = false;
   private scoresOpen = false;
-  private speaking = new Set<string>();
   /** The card a controller has highlighted. */
   private cursor: Card | null = null;
-  private stage: CardStage;
-  /** Lays the table out again whenever the screen's room changes (turning a phone, resizing a window, Messages opening beside it). */
-  private observer = new ResizeObserver(() => this.layout());
-  private disposed = false;
+  /** The table every card game shares (cardTable.ts), with the trick in the middle and Pass under the line. */
+  private table: CardTable;
 
   constructor(private shell: ShellApi) {
-    this.el.hidden = false;
-    this.el.innerHTML = `
-      <div class="ct-stage">
-        ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}
-        <div class="ct-mid">
-          <div class="ct-trick">
-            <div class="ct-slot ct-slot-0"></div><div class="ct-slot ct-slot-1"></div><div class="ct-slot ct-slot-2"></div><div class="ct-slot ct-slot-3"></div>
-          </div>
-          <div class="ct-status" aria-live="polite">Dealing…</div>
-          <button class="pc-btn pc-btn-main ct-action" type="button" hidden></button>
-        </div>
-        ${tagSkeleton(0)}
-        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
-        <div class="ct-hand"></div>
-      </div>
-      <div class="ht-overlay" hidden></div>
-      <div class="ct-safe" aria-hidden="true"></div>`;
-    this.stage = new CardStage(this.el, this.q('.ct-stage'), this.q('.ct-safe'));
+    this.table = new CardTable(this.el, { middle: TRICK_HTML, under: '<button class="pc-btn pc-btn-main ct-action" type="button" hidden></button>' }, () => this.layoutHand());
     this.el.addEventListener('click', this.onClick);
-    this.observer.observe(this.el);
-    this.layout();
-    // (Names are measured in the site's font: again once it has arrived, if it hadn't.)
-    void document.fonts?.ready.then(() => {
-      if (!this.disposed) fitTagNames(this.el);
-    });
     // Card sounds aren't loaded with the tank ones; fetch them now so the first deal has them.
     shell.sfx.preloadSounds(CARD_SOUNDS);
-  }
-
-  private q<T extends HTMLElement = HTMLElement>(sel: string) {
-    return this.el.querySelector(sel) as T;
-  }
-
-  /** Picks the design and scale for the screen; the names fit again when the design changes. */
-  private layout() {
-    if (this.stage.fit()) fitTagNames(this.el);
-    this.layoutHand();
   }
 
   onGameMessage(m: GameServerMessage) {
@@ -217,12 +180,11 @@ export class HeartsTable implements View {
   }
 
   onSpeaking(aliases: Set<string>) {
-    this.speaking = aliases;
-    for (const el of this.el.querySelectorAll<HTMLElement>('.ct-seat[data-alias]')) el.classList.toggle('speaking', aliases.has(el.dataset.alias!));
+    this.table.onSpeaking(aliases);
   }
 
   resize() {
-    this.layout();
+    this.table.layout();
   }
 
   // ------------------------------------------------------------------ controller
@@ -269,11 +231,9 @@ export class HeartsTable implements View {
 
   private moveCursor(step: number) {
     const v = this.view;
-    if (!v || !v.cards.length) return;
-    let i = this.cursor ? v.cards.indexOf(this.cursor) : -1;
-    if (i < 0) i = Math.max(0, v.cards.findIndex((c) => v.legal.includes(c)));
-    else i = (i + step + v.cards.length) % v.cards.length;
-    this.cursor = v.cards[i];
+    const next = v && stepCursor(v.cards, v.legal, this.cursor, step);
+    if (!next) return;
+    this.cursor = next;
     document.body.classList.add('pad-mode');
     this.renderHand();
   }
@@ -294,8 +254,7 @@ export class HeartsTable implements View {
 
   /** Screen position (0 bottom, 1 left, 2 top, 3 right) of a seat. */
   private pos(seat: number) {
-    const me = this.view?.seat ?? 0;
-    return (seat - me + 4) % 4;
+    return seatPos(seat, this.view?.seat ?? null);
   }
 
   private name(seat: number) {
@@ -306,31 +265,23 @@ export class HeartsTable implements View {
     const v = this.view;
     if (!v) return;
     const q = <T extends HTMLElement>(sel: string) => this.el.querySelector(sel) as T;
-    q<HTMLElement>('.ct-stage').dataset.phase = v.phase;
+    this.table.phase(v.phase);
 
-    // Each player's own felt, the one their name has on Your table.
-    const felts = seatFelts(v.seats);
-    for (let seat = 0; seat < 4; seat++) {
+    // Each player's own felt (the one their name has on Your table), name and points. No count of
+    // the others' cards: everyone holds about the same number in a trick game, so the tag keeps
+    // just the name and score (the user, 2026-11-20).
+    this.table.tags(v.seats, v.seat, v.turn, (seat) => {
       const s = v.seats[seat];
-      const el = q<HTMLElement>(`.ct-pos-${this.pos(seat)}`);
       const status = v.phase === 'passing' && s.passed ? ' <span class="ct-badge">Passed</span>' : '';
       const taken = s.taken ? ` <span class="ct-taken">+${s.taken}</span>` : '';
-      // No count of the others' cards: everyone holds about the same number in a trick game, so the
-      // tag keeps just the name and score (the user, 2026-11-20).
-      setTag(el, { name: s.name, bot: s.bot, away: s.away, score: `${s.score} pts${taken}${status}` });
-      el.dataset.felt = felts[seat];
-      el.classList.toggle('turn', v.turn === seat);
-      if (s.alias) el.dataset.alias = s.alias;
-      else delete el.dataset.alias;
-      el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
-    }
+      return `${s.score} pts${taken}${status}`;
+    });
 
     // Trick: each card sits toward the player who played it.
     showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
     q<HTMLElement>('.ct-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
 
     // Status line and the one action button.
-    const status = q<HTMLElement>('.ct-status');
     const action = q<HTMLButtonElement>('.ct-action');
     action.hidden = true;
     let text = '';
@@ -355,7 +306,7 @@ export class HeartsTable implements View {
       text = 'Next hand coming up…';
     }
     if (v.heartsBroken && v.phase === 'playing') text += ` <span class="ct-broken">${suitSvg('H')} broken</span>`;
-    patchHtml(status, text);
+    this.table.status(text);
 
     this.renderHand();
     this.renderOverlay();
@@ -383,18 +334,7 @@ export class HeartsTable implements View {
   /** Spread the hand to fit the design's width for it, overlapping as needed. */
   private layoutHand() {
     const hand = this.el.querySelector('.ct-hand') as HTMLElement | null;
-    if (!hand) return;
-    const cards = [...hand.querySelectorAll<HTMLElement>('.card')];
-    if (!cards.length) return;
-    const width = hand.clientWidth;
-    const cw = cards[0].offsetWidth || 60;
-    const step = cards.length > 1 ? Math.min(cw * 0.72, (width - cw) / (cards.length - 1)) : 0;
-    const total = cw + step * (cards.length - 1);
-    const left0 = Math.max(0, (width - total) / 2);
-    cards.forEach((el, i) => {
-      el.style.left = `${left0 + i * step}px`;
-      el.style.zIndex = String(i + 1);
-    });
+    if (hand) spreadHand(hand);
   }
 
   private renderOverlay() {
@@ -403,27 +343,21 @@ export class HeartsTable implements View {
     const show = v.phase === 'handEnd' || v.phase === 'gameOver' || this.scoresOpen;
     box.hidden = !show;
     if (!show) return;
-    let html = '<div class="ht-panel pc-sheet">';
+    let title = 'Scores';
+    let before = '';
     if (v.phase === 'gameOver') {
-      const names = v.winners.map((i) => nameHtml(this.name(i)));
-      const youWon = v.seat !== null && v.winners.includes(v.seat);
-      html += `<h2>${youWon ? 'You win!' : `${names.join(' & ')} ${v.winners.length > 1 ? 'win' : 'wins'}!`}</h2>`;
+      title = winTitle(v.seat !== null && v.winners.includes(v.seat), v.winners.map((i) => nameHtml(this.name(i))));
     } else if (v.phase === 'handEnd' && v.result) {
-      html += `<h2>Hand ${v.hand} done</h2>`;
-      if (v.result.moon !== null) html += `<p class="ht-moon">${nameHtml(this.name(v.result.moon))} shot the moon!</p>`;
-    } else {
-      html += '<h2>Scores</h2>';
+      title = `Hand ${v.hand} done`;
+      if (v.result.moon !== null) before = `<p class="ht-moon">${nameHtml(this.name(v.result.moon))} shot the moon!</p>`;
     }
-    html += scoreSheetHtml(seatRows(v.seats, v.history, v.seat), v.phase === 'handEnd' || v.phase === 'gameOver');
-    html += `<p class="pc-small">First to ${v.target} ends the game. Lowest score wins.</p>`;
-    html += '<div class="actions">';
-    if (v.phase === 'gameOver') {
-      if (v.seat !== null) html += '<button class="pc-btn pc-btn-main" data-act="again" type="button">New game</button>';
-      html += '<button class="pc-btn pc-btn-plain" data-act="lobby" type="button">Switch game</button>';
-    } else if (this.scoresOpen) {
-      html += '<button class="pc-btn pc-btn-main" data-act="close-scores" type="button">Close</button>';
-    }
-    html += '</div></div>';
+    const html = sheetPanelHtml({
+      title,
+      before,
+      sheet: scoreSheetHtml(seatRows(v.seats, v.history, v.seat), v.phase === 'handEnd' || v.phase === 'gameOver'),
+      note: `First to ${v.target} ends the game. Lowest score wins.`,
+      actions: v.phase === 'gameOver' ? gameOverActions(v.seat !== null) : this.scoresOpen ? CLOSE_SCORES_HTML : '',
+    });
     patchHtml(box, html);
     fitScoreTable(box);
   }
@@ -520,10 +454,7 @@ export class HeartsTable implements View {
   }
 
   dispose() {
-    this.disposed = true;
-    this.observer.disconnect();
     this.el.removeEventListener('click', this.onClick);
-    this.el.hidden = true;
-    this.el.innerHTML = '';
+    this.table.dispose();
   }
 }

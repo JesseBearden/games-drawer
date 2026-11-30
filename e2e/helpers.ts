@@ -127,3 +127,39 @@ export async function playIfMyTurn(page: Page) {
   await expect(page.locator(`${HAND} .card`)).toHaveCount(before - 1);
   return true;
 }
+
+/** Whether two boxes on screen lie on each other. */
+export function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** No two of the things `selector` finds (that are showing) lie on each other: the card table's tags and Scores, say. */
+export async function expectApart(page: Page, selector: string) {
+  const boxes = await page.locator(selector).evaluateAll((els) =>
+    els
+      .map((e) => ({ name: `${e.className} ${e.textContent!.trim().slice(0, 20)}`, box: e.getBoundingClientRect().toJSON() as DOMRect }))
+      .filter((e) => e.box.width && e.box.height),
+  );
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].name} on ${boxes[j].name}`).toBe(false);
+}
+
+/** Every card in the hand is fully on screen, and the hand is centred under the table. */
+export async function expectHandFits(page: Page) {
+  const { width } = page.viewportSize()!;
+  // Cards slide into place, so wait for them to settle rather than measuring mid-slide.
+  await expect
+    .poll(
+      async () => {
+        const boxes = await page.locator('.ct-hand .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+        if (!boxes.length) return 'no cards';
+        const left = Math.min(...boxes.map((b) => b.left));
+        const right = Math.max(...boxes.map((b) => b.right));
+        const hand = (await page.locator('.ct-hand').boundingBox())!;
+        if (left < 0 || right > width) return `off screen: ${left}-${right} of ${width}`;
+        const offCentre = Math.abs((left + right) / 2 - (hand.x + hand.width / 2));
+        return offCentre < 4 ? 'ok' : `off centre by ${offCentre}`;
+      },
+      { timeout: 5000 },
+    )
+    .toBe('ok');
+}

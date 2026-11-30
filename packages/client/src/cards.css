@@ -350,43 +350,9 @@ body.pad-mode #game .card.pad-cursor {
   vertical-align: bottom;
 }
 
-/* ------------------------------------------------------------------ Spades */
+/* ------------------------------------------------------------------ Spades
+   (Its table is the fixed card table's, cardTable.css; Us and Them are Note there now.) */
 
-/* The words on the Us and Them chips are not yet Note (15 px; the tricks and bags are the browser's
-   smaller size for small, 12 px): at Note, on a phone held sideways, "Them 85 1 of 5 tricks 2 bags"
-   reaches over the card the player on your left has played. To be worked out with the user, with
-   the chips' layout (2026-11-28). */
-#game .sp-score {
-  gap: 10px;
-  color: var(--ink);
-  font-size: 0.9rem;
-}
-#game .sp-score > span {
-  padding: 4px 12px;
-  border-radius: var(--corner-m);
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-}
-#game .sp-score b {
-  color: var(--ink);
-}
-#game .sp-score small {
-  color: var(--ink-soft);
-}
-#game .sp-bids .pc-btn {
-  min-height: 44px;
-  padding: 6px 0;
-}
-#game .sp-bid,
-#game .sp-bid.nil {
-  color: var(--ink);
-  font-weight: 800;
-}
-#game .sp-bid.pending {
-  color: var(--ink-soft);
-  font-weight: 400;
-}
 #game .sp-result .neg {
   color: var(--card-red);
 }
@@ -817,22 +783,7 @@ body.pad-mode #game .dm-mine.pad-cursor {
   }
 }
 
-/* Spades: the team scores sit in the table's empty top-left corner at every size, so a played
-   card can never cover them. */
-#game .sp-score {
-  position: absolute;
-  top: 12px;
-  left: calc(12px + var(--safe-l, 0px));
-  z-index: 2;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
 /* Bigger to tap. */
-#game .sp-bids .pc-btn {
-  min-height: 48px;
-}
 #game .ht-scores-btn {
   min-height: 44px;
 }
@@ -876,11 +827,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
       'left center right'
       'mine mine mine'
       'hand hand hand';
-  }
-  /* Spades: the bid buttons shrink to fit between the side tags. */
-  #game .spades-view .sp-bids {
-    grid-template-columns: repeat(7, minmax(0, 52px));
-    gap: 5px;
   }
   #game .dominoes-view .ht {
     grid-template-rows: auto minmax(0, 1fr) auto auto auto;
@@ -971,25 +917,6 @@ body.pad-mode #game .dm-mine.pad-cursor {
   #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-cpu {
     writing-mode: horizontal-tb;
     transform: rotate(90deg);
-  }
-}
-
-/* Spades on a phone, upright or sideways: the team scores sit in the middle's top-left corner,
-   under the player across and beside the player on your left (the corner of the screen is
-   theirs now). */
-@media (max-width: 600px) and (min-height: 461px), (max-height: 460px) {
-  #game .spades-view .ht-center {
-    position: relative;
-  }
-  #game .spades-view .ht-center > .sp-score {
-    top: 0;
-    left: 0;
-  }
-}
-/* (Sideways, the mic tab reaches a little below the middle's top: clear it.) */
-@media (max-height: 460px) {
-  #game .spades-view .ht-center > .sp-score {
-    top: 14px;
   }
 }
 
