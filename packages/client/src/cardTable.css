@@ -462,33 +462,35 @@
   top: 21px;
 }
 
-/* Tablets and computers on their side, 700 × 500. The players across and at the sides lie flat
-   (blocks, 200 wide), the side ones level with the trick; the middle is the column between them,
-   so the line saying what's happening never runs under a tag. Your name (a line) and Scores side
-   by side over your hand. */
+/* Tablets and computers on their side, 700 × 500. The cards are what the table is about (user,
+   2026-11-29: the tags were taking over), so the tags are no bigger than they need to be and the
+   cards played are your hand's size, overlapping a little as at a real table. The players across
+   and at the sides lie flat (blocks, 150 wide: room for any robot's name on one line), the side
+   ones level with the trick; the middle is the column between them, so the line saying what's
+   happening never runs under a tag. Your name (a line) and Scores side by side over your hand. */
 #game [data-design='large-sideways'] .ct-pos-2 {
-  left: 250px;
+  left: 275px;
   top: 6px;
-  width: 200px;
+  width: 150px;
   height: 64px;
 }
 #game [data-design='large-sideways'] .ct-pos-1,
 #game [data-design='large-sideways'] .ct-pos-3 {
   left: 12px;
   top: calc(138px + var(--extra) / 2);
-  width: 200px;
+  width: 150px;
   height: 64px;
 }
 #game [data-design='large-sideways'] .ct-pos-3 {
-  left: 488px;
+  left: 538px;
 }
 #game [data-design='large-sideways'] .ct-seat .ct-nm {
-  max-inline-size: 151px;
+  max-inline-size: 104px;
 }
 #game [data-design='large-sideways'] .ct-mid {
-  left: 220px;
+  left: 170px;
   top: calc(76px + var(--extra) / 2);
-  width: 260px;
+  width: 360px;
   height: 240px;
   gap: 6px;
 }
@@ -496,22 +498,39 @@
   height: 45px;
 }
 #game [data-design='large-sideways'] .ct-trick {
-  --cw: 64px;
-  --ch: 90px;
-  width: 208px;
+  --cw: 80px;
+  --ch: 112px;
+  width: 260px;
   height: 188px;
 }
+#game [data-design='large-sideways'] .ct-slot-0 {
+  left: 90px;
+  top: 76px;
+  z-index: 1;
+}
+#game [data-design='large-sideways'] .ct-slot-1 {
+  left: 0;
+  top: 38px;
+}
+#game [data-design='large-sideways'] .ct-slot-2 {
+  left: 90px;
+  top: 0;
+}
+#game [data-design='large-sideways'] .ct-slot-3 {
+  left: 180px;
+  top: 38px;
+}
 #game [data-design='large-sideways'] .ct-pos-0 {
-  left: 135px;
+  left: 156px;
   top: calc(320px + var(--extra));
-  width: 326px;
+  width: 284px;
   height: 48px;
 }
 #game [data-design='large-sideways'] .ct-pos-0 .ct-nm {
   max-inline-size: 150px;
 }
 #game [data-design='large-sideways'] .ct-scores {
-  left: 469px;
+  left: 448px;
   top: calc(320px + var(--extra));
   width: 96px;
   height: 48px;
@@ -588,21 +607,21 @@
   height: 143px;
 }
 
-/* The cards played, in a cross (every design but a phone on its side): across at the top, yours at
-   the bottom, left and right level between them. */
-#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-0 {
+/* The cards played, in a cross (phones upright and tablets upright; computers above, overlapping):
+   across at the top, yours at the bottom, left and right level between them. */
+#game [data-design='small-upright'] .ct-slot-0 {
   left: 72px;
   top: 98px;
 }
-#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-1 {
+#game [data-design='small-upright'] .ct-slot-1 {
   left: 0;
   top: 49px;
 }
-#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-2 {
+#game [data-design='small-upright'] .ct-slot-2 {
   left: 72px;
   top: 0;
 }
-#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-slot-3 {
+#game [data-design='small-upright'] .ct-slot-3 {
   left: 144px;
   top: 49px;
 }
@@ -621,10 +640,4 @@
 #game [data-design='large-upright'] .ct-slot-3 {
   left: 156px;
   top: 53px;
-}
-
-/* Points taken this hand say "this hand" where there's room for it (tablets and computers on
-   their side); elsewhere just "+3". */
-#game .ct-stage:not([data-design='large-sideways']) .ct-long {
-  display: none;
 }

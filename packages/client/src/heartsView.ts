@@ -314,7 +314,7 @@ export class HeartsTable implements View {
       const s = v.seats[seat];
       const el = q<HTMLElement>(`.ct-pos-${this.pos(seat)}`);
       const status = v.phase === 'passing' && s.passed ? ' <span class="ct-badge">Passed</span>' : '';
-      const taken = s.taken ? ` <span class="ct-taken">+${s.taken}<span class="ct-long"> this hand</span></span>` : '';
+      const taken = s.taken ? ` <span class="ct-taken">+${s.taken}</span>` : '';
       // No count of the others' cards: everyone holds about the same number in a trick game, so the
       // tag keeps just the name and score (the user, 2026-11-20).
       setTag(el, { name: s.name, bot: s.bot, away: s.away, score: `${s.score} pts${taken}${status}` });
