@@ -401,6 +401,21 @@ game's file, and so does anything where a game departs from these rules on purpo
 - **`packages/client/design.html`** (dev server only, like the sound lab): the design page. It
   shows the colours, text sizes, corners and heights, and every shared piece as built, with a
   mark on each one that is off the lists.
+- **`packages/client/layouts.html`** (dev server only): the four-layouts test page (user,
+  2026-12-01). It shows the real site four times, one per layout: a phone upright (360 × 560), a
+  phone on its side (700 × 360), a tablet upright (834 × 1112) and a computer (1280 × 800), each with
+  a chooser for other sizes. It is one player seen four ways: the computer frame holds the one
+  connection and the other three are fed the same messages, so a tap, a key or typed text in any
+  frame counts once and shows in all four. The phone frames answer as touch screens and the large
+  ones as mouse-only, whatever the computer has. The four are arranged however draws them biggest
+  on the window, never bigger than life (user, 2026-12-03): on a wide monitor nearly all are life
+  size, and nothing is ever cut off. Each frame's label says which design the game picked and at
+  what scale; Blow up fills the page with one frame. Its code is `layouts.ts`,
+  `layoutsFrame.ts` (which the dev server adds to `index.html` as it serves it, see
+  `vite.config.ts`) and `layoutsShared.ts`; none of it is in the site's build. Not repeated across
+  frames: scrolling, hover, dragging on Jigsaw's table, choosing a file, and the browser's Back
+  button. It can't stand in for a real phone: fingers, Safari and real screen sharpness still need
+  one.
 - **`entry.css`** lays out the way in (home, Start a table, join). **`table.css`** styles the table
   around the games: the bar, sheets, Messages and Your table. **`cards.css`**, **`jigsaw.css`**
   and **`tanks.css`** style each game. They override the older `room.css` and `styles.css`, which

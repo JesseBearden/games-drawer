@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,9 +9,25 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // phones only allow microphone access (voice chat) on secure pages.
 const https = process.env.HTTPS === '1';
 
+/**
+ * Dev server only: the four-layouts test page (layouts.html) shows the site in four frames, and in
+ * each the frame's own script (src/layoutsFrame.ts) runs before the site's. Outside those frames
+ * that script does nothing. The build never has it, and index.html itself is unchanged.
+ */
+function layoutsFrameScript(): Plugin {
+  return {
+    name: 'layouts-frame-script',
+    apply: 'serve',
+    transformIndexHtml(_html, ctx) {
+      if (path.basename(ctx.filename) !== 'index.html') return;
+      return [{ tag: 'script', attrs: { type: 'module', src: '/src/layoutsFrame.ts' }, injectTo: 'head-prepend' }];
+    },
+  };
+}
+
 export default defineConfig({
   root: here,
-  plugins: https ? [basicSsl({ name: 'tank-you-dev' })] : [],
+  plugins: [layoutsFrameScript(), ...(https ? [basicSsl({ name: 'tank-you-dev' })] : [])],
   server: {
     // Listen on the LAN so a phone on the same Wi-Fi can join.
     host: true,
