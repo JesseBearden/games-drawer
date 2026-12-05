@@ -77,8 +77,18 @@ export const RIVER = {
   stepsPerSecond: 60,
   /** ...and tells the pages where everything is every this many steps (20 a second). */
   stateEvery: 3,
-  /** Points double for each piece picked up within this long ("any 10 second epoch"). */
-  windowMs: 10_000,
+  /**
+   * Quick decisions pay (user, 2026-12-05): what counts is how soon after your last pickup you
+   * tap the next piece (paddling there doesn't count).
+   * - Within `quickMs`: a step up the streak (points double).
+   * - Within `steadyMs`: half a step (points double every second piece).
+   * - Within `slowMs`: a step back down (points halve).
+   * - Slower: the streak starts over at 1 point.
+   * (A 10-second window, as first written, needed a pickup a second for 256: out of reach.)
+   */
+  quickMs: 1500,
+  steadyMs: 3000,
+  slowMs: 5000,
   /** This long without scoring and points start draining away (single player). */
   graceMs: 10_000,
   /**
@@ -97,6 +107,15 @@ export const RIVER = {
   /** A new piece every this many ms (at random in between) while there's room. */
   spawnMinMs: 400,
   spawnMaxMs: 1100,
+  /**
+   * New litter is chosen so that, for everyone partway through a run, between these shares of
+   * the river are pieces they may pick up next, and never fewer than `minLegal` of them; and no
+   * one colour, or one kind, is more than `maxSame` of the river (user, 2026-12-05).
+   */
+  minLegalShare: 0.25,
+  maxLegalShare: 0.75,
+  minLegal: 3,
+  maxSame: 0.45,
   /** Sizes, in river units. */
   objectRadius: 34,
   boatRadius: 44,
@@ -119,11 +138,35 @@ export const RIVER = {
 
 // ------------------------------------------------------------------ scoring
 
-/** Points for a piece that's the `n`th picked up in the last 10 seconds (counting itself). */
+/** Points for a piece that's the `n`th in a streak: 1, 1, 2, 4, 8 … up to 256. */
 export function riverPoints(n: number): number {
   if (n <= 2) return 1;
   return Math.min(256, 2 ** (n - 2));
 }
+
+export type RiverPace = 'first' | 'quick' | 'steady' | 'slow' | 'restart';
+
+/** How quick a decision was: the next piece tapped `ms` after the last pickup. */
+export function riverPace(ms: number): Exclude<RiverPace, 'first'> {
+  return ms <= RIVER.quickMs ? 'quick' : ms <= RIVER.steadyMs ? 'steady' : ms <= RIVER.slowMs ? 'slow' : 'restart';
+}
+
+/** The streak after a pickup at this pace (in half steps; the piece is worth riverStreakPoints of it). */
+export function riverNextStreak(streak: number, pace: RiverPace): number {
+  switch (pace) {
+    case 'quick':
+      return streak + 1;
+    case 'steady':
+      return streak + 0.5;
+    case 'slow':
+      return Math.max(1, streak - 1);
+    default:
+      return 1;
+  }
+}
+
+/** What a piece is worth at this streak (whole steps count). */
+export const riverStreakPoints = (streak: number): number => riverPoints(Math.floor(streak));
 
 /** Points drained a second once `lost` points have drained since you last scored (see RIVER.drainGrowth). */
 export function riverDrainRate(lost: number): number {
@@ -141,8 +184,8 @@ export interface RiverScore {
   bestClockMs: number;
   /** The last piece picked up this run (null: nothing yet, so anything goes). */
   last: number | null;
-  /** When the pieces counting toward the doubling were picked up. */
-  recent: number[];
+  /** Their streak of quick decisions, in half steps (the last piece was worth riverStreakPoints of it). */
+  streak: number;
   /** When this run started (the first piece), or null between runs. */
   runStart: number | null;
   /** When they last scored. */
@@ -155,7 +198,7 @@ export interface RiverScore {
 }
 
 export function newRiverScore(): RiverScore {
-  return { score: 0, best: 0, clockMs: 0, bestClockMs: 0, last: null, recent: [], runStart: null, lastScoredAt: null, lost: 0, drainCarry: 0, runs: 0 };
+  return { score: 0, best: 0, clockMs: 0, bestClockMs: 0, last: null, streak: 0, runStart: null, lastScoredAt: null, lost: 0, drainCarry: 0, runs: 0 };
 }
 
 /** The run is over: score and clock back to zero, and the next piece starts a new one. */
@@ -163,7 +206,7 @@ function endRun(s: RiverScore) {
   s.score = 0;
   s.clockMs = 0;
   s.last = null;
-  s.recent = [];
+  s.streak = 0;
   s.runStart = null;
   s.lastScoredAt = null;
   s.lost = 0;
@@ -171,19 +214,24 @@ function endRun(s: RiverScore) {
   s.runs++;
 }
 
-export type RiverPickup = { points: number; clash: null } | { points: 0; clash: 'kind' | 'colour' | 'both'; score: number; clockMs: number };
+export type RiverPickup =
+  | { points: number; clash: null; pace: RiverPace }
+  | { points: 0; clash: 'kind' | 'colour' | 'both'; score: number; clockMs: number };
 
-/** They picked up `kind` at `now`: score it, or end the run if it matches the last piece. */
-export function riverPickUp(s: RiverScore, kind: number, now: number): RiverPickup {
+/**
+ * They picked up `kind` at `now`, having tapped it at `chosenAt`: score it by how quickly they
+ * chose it after their last pickup, or end the run if it matches the last piece.
+ */
+export function riverPickUp(s: RiverScore, kind: number, now: number, chosenAt = now): RiverPickup {
   const clash = riverClash(s.last, kind);
   if (clash) {
     const ended = { points: 0 as const, clash, score: s.score, clockMs: s.clockMs };
     endRun(s);
     return ended;
   }
-  s.recent = s.recent.filter((t) => now - t < RIVER.windowMs);
-  s.recent.push(now);
-  const points = riverPoints(s.recent.length);
+  const pace: RiverPace = s.lastScoredAt === null ? 'first' : riverPace(Math.max(0, chosenAt - s.lastScoredAt));
+  s.streak = riverNextStreak(s.streak, pace);
+  const points = riverStreakPoints(s.streak);
   s.score += points;
   s.best = Math.max(s.best, s.score);
   s.last = kind;
@@ -191,7 +239,7 @@ export function riverPickUp(s: RiverScore, kind: number, now: number): RiverPick
   s.runStart ??= now;
   s.lost = 0;
   s.drainCarry = 0;
-  return { points, clash: null };
+  return { points, clash: null, pace };
 }
 
 /** Is their score draining away right now? */
@@ -221,6 +269,61 @@ export function riverTick(s: RiverScore, now: number, dtMs: number): boolean {
   if (s.score > 0) return false;
   endRun(s);
   return true;
+}
+
+// ------------------------------------------------------------------ which litter comes next
+
+/** How many of these pieces may be picked up after `last`. */
+export function riverLegalCount(kinds: readonly number[], last: number): number {
+  let n = 0;
+  for (const k of kinds) if (!riverClash(last, k)) n++;
+  return n;
+}
+
+/**
+ * How far a river of these pieces is from fair, for players whose last pieces are `lasts`: too few
+ * (or too many) they may pick up next, or one colour or kind taking over. 0 is fair.
+ */
+export function riverUnfairness(kinds: readonly number[], lasts: readonly number[]): number {
+  const n = kinds.length;
+  if (!n) return 0;
+  let off = 0;
+  for (const last of lasts) {
+    const legal = riverLegalCount(kinds, last);
+    const share = legal / n;
+    if (share < RIVER.minLegalShare) off += RIVER.minLegalShare - share;
+    if (share > RIVER.maxLegalShare) off += share - RIVER.maxLegalShare;
+    // Too few to choose from counts most.
+    if (legal < RIVER.minLegal) off += (RIVER.minLegal - legal) * 0.5;
+  }
+  const colours = [0, 0, 0];
+  const cats = [0, 0, 0, 0, 0];
+  for (const k of kinds) {
+    colours[k % 3]++;
+    cats[Math.floor(k / 3)]++;
+  }
+  // (Only once there's enough litter for a share to mean something.)
+  if (n >= 6) for (const c of [...colours, ...cats]) if (c / n > RIVER.maxSame) off += c / n - RIVER.maxSame;
+  return off;
+}
+
+/**
+ * The next piece of litter: the fairest choice given what's on the river and everyone's last piece,
+ * at random among the equally fair ones (so a fair river stays a random one).
+ */
+export function riverChooseKind(kinds: readonly number[], lasts: readonly number[], randomInt: (n: number) => number): number {
+  let best: number[] = [];
+  let bestOff = Infinity;
+  const next = [...kinds, 0];
+  for (let k = 0; k < RIVER_KINDS; k++) {
+    next[next.length - 1] = k;
+    const off = riverUnfairness(next, lasts);
+    if (off < bestOff - 1e-9) {
+      bestOff = off;
+      best = [k];
+    } else if (off < bestOff + 1e-9) best.push(k);
+  }
+  return best[randomInt(best.length)];
 }
 
 // ------------------------------------------------------------------ the river
@@ -258,15 +361,18 @@ export interface RiverBoat {
   /** Where it's paddling to (the spot clicked, or the piece it's after). */
   tx: number;
   ty: number;
-  /** The piece it's after, or null. */
+  /** The piece it's after, or null... */
   target: number | null;
+  /** ...and the step it was sent after it (how quickly they chose counts for points). */
+  chosen: number;
   /** Got where it was going: it holds there (loosely: the current nudges it). */
   holding: boolean;
   /** Which way it points, in radians (0: downstream). */
   heading: number;
 }
 
-export type RiverWorldEvent = { type: 'pickup'; boat: number; obj: number; kind: number; x: number; y: number };
+/** A piece picked up. `chosen`: the step the boat was sent after it. */
+export type RiverWorldEvent = { type: 'pickup'; boat: number; obj: number; kind: number; x: number; y: number; chosen: number };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -275,6 +381,8 @@ export class RiverWorld {
   objects: RiverObject[] = [];
   boats = new Map<number, RiverBoat>();
   tick = 0;
+  /** The last piece of everyone partway through a run (the game keeps this up to date): new litter is chosen to be fair to them. */
+  lasts: number[] = [];
   private nextObject = 1;
   private nextSpawn = 0;
 
@@ -309,7 +417,7 @@ export class RiverWorld {
     const lane = this.boats.size;
     const x = RIVER.width * 0.18;
     const y = RIVER.height * (0.3 + 0.4 * ((lane % 4) / 3));
-    const b: RiverBoat = { id, craft, x, y, vx: 0, vy: 0, tx: x, ty: y, target: null, holding: true, heading: 0 };
+    const b: RiverBoat = { id, craft, x, y, vx: 0, vy: 0, tx: x, ty: y, target: null, chosen: 0, holding: true, heading: 0 };
     this.boats.set(id, b);
     return b;
   }
@@ -325,7 +433,10 @@ export class RiverWorld {
     const r = RIVER.boatRadius;
     b.tx = clamp(x, r, RIVER.width - r);
     b.ty = clamp(y, r, RIVER.height - r);
-    b.target = obj !== null && this.objects.some((o) => o.id === obj) ? obj : null;
+    const target = obj !== null && this.objects.some((o) => o.id === obj) ? obj : null;
+    // Tapping the same piece again doesn't restart the count of how long they took to choose it.
+    if (target !== null && target !== b.target) b.chosen = this.tick;
+    b.target = target;
     b.holding = false;
   }
 
@@ -348,7 +459,12 @@ export class RiverWorld {
   // ---------------------------------------------------------------- litter
 
   private newObject(x: number, y: number, rise: number): RiverObject {
-    const o: RiverObject = { id: this.nextObject++, kind: this.randomInt(RIVER_KINDS), x, y, vx: 0, vy: 0, rise };
+    const kind = riverChooseKind(
+      this.objects.map((p) => p.kind),
+      this.lasts,
+      (n) => this.randomInt(n),
+    );
+    const o: RiverObject = { id: this.nextObject++, kind, x, y, vx: 0, vy: 0, rise };
     const w = riverWater(x, y, this.seconds);
     o.vx = w.vx;
     o.vy = w.vy;
@@ -386,12 +502,15 @@ export class RiverWorld {
     // New litter.
     if (--this.nextSpawn <= 0) {
       this.nextSpawn = this.spawnGap();
-      if (this.objects.length < RIVER.maxObjects) {
-        if (this.random() < 0.5) this.driftIn();
+      // Someone short of pieces they may pick up gets one even on a full river (a few over).
+      const short = this.lasts.some((last) => riverLegalCount(this.objects.map((o) => o.kind), last) < RIVER.minLegal);
+      if (this.objects.length < RIVER.maxObjects || (short && this.objects.length < RIVER.maxObjects + 3)) {
+        // Someone short: it comes up close by, rather than from upstream.
+        if (!short && this.random() < 0.5) this.driftIn();
         else this.surface();
       }
-      // Thinned out (people picking fast): the next piece comes sooner, to fill the river back up.
-      if (this.objects.length < RIVER.minObjects) this.nextSpawn = Math.ceil(this.nextSpawn / 4);
+      // Thinned out (people picking fast), or someone short: the next piece comes sooner.
+      if (this.objects.length < RIVER.minObjects || short) this.nextSpawn = Math.ceil(this.nextSpawn / 4);
     }
 
     // Litter floats with the water (a little behind it) and comes up to the surface.
@@ -504,7 +623,7 @@ export class RiverWorld {
       if (!o || gone.has(o.id) || o.rise < RIVER.pickableRise) continue;
       if (Math.hypot(o.x - b.x, o.y - b.y) > br + or * 0.8) continue;
       gone.add(o.id);
-      events.push({ type: 'pickup', boat: b.id, obj: o.id, kind: o.kind, x: o.x, y: o.y });
+      events.push({ type: 'pickup', boat: b.id, obj: o.id, kind: o.kind, x: o.x, y: o.y, chosen: b.chosen });
       b.target = null;
       b.tx = b.x;
       b.ty = b.y;
@@ -538,6 +657,8 @@ export interface RiverPlayerView {
   best: number;
   clockMs: number;
   bestClockMs: number;
+  /** Their streak of quick decisions, in half steps (their last piece was worth riverStreakPoints of it). */
+  streak: number;
   /** The last piece they picked up this run, or -1. */
   last: number;
   draining: boolean;
@@ -547,7 +668,18 @@ export interface RiverPlayerView {
 
 /** Something to show as it happens: a piece picked up (points, or the run it ended), or a run drained away. */
 export type RiverEvent =
-  | { type: 'pickup'; boat: number; kind: number; x: number; y: number; points: number; clash: 'kind' | 'colour' | 'both' | null; ended?: { score: number; clockMs: number } }
+  | {
+      type: 'pickup';
+      boat: number;
+      kind: number;
+      x: number;
+      y: number;
+      points: number;
+      clash: 'kind' | 'colour' | 'both' | null;
+      /** How quickly they chose it (not for a piece that ended the run). */
+      pace?: RiverPace;
+      ended?: { score: number; clockMs: number };
+    }
   | { type: 'drained'; boat: number };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;

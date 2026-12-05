@@ -103,6 +103,42 @@
   height: 44px;
 }
 
+/* "Next piece": what it's worth if you tap it now, and a bar running out until that drops. */
+#game .rv-next {
+  min-width: 5.5em;
+}
+
+#game .rv-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 3px;
+  border-radius: 3px;
+  background: rgb(var(--shade, 58 36 18) / 0.15);
+  overflow: hidden;
+}
+
+#game .rv-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: var(--grass, #4e9a5b);
+}
+
+#game .rv-next-card[data-pace='steady'] .rv-bar i {
+  background: var(--kraft, #c49a6c);
+}
+
+#game .rv-next-card[data-pace='slow'] .rv-bar i {
+  background: var(--tomato, #ef5943);
+}
+
+#game .rv-next-card[data-pace='quick'] .rv-next b {
+  color: #2f6e1c;
+}
+
 #game .rv-none {
   font-size: 0.95rem;
   white-space: nowrap;

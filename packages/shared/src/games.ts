@@ -197,7 +197,7 @@ export const GAMES: GameInfo[] = [
     howTo: [
       'Tap the water to paddle there, or tap a piece of litter to go and pick it up.',
       'Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours. If it shares its kind or its colour with the last piece you picked up, your score goes back to zero.',
-      'Pick up pieces quickly for more points: within 10 seconds, the 3rd is worth 2, the 4th 4, the 5th 8, up to 256 each.',
+      'Decide quickly for more points: tap your next piece within 1.5 seconds of your last pickup and it’s worth double (1, 1, 2, 4, 8… up to 256). Take longer and the points climb slower, then drop back.',
       'Go 10 seconds without scoring and your points start draining away, faster and faster. Play for the best score, the longest run on the clock, or both.',
     ],
     players: '1–4 players',

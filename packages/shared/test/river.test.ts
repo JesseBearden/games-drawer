@@ -4,9 +4,11 @@ import {
   parseGameInput,
   RIVER,
   RIVER_KINDS,
+  riverChooseKind,
   riverClash,
   riverDrainRate,
   riverItemName,
+  riverLegalCount,
   riverPickUp,
   riverPoints,
   riverTick,
@@ -40,20 +42,51 @@ describe('River Game rules', () => {
     expect(riverClash(COLA, CABBAGE)).toBe(null);
   });
 
-  it('points double for each piece within 10 seconds: 1, 1, 2, 4 … up to 256', () => {
+  it('a streak scores 1, 1, 2, 4 … up to 256', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20].map(riverPoints)).toEqual([1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 256, 256]);
   });
 
-  it('scores a run of different pieces, counting only the last 10 seconds', () => {
+  // Each piece differs from the one before in kind and colour.
+  const RUN = [COLA, BANANA, BILLIARD, LEMONADE, SNEAKER, DUCK, CABBAGE, COLA, BANANA, BILLIARD, LEMONADE, SNEAKER];
+
+  it('quick decisions double the points: each piece tapped within 1.5 s of the last pickup', () => {
     const s = newRiverScore();
-    // Each piece differs from the one before in kind and colour.
-    const run = [COLA, BANANA, BILLIARD, LEMONADE, SNEAKER, DUCK];
-    const points = run.map((k, i) => riverPickUp(s, k, 1000 + i * 1000).points);
-    expect(points).toEqual([1, 1, 2, 4, 8, 16]);
-    expect(s.score).toBe(32);
-    expect(s.best).toBe(32);
-    // 12 seconds later, only this piece is in the window: back to 1 point.
-    expect(riverPickUp(s, COLA, 18_000).points).toBe(1);
+    // Every piece tapped 1 second after the last pickup, and reached 2 seconds after that.
+    let at = 0;
+    const points = RUN.map((k) => {
+      const chosen = at + 1000;
+      at = chosen + 2000;
+      return riverPickUp(s, k, at, chosen).points;
+    });
+    expect(points).toEqual([1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 256, 256]);
+    expect(s.best).toBe(s.score);
+  });
+
+  it('steady decisions climb half as fast, slow ones step back down, and slower still starts over', () => {
+    const s = newRiverScore();
+    let at = 0;
+    const pick = (k: number, thinkMs: number) => {
+      const chosen = at + thinkMs;
+      at = chosen + 1500;
+      return riverPickUp(s, k, at, chosen);
+    };
+    expect([COLA, BANANA, BILLIARD, LEMONADE].map((k) => pick(k, 800).points)).toEqual([1, 1, 2, 4]);
+    // Two steady pieces make one step.
+    expect(pick(SNEAKER, 2500)).toEqual({ points: 4, clash: null, pace: 'steady' });
+    expect(pick(DUCK, 2500)).toEqual({ points: 8, clash: null, pace: 'steady' });
+    expect(pick(CABBAGE, 1000)).toEqual({ points: 16, clash: null, pace: 'quick' });
+    // A slow one steps back down; slower still starts over.
+    expect(pick(COLA, 4000)).toEqual({ points: 8, clash: null, pace: 'slow' });
+    expect(pick(BANANA, 6000)).toEqual({ points: 1, clash: null, pace: 'restart' });
+    expect(pick(BILLIARD, 1000).points).toBe(1);
+    expect(pick(LEMONADE, 1000).points).toBe(2);
+  });
+
+  it('only the time to choose counts, not the paddling', () => {
+    const s = newRiverScore();
+    riverPickUp(s, COLA, 0);
+    riverPickUp(s, BANANA, 6000, 1000); // a long way to paddle, but chosen quickly
+    expect(riverPickUp(s, BILLIARD, 12_000, 7000)).toEqual({ points: 2, clash: null, pace: 'quick' });
   });
 
   it('the first piece is always safe; a clash ends the run but keeps the best', () => {
@@ -69,7 +102,7 @@ describe('River Game rules', () => {
     expect(s.best).toBe(2);
     expect(s.bestClockMs).toBe(3000);
     // A new run: anything goes, even another yellow can.
-    expect(riverPickUp(s, LEMONADE, 4000)).toEqual({ points: 1, clash: null });
+    expect(riverPickUp(s, LEMONADE, 4000)).toEqual({ points: 1, clash: null, pace: 'first' });
   });
 
   it('the clock runs from the first piece while the score is above zero', () => {
@@ -127,6 +160,71 @@ describe('River Game rules', () => {
     expect(s.clockMs).toBe(0);
     expect(s.last).toBe(null);
     expect(s.bestClockMs).toBeGreaterThan(10_000);
+  });
+});
+
+describe('choosing the litter', () => {
+  it('a river with nothing you may pick up next gets one', () => {
+    // After a red can, every other can and every red piece clashes.
+    const river = [LEMONADE, LEMONADE, 2, 2, SNEAKER, SNEAKER, 3, 9, 12, 0];
+    expect(riverLegalCount(river, COLA)).toBe(0);
+    for (let seed = 0; seed < 20; seed++) {
+      const rng = new Rng(seed);
+      expect(riverClash(COLA, riverChooseKind(river, [COLA], (n) => rng.int(0, n - 1)))).toBe(null);
+    }
+  });
+
+  it('a river of nothing but pieces you may pick up gets one you may not', () => {
+    const river = [BANANA, CABBAGE, DUCK, BILLIARD, 4, 5, 10, 14, 7, 8];
+    expect(riverLegalCount(river, COLA)).toBe(river.length);
+    const rng = new Rng(1);
+    expect(riverClash(COLA, riverChooseKind(river, [COLA], (n) => rng.int(0, n - 1)))).not.toBe(null);
+  });
+
+  it('a fair river stays random', () => {
+    const river = [COLA, BANANA, BILLIARD, SNEAKER, DUCK, CABBAGE, 13, 7, 11, 3];
+    const seen = new Set<number>();
+    for (let seed = 0; seed < 200; seed++) {
+      const rng = new Rng(seed);
+      seen.add(riverChooseKind(river, [], (n) => rng.int(0, n - 1)));
+    }
+    // Anything but a fifth yellow piece (that would make yellow too much of the river).
+    expect(seen.size).toBe(10);
+    expect([...seen].some((k) => k % 3 === 1)).toBe(false);
+  });
+
+  it('while someone plays, a quarter to three quarters of the river is theirs to pick up, and never fewer than 3', () => {
+    const rng = new Rng(9);
+    const w = new RiverWorld((n) => rng.int(0, n - 1));
+    const b = w.addBoat(0);
+    let last: number | null = null;
+    let wait = 0;
+    const shares: number[] = [];
+    const counts: number[] = [];
+    for (let i = 0; i < 60 * 300; i++) {
+      w.lasts = last === null ? [] : [last];
+      // A quick player: heads for the nearest piece it may pick up, 1 second after each pickup.
+      if (b.target === null && --wait <= 0) {
+        const ok = w.objects.filter((o) => o.rise >= RIVER.pickableRise && !riverClash(last, o.kind));
+        ok.sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y));
+        if (ok[0]) w.steer(0, ok[0].x, ok[0].y, ok[0].id);
+      }
+      for (const e of w.step()) {
+        last = e.kind;
+        wait = 60;
+      }
+      if (i % 60 === 0 && last !== null) {
+        const legal = riverLegalCount(
+          w.objects.map((o) => o.kind),
+          last,
+        );
+        shares.push(legal / w.objects.length);
+        counts.push(legal);
+      }
+    }
+    const within = shares.filter((x) => x >= RIVER.minLegalShare && x <= RIVER.maxLegalShare).length / shares.length;
+    expect(within).toBeGreaterThan(0.95);
+    expect(counts.filter((c) => c < RIVER.minLegal).length / counts.length).toBeLessThan(0.02);
   });
 });
 

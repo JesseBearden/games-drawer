@@ -4,7 +4,11 @@ import {
   riverCategory,
   riverColour,
   riverItemName,
+  riverNextStreak,
+  riverPace,
+  riverStreakPoints,
   TANK_COLORS,
+  type RiverPace,
   type GameServerMessage,
   type RiverBoatDyn,
   type RiverEvent,
@@ -63,7 +67,7 @@ export class RiverTable implements View {
   readonly helpHtml =
     '<p>Tap the water to paddle there, or tap a piece of litter to go and pick it up.</p>' +
     '<p>Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours: red, yellow or green. <b>Never pick up two in a row that share a kind or a colour</b>, or your score goes back to zero.</p>' +
-    '<p>Quick pickups score more: within 10 seconds the 3rd piece is worth 2, the 4th 4, the 5th 8, and so on up to 256 each.</p>' +
+    '<p><b>Quick decisions score more.</b> What counts is how soon after your last pickup you tap the next piece (paddling there doesn’t count). Within 1.5 seconds, your next piece is worth double: 1, 1, 2, 4, 8, up to 256. Within 3 seconds it climbs half as fast; within 5 it drops back a step; any slower and it’s back to 1. “Next piece” on your scoreboard shows what it’s worth right now.</p>' +
     '<p>Go 10 seconds without scoring and your points drain away, faster and faster. The clock shows how long your score has stayed above zero. Play for the best score, the longest time, or both.</p>';
 
   private el = document.getElementById('river-view') as HTMLElement;
@@ -89,8 +93,12 @@ export class RiverTable implements View {
   private drawn = new Map<number, ObjState>();
   private hudKey = '';
   private othersKey = '';
-  private lastKind = -2;
   private hinted = false;
+  /** When your last pickup arrived (this page's clock), and the piece you last tapped and when. */
+  private myPickupAt: number | null = null;
+  private tapped: { obj: number; at: number } | null = null;
+  private nextEls: { value: HTMLElement; label: HTMLElement; bar: HTMLElement; card: HTMLElement } | null = null;
+  private nextShown = '';
   /** River units to screen pixels, and where the river's corner is on screen. */
   private view = { scale: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 };
   private resizeObserver: ResizeObserver | null = null;
@@ -163,6 +171,7 @@ export class RiverTable implements View {
     const now = performance.now();
     if (e.type === 'drained') {
       if (mine) {
+        this.myPickupAt = null;
         this.showBanner('Your points drained away. Pick up a piece to start a new run.');
         this.shell.play('myDeath');
       }
@@ -171,6 +180,7 @@ export class RiverTable implements View {
     if (e.clash) {
       this.pops.push({ x: e.x, y: e.y, text: '0', mine, bad: true, born: now });
       if (mine) {
+        this.myPickupAt = null;
         const why = e.clash === 'both' ? 'The same piece' : e.clash === 'kind' ? `Another ${kindWord(e.kind)}` : `Another ${riverColour(e.kind)} piece`;
         const run = e.ended ? ` Your run: ${e.ended.score} ${e.ended.score === 1 ? 'point' : 'points'} in ${clockText(e.ended.clockMs)}.` : '';
         this.showBanner(`${why} in a row: back to zero.${run}`);
@@ -179,7 +189,11 @@ export class RiverTable implements View {
       return;
     }
     this.pops.push({ x: e.x, y: e.y, text: `+${e.points}`, mine, bad: false, born: now });
-    if (mine) this.shell.play(e.points >= 16 ? 'levelUp' : 'cardPlay');
+    if (mine) {
+      this.myPickupAt = now;
+      this.tapped = null;
+      this.shell.play(e.points >= 16 ? 'levelUp' : 'cardPlay');
+    }
   }
 
   private showBanner(text: string) {
@@ -195,11 +209,12 @@ export class RiverTable implements View {
     const me = this.me();
     let key: string;
     if (!me) key = 'watch';
-    else key = [me.score, me.best, Math.floor(me.clockMs / 1000), Math.floor(me.bestClockMs / 1000), me.last, me.draining].join('|');
+    else key = [me.score, me.best, Math.floor(me.clockMs / 1000), Math.floor(me.bestClockMs / 1000), me.last, me.draining, me.streak].join('|');
     if (key !== this.hudKey) {
       this.hudKey = key;
       if (!me) {
         this.hud.innerHTML = `<div class="rv-card"><b>Watching</b><span>Four boats are on the river. You get one when someone leaves.</span></div>`;
+        this.nextEls = null;
       } else {
         if (me.score > 0 || me.last >= 0) this.hinted = true;
         const last =
@@ -215,7 +230,13 @@ export class RiverTable implements View {
             <span class="rv-stat"><span class="rv-label">Clock</span><b>${clockText(me.clockMs)}</b></span>
             <span class="rv-stat rv-best"><span class="rv-label">Longest</span><b>${clockText(me.bestClockMs)}</b></span>
           </div>
-          <div class="rv-card">${last}</div>`;
+          <div class="rv-card rv-next-card">${last}
+            <span class="rv-stat rv-next"><span class="rv-label">Next piece</span><b>1</b><span class="rv-bar"><i></i></span></span>
+          </div>`;
+        const card = $el<HTMLElement>(this.hud, '.rv-next-card');
+        this.nextEls = { card, value: $el(card, '.rv-next b'), label: $el(card, '.rv-next .rv-label'), bar: $el(card, '.rv-bar i') };
+        this.nextShown = '';
+        this.updateNext(performance.now());
       }
     }
     const others = this.players.filter((p) => p.boat !== this.myBoat);
@@ -229,6 +250,38 @@ export class RiverTable implements View {
         )
         .join('');
     }
+  }
+
+  /**
+   * "Next piece": what your next piece is worth if you tap it now, and how long until that drops.
+   * (The river decides for certain; this follows along on this page's clock.)
+   */
+  private updateNext(now: number) {
+    const els = this.nextEls;
+    const me = this.me();
+    if (!els || !me) return;
+    let pace: RiverPace | 'none' = 'none';
+    let left = 0;
+    let locked = false;
+    if (this.myPickupAt !== null && me.last >= 0) {
+      // Already tapped your next piece: its worth is set by when you tapped it.
+      const mine = this.cur?.boats.get(this.myBoat);
+      locked = !!this.tapped && mine?.target === this.tapped.obj;
+      const since = (locked ? this.tapped!.at : now) - this.myPickupAt;
+      pace = riverPace(since);
+      const [from, to] = pace === 'quick' ? [0, RIVER.quickMs] : pace === 'steady' ? [RIVER.quickMs, RIVER.steadyMs] : pace === 'slow' ? [RIVER.steadyMs, RIVER.slowMs] : [0, 0];
+      left = to > from && !locked ? Math.max(0, Math.min(1, 1 - (since - from) / (to - from))) : 0;
+    }
+    const worth = pace === 'none' ? 1 : riverStreakPoints(riverNextStreak(me.streak, pace));
+    const word = pace === 'none' ? 'Next piece' : locked ? 'On its way' : pace === 'quick' ? 'Quick!' : pace === 'steady' ? 'Steady' : pace === 'slow' ? 'Slow' : 'Start over';
+    const shown = `${worth}|${word}|${pace}`;
+    if (shown !== this.nextShown) {
+      this.nextShown = shown;
+      els.value.textContent = String(worth);
+      els.label.textContent = word;
+      els.card.dataset.pace = locked ? 'locked' : pace;
+    }
+    els.bar.style.transform = `scaleX(${left})`;
   }
 
   /** A picture of one piece, for the scoreboard (drawn once per kind, then kept). */
@@ -269,7 +322,11 @@ export class RiverTable implements View {
         hit = o;
       }
     }
-    if (hit) this.shell.sendGame({ t: 'rv-go', x: hit.x, y: hit.y, obj: hit.id });
+    if (hit) {
+      this.shell.sendGame({ t: 'rv-go', x: hit.x, y: hit.y, obj: hit.id });
+      // (Tapping the piece you're already after doesn't restart its count.)
+      if (this.tapped?.obj !== hit.id) this.tapped = { obj: hit.id, at: performance.now() };
+    }
     else {
       this.shell.sendGame({ t: 'rv-go', x, y, obj: null });
       this.ripples.push({ x, y, born: performance.now() });
@@ -308,6 +365,7 @@ export class RiverTable implements View {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);
     this.draw(now);
+    this.updateNext(now);
   };
 
   private draw(now: number) {

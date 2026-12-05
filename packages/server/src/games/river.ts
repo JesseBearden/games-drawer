@@ -115,6 +115,7 @@ export class RiverGame implements ServerGame {
         best: s.best,
         clockMs: s.clockMs,
         bestClockMs: s.bestClockMs,
+        streak: s.streak,
         last: s.last ?? -1,
         draining: riverDraining(s, now),
         away: !m.conn,
@@ -147,15 +148,19 @@ export class RiverGame implements ServerGame {
     const now = this.host.now();
     const dtMs = Math.max(0, Math.min(250, now - this.lastStep));
     this.lastStep = now;
+    // New litter is chosen to be fair to everyone partway through a run.
+    this.world.lasts = [...this.scores.values()].flatMap((s) => (s.last === null ? [] : [s.last]));
     for (const e of this.world.step()) {
       const s = this.scores.get(e.boat);
       if (!s) continue;
-      const r = riverPickUp(s, e.kind, now);
+      // When they tapped it: that many steps ago.
+      const chosenAt = now - ((this.world.tick - e.chosen) * 1000) / RIVER.stepsPerSecond;
+      const r = riverPickUp(s, e.kind, now, chosenAt);
       if (r.clash) {
         this.pending.push({ type: 'pickup', boat: e.boat, kind: e.kind, x: e.x, y: e.y, points: 0, clash: r.clash, ended: { score: r.score, clockMs: r.clockMs } });
         this.host.log('river_run', { how: 'clash', clash: r.clash, score: r.score, seconds: Math.round(r.clockMs / 1000) });
       } else {
-        this.pending.push({ type: 'pickup', boat: e.boat, kind: e.kind, x: e.x, y: e.y, points: r.points, clash: null });
+        this.pending.push({ type: 'pickup', boat: e.boat, kind: e.kind, x: e.x, y: e.y, points: r.points, clash: null, pace: r.pace });
       }
     }
     for (const [boat, s] of this.scores) {
