@@ -13,6 +13,7 @@ import {
   type RiverServerMessage,
 } from '@tank/shared';
 import { escapeHtml } from './html';
+import { drawLitter, freeLitterArt } from './riverArt';
 import type { ShellApi, View } from './views';
 
 // ------------------------------------------------------------------ colours
@@ -23,9 +24,6 @@ const WATER_DEEP = '#3d7db5';
 const GRASS = '#4e9a5b';
 /** Warm shade for shadows (DESIGN.md: never blue or black). */
 const SHADE = 'rgba(58, 36, 18, 0.32)';
-/** The litter's three colours: red, yellow, green, each with a darker edge. */
-const ITEM_FILL = ['#d8432f', '#f2bf2a', '#4f9a45'];
-const ITEM_EDGE = ['#9d2a1c', '#b8871a', '#326a2c'];
 
 const SKIN = ['#f1c7a3', '#d9a477', '#a8714a', '#7a4b2c'];
 
@@ -243,8 +241,8 @@ export class RiverTable implements View {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, c.width, c.height);
       g.translate(c.width / 2, c.height / 2 - 2);
-      g.scale(1.25, 1.25);
-      drawItem(g, kind, 0);
+      g.scale(1.15, 1.15);
+      drawLitter(g, kind);
       url = c.toDataURL();
       this.art.set(kind, url);
     }
@@ -404,7 +402,7 @@ export class RiverTable implements View {
     g.translate(o.x, o.y + bob);
     g.rotate(tilt);
     g.scale(size, size);
-    drawItem(g, o.kind, tilt);
+    drawLitter(g, o.kind, tilt);
     g.restore();
     if (targeted) {
       g.save();
@@ -509,6 +507,7 @@ export class RiverTable implements View {
     this.resizeObserver?.disconnect();
     // Give the canvas memory back now (Safari is slow to).
     this.canvas.width = this.canvas.height = 0;
+    freeLitterArt();
     this.el.innerHTML = '';
     this.el.hidden = true;
   }
@@ -527,131 +526,6 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.arcTo(x, y + h, x, y, r);
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
-}
-
-// ------------------------------------------------------------------ the litter
-
-/**
- * The outline of a kind of litter, centred on 0,0, about 60 units across. Each kind has its own
- * shape (that's what you tell them apart by), whatever its colour.
- */
-function itemPath(g: CanvasRenderingContext2D, kind: number) {
-  g.beginPath();
-  switch (riverCategory(kind)) {
-    case 'can':
-      // A soda can standing up: straight sides, rounded top and bottom.
-      g.moveTo(-17, -22);
-      g.ellipse(0, -22, 17, 6, 0, Math.PI, 0);
-      g.lineTo(17, 22);
-      g.ellipse(0, 22, 17, 6, 0, 0, Math.PI);
-      g.closePath();
-      break;
-    case 'produce':
-      // Something organic: a lumpy round shape with a stalk.
-      g.moveTo(0, -20);
-      g.bezierCurveTo(14, -30, 30, -14, 26, 4);
-      g.bezierCurveTo(24, 22, 10, 28, 0, 22);
-      g.bezierCurveTo(-10, 28, -24, 22, -26, 4);
-      g.bezierCurveTo(-30, -14, -14, -30, 0, -20);
-      g.closePath();
-      g.moveTo(-2, -20);
-      g.quadraticCurveTo(2, -32, 9, -34);
-      g.lineTo(10, -30);
-      g.quadraticCurveTo(5, -27, 3, -19);
-      g.closePath();
-      break;
-    case 'footwear':
-      // An L: a boot's leg and its foot.
-      g.moveTo(-20, -28);
-      g.lineTo(-2, -28);
-      g.lineTo(-2, 2);
-      g.quadraticCurveTo(20, 2, 26, 12);
-      g.quadraticCurveTo(29, 24, 18, 26);
-      g.lineTo(-20, 26);
-      g.quadraticCurveTo(-24, 26, -24, 20);
-      g.lineTo(-24, -24);
-      g.quadraticCurveTo(-24, -28, -20, -28);
-      g.closePath();
-      break;
-    case 'pooltoy':
-      // Something silly: a bath-toy duck, side on.
-      g.ellipse(2, 10, 26, 16, 0, 0, Math.PI * 2);
-      g.moveTo(3, -14);
-      g.arc(-10, -14, 13, 0, Math.PI * 2);
-      g.moveTo(-22, -16);
-      g.lineTo(-33, -11);
-      g.lineTo(-22, -9);
-      g.closePath();
-      break;
-    case 'ball':
-      g.arc(0, 0, 25, 0, Math.PI * 2);
-      break;
-  }
-}
-
-/** One piece of litter at 0,0: shadow, felt-coloured shape, and a few marks so each reads as itself. */
-function drawItem(g: CanvasRenderingContext2D, kind: number, tilt: number) {
-  const c = kind % 3;
-  // The shadow drops straight down whatever the tilt.
-  g.save();
-  g.rotate(-tilt);
-  g.translate(0, 5);
-  g.rotate(tilt);
-  g.fillStyle = SHADE;
-  itemPath(g, kind);
-  g.fill();
-  g.restore();
-  g.fillStyle = ITEM_FILL[c];
-  itemPath(g, kind);
-  g.fill();
-  g.strokeStyle = ITEM_EDGE[c];
-  g.lineWidth = 2.5;
-  g.stroke();
-  // The marks, in a light or dark felt over the colour.
-  g.strokeStyle = 'rgba(255, 250, 240, 0.85)';
-  g.fillStyle = 'rgba(255, 250, 240, 0.85)';
-  g.lineWidth = 3;
-  switch (riverCategory(kind)) {
-    case 'can':
-      g.beginPath();
-      g.ellipse(0, -22, 13, 4, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.fillRect(-17, -4, 34, 7);
-      break;
-    case 'produce':
-      g.beginPath();
-      g.arc(-9, -4, 5, 0, Math.PI * 2);
-      g.fill();
-      break;
-    case 'footwear':
-      g.fillStyle = ITEM_EDGE[c];
-      g.fillRect(-24, 20, 48, 6);
-      g.beginPath();
-      g.moveTo(-18, -16);
-      g.lineTo(-8, -16);
-      g.moveTo(-18, -8);
-      g.lineTo(-8, -8);
-      g.stroke();
-      break;
-    case 'pooltoy':
-      g.fillStyle = '#1b1b28';
-      g.beginPath();
-      g.arc(-14, -17, 2.6, 0, Math.PI * 2);
-      g.fill();
-      g.beginPath();
-      g.moveTo(-4, 6);
-      g.quadraticCurveTo(10, 0, 20, 8);
-      g.stroke();
-      break;
-    case 'ball':
-      g.beginPath();
-      g.arc(-34, 0, 30, -0.75, 0.75);
-      g.stroke();
-      g.beginPath();
-      g.arc(34, 0, 30, Math.PI - 0.75, Math.PI + 0.75);
-      g.stroke();
-      break;
-  }
 }
 
 // ------------------------------------------------------------------ the boats

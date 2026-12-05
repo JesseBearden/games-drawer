@@ -81,16 +81,22 @@ export const RIVER = {
   windowMs: 10_000,
   /** This long without scoring and points start draining away (single player). */
   graceMs: 10_000,
-  /** The drain starts at 1 point a second and doubles for every this many points it takes. */
+  /**
+   * The drain starts at 1 point a second and speeds up by `drainGrowth` for every `drainStep`
+   * points it takes: 1, then 1.25, 1.56, 1.95… a second. However big the score, it's all gone
+   * within about 50 seconds of draining (doubling, as first written, took any score in 20 s and
+   * sped up too fast: user, 2026-12-05). Bigger growth drains faster.
+   */
   drainStep: 10,
+  drainGrowth: 1.25,
   /** Most boats on one river (a table seats four). */
   maxBoats: 4,
   /** How much litter floats at once. */
-  minObjects: 7,
-  maxObjects: 12,
+  minObjects: 10,
+  maxObjects: 16,
   /** A new piece every this many ms (at random in between) while there's room. */
-  spawnMinMs: 500,
-  spawnMaxMs: 1400,
+  spawnMinMs: 400,
+  spawnMaxMs: 1100,
   /** Sizes, in river units. */
   objectRadius: 34,
   boatRadius: 44,
@@ -119,9 +125,9 @@ export function riverPoints(n: number): number {
   return Math.min(256, 2 ** (n - 2));
 }
 
-/** Points drained a second once `lost` points have drained since you last scored. */
+/** Points drained a second once `lost` points have drained since you last scored (see RIVER.drainGrowth). */
 export function riverDrainRate(lost: number): number {
-  return 2 ** Math.floor(lost / RIVER.drainStep);
+  return RIVER.drainGrowth ** Math.floor(lost / RIVER.drainStep);
 }
 
 /** One player's scoreboard: the run they're on and their best for this game. */
@@ -380,11 +386,12 @@ export class RiverWorld {
     // New litter.
     if (--this.nextSpawn <= 0) {
       this.nextSpawn = this.spawnGap();
-      const room = this.objects.length < RIVER.maxObjects;
-      if (room || this.objects.length < RIVER.minObjects) {
+      if (this.objects.length < RIVER.maxObjects) {
         if (this.random() < 0.5) this.driftIn();
         else this.surface();
       }
+      // Thinned out (people picking fast): the next piece comes sooner, to fill the river back up.
+      if (this.objects.length < RIVER.minObjects) this.nextSpawn = Math.ceil(this.nextSpawn / 4);
     }
 
     // Litter floats with the water (a little behind it) and comes up to the surface.

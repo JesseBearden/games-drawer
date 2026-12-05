@@ -81,8 +81,8 @@ describe('River Game rules', () => {
     expect(s.clockMs).toBe(3000);
   });
 
-  it('after 10 seconds without scoring, points drain at 1 a second, doubling every 10 lost', () => {
-    expect([0, 9, 10, 19, 20, 30].map(riverDrainRate)).toEqual([1, 1, 2, 2, 4, 8]);
+  it('after 10 seconds without scoring, points drain at 1 a second, a quarter faster every 10 lost', () => {
+    expect([0, 9, 10, 19, 20, 30].map(riverDrainRate)).toEqual([1, 1, 1.25, 1.25, 1.5625, 1.953125]);
     const s = newRiverScore();
     s.score = 100;
     s.best = 100;
@@ -101,7 +101,7 @@ describe('River Game rules', () => {
     expect(s.score).toBe(100);
     until(20_050); // 10 seconds at 1 a second
     expect(s.score).toBe(90);
-    until(25_050); // 5 seconds at 2 a second
+    until(28_050); // 8 seconds at 1.25 a second
     expect(s.score).toBe(80);
     // Scoring stops the drain and starts the count again.
     riverPickUp(s, CABBAGE, now);
@@ -135,6 +135,26 @@ describe('the river', () => {
     const rng = new Rng(7);
     return new RiverWorld((n) => rng.int(0, n - 1));
   };
+
+  it('a big score drains away within about 50 seconds, a small one in its points plus a little', () => {
+    const drainFor = (score: number) => {
+      const s = newRiverScore();
+      s.score = score;
+      s.runStart = 0;
+      s.lastScoredAt = 0;
+      let now = RIVER.graceMs;
+      while (s.score > 0 && now < 200_000) {
+        now += 1000 / 60;
+        riverTick(s, now, 1000 / 60);
+      }
+      return (now - RIVER.graceMs) / 1000;
+    };
+    expect(drainFor(10)).toBeGreaterThan(9.8);
+    expect(drainFor(10)).toBeLessThan(10.2);
+    expect(drainFor(100)).toBeGreaterThan(43);
+    expect(drainFor(100)).toBeLessThan(46);
+    expect(drainFor(100_000)).toBeLessThan(52);
+  });
 
   it('starts with litter about, and keeps it between the minimum and maximum', () => {
     const w = world();
