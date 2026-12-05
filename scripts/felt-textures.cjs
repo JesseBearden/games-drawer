@@ -66,6 +66,11 @@ const FELTS = {
   orange: { colour: '#d4873c', grain: 3.6, skew: 0, clumps: 1.4, tint: [1.2, 1.2], paler: -0.1, heather: 0.15, curl: 0 },
   rust: { colour: '#b0462f', grain: 3.6, skew: 0.2, clumps: 1.4, tint: [1.2, 1.2], paler: 0, heather: 0.15, curl: 0 },
   charcoal: { colour: '#3e3d43', grain: 4.0, skew: 0.3, clumps: 1.5, tint: [0.4, 0.4], paler: 0, heather: 0.4, curl: 0 },
+  // River Game (2026-12-05): the river's felt, a deeper channel down its middle, and a neutral
+  // grey whose grain is laid over the litter (blended, so each piece keeps its own colour).
+  river: { colour: '#4f8fca', grain: 4.2, skew: -0.15, clumps: 1.6, tint: [0.9, 1.4], paler: -0.15, heather: 0.25, curl: 0.3 },
+  deep: { colour: '#3f74ad', grain: 4.0, skew: 0, clumps: 1.6, tint: [0.9, 1.3], paler: -0.1, heather: 0.25, curl: 0.3 },
+  grain: { colour: '#808080', grain: 6.0, skew: 0, clumps: 2.0, tint: [0.05, 0.05], paler: 0, heather: 0.3, curl: 0.3 },
 };
 
 function mulberry(seed) {

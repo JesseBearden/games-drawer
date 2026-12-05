@@ -6,6 +6,8 @@
  * Placeholders until the felt art: the shapes are drawn by code, in felt colours.
  */
 
+import { LITTER_PICTURES } from './riverSprites';
+
 /** Each piece is drawn in a box this many river units across, centred on its middle. */
 export const LITTER_BOX = 80;
 /** Pixels per river unit in the stored pictures (sharp on a big screen). */
@@ -556,11 +558,115 @@ const DRAW: ((g: G) => void)[] = [
   billiardBall,
 ];
 
+// ------------------------------------------------------------------ felt
+
+/**
+ * The felt look, laid over a drawn piece: the grain of a neutral grey felt sheet blended into its
+ * colours, a bright line along its top edge where it catches the light, and its lower edge rolling
+ * away into shade (as `--felt-top` does for the table's buttons).
+ */
+let grain: HTMLImageElement | null = null;
+let grainReady = false;
+/** Goes up when the felt grain arrives, so stored pictures (here and on the scoreboard) are redrawn. */
+let version = 0;
+export const litterArtVersion = () => version;
+
+function loadGrain() {
+  if (grain || typeof Image === 'undefined') return;
+  grain = new Image();
+  grain.onload = () => {
+    grainReady = true;
+    version++;
+    clearPictures();
+  };
+  grain.src = '/art/felt/grain.webp';
+}
+
+/** A canvas the size of `src`, holding `src` moved by dx, dy. */
+function shifted(src: HTMLCanvasElement, dx: number, dy: number) {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  c.getContext('2d')!.drawImage(src, dx, dy);
+  return c;
+}
+
+/** The part of `src`'s shape that `other` doesn't cover, filled with `colour`. */
+function band(src: HTMLCanvasElement, other: HTMLCanvasElement, colour: string) {
+  const c = shifted(src, 0, 0);
+  const g = c.getContext('2d')!;
+  g.globalCompositeOperation = 'destination-out';
+  g.drawImage(other, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = colour;
+  g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+/** Turn a drawn piece (on a transparent canvas) into felt, in place. `px`: canvas pixels per river unit. */
+export function feltify(art: HTMLCanvasElement, px: number, edges = true) {
+  const g = art.getContext('2d')!;
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (grainReady && grain) {
+    // The grain, cut to the piece's shape, then blended over it.
+    const fibres = document.createElement('canvas');
+    fibres.width = art.width;
+    fibres.height = art.height;
+    const f = fibres.getContext('2d')!;
+    const pattern = f.createPattern(grain, 'repeat');
+    if (pattern) {
+      // About the size it is on the table's felt (a sheet pixel is half a screen pixel there).
+      pattern.setTransform(new DOMMatrix().scale(px * 0.6));
+      f.fillStyle = pattern;
+      f.fillRect(0, 0, fibres.width, fibres.height);
+      f.globalCompositeOperation = 'destination-in';
+      f.drawImage(art, 0, 0);
+      g.globalCompositeOperation = 'overlay';
+      g.globalAlpha = 0.7;
+      g.drawImage(fibres, 0, 0);
+      g.globalAlpha = 1;
+    }
+  }
+  if (!edges) {
+    g.restore();
+    return;
+  }
+  // Lit along the top, shaded along the bottom.
+  const lit = band(art, shifted(art, 0, Math.round(px * 1.5)), 'rgba(255, 255, 255, 0.42)');
+  const shade = band(art, shifted(art, 0, -Math.round(px * 2.5)), 'rgba(34, 26, 18, 0.28)');
+  g.globalCompositeOperation = 'source-atop';
+  g.drawImage(lit, 0, 0);
+  g.drawImage(shade, 0, 0);
+  g.restore();
+}
+
 // ------------------------------------------------------------------ stored pictures
+
 
 const pictures = new Map<number, { art: HTMLCanvasElement; shadow: HTMLCanvasElement }>();
 
+/**
+ * The felt pictures cut from the litter sheet (scripts/river-sprites.cjs), once there are any:
+ * each replaces its drawn piece as soon as it arrives.
+ */
+const cutPictures = new Map<number, HTMLImageElement>();
+function loadCutPictures() {
+  if (!LITTER_PICTURES || cutPictures.size || typeof Image === 'undefined') return;
+  for (let kind = 0; kind < DRAW.length; kind++) {
+    const img = new Image();
+    img.onload = () => {
+      version++;
+      clearPictures();
+    };
+    img.src = `/art/river/litter-${kind}.png`;
+    cutPictures.set(kind, img);
+  }
+}
+
 function picture(kind: number) {
+  loadGrain();
+  loadCutPictures();
   let p = pictures.get(kind);
   if (!p) {
     const size = LITTER_BOX * SHARP;
@@ -568,7 +674,15 @@ function picture(kind: number) {
     art.width = art.height = size;
     const g = art.getContext('2d')!;
     g.setTransform(SHARP, 0, 0, SHARP, size / 2, size / 2);
-    DRAW[kind]?.(g);
+    const cut = cutPictures.get(kind);
+    if (cut?.complete && cut.naturalWidth) {
+      // Felt already: just the picture, filling the box as the sheet's cutter sized it.
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(cut, 0, 0, size, size);
+    } else {
+      DRAW[kind]?.(g);
+      feltify(art, SHARP);
+    }
     // Its shadow: the same outline, filled in the warm shade.
     const shadow = document.createElement('canvas');
     shadow.width = shadow.height = size;
@@ -600,7 +714,11 @@ export function drawLitter(g: G, kind: number, tilt = 0) {
 }
 
 /** Forget the stored pictures (the game's screen closed). */
-export function freeLitterArt() {
+function clearPictures() {
   for (const p of pictures.values()) p.art.width = p.art.height = p.shadow.width = p.shadow.height = 0;
   pictures.clear();
+}
+
+export function freeLitterArt() {
+  clearPictures();
 }

@@ -543,6 +543,11 @@ Mahjong.
 - **`packages/client/public/art/`:** the card royals and backs, the hero picture, game icons, app
   icons and the link-preview card.
   - The hero picture is cut out of its background (transparent WebP).
+  - **River Game** draws its litter and boats in code for now (`riverArt.ts`), with felt grain
+    from the neutral `grain` felt sheet laid over them; its river is the `river` and `deep` felt
+    sheets. Felt sheets of its pieces and boats, once made, go in `scripts/art/river-litter.webp`
+    and `scripts/art/river-boats.webp`, and `scripts/river-sprites.cjs` cuts them into
+    `public/art/river/` and switches the game over to them (the sheets' layout is in the script).
   - The game icons (`art/games/<id>.webp`, 176 px) come from the user's felt icon sheet,
     `scripts/art/game-icons.webp`. Icons for games not built yet are in
     `scripts/art/future-icons/`; copy one to `art/games/<id>.webp` when its game is built.

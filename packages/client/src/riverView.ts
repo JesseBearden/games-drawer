@@ -17,7 +17,8 @@ import {
   type RiverServerMessage,
 } from '@tank/shared';
 import { escapeHtml } from './html';
-import { drawLitter, freeLitterArt } from './riverArt';
+import { drawLitter, feltify, freeLitterArt, litterArtVersion } from './riverArt';
+import { BOAT_PICTURES } from './riverSprites';
 import type { ShellApi, View } from './views';
 
 // ------------------------------------------------------------------ colours
@@ -101,6 +102,13 @@ export class RiverTable implements View {
   private nextShown = '';
   /** River units to screen pixels, and where the river's corner is on screen. */
   private view = { scale: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 };
+  /** The felt sheets the river is made of (flat colours until they arrive), and each boat as felt. */
+  private feltImgs = new Map<string, HTMLImageElement>();
+  private feltPats = new Map<string, CanvasPattern>();
+  private crafts = new Map<string, HTMLCanvasElement>();
+  private craftsVersion = -1;
+  /** Felt pictures of the boats cut from the boat sheet, once there are any (scripts/river-sprites.cjs). */
+  private boatPictures = new Map<string, HTMLImageElement>();
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(private shell: ShellApi) {
@@ -128,7 +136,65 @@ export class RiverTable implements View {
       this.resizeObserver.observe(this.others);
     }
     this.onResize();
+    for (const name of ['river', 'deep', 'sky', 'grass', 'paper']) {
+      const img = new Image();
+      img.src = `/art/felt/${name}.webp`;
+      this.feltImgs.set(name, img);
+    }
+    if (BOAT_PICTURES) {
+      for (const craft of RIVER_CRAFTS) {
+        const img = new Image();
+        img.onload = () => this.crafts.delete(craft);
+        img.src = `/art/river/boat-${craft}.png`;
+        this.boatPictures.set(craft, img);
+      }
+    }
     this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /**
+   * A felt sheet to fill with, at the size the table's felt is everywhere else (a sheet pixel is
+   * half a screen pixel), whatever the river's scale; a flat colour until it has arrived.
+   */
+  private felt(name: string, fallback: string): string | CanvasPattern {
+    const img = this.feltImgs.get(name);
+    if (!img?.complete || !img.naturalWidth) return fallback;
+    let p = this.feltPats.get(name);
+    if (!p) {
+      p = this.ctx.createPattern(img, 'repeat') ?? undefined;
+      if (!p) return fallback;
+      this.feltPats.set(name, p);
+    }
+    p.setTransform(new DOMMatrix().scale(0.5 / this.view.scale));
+    return p;
+  }
+
+  /** A boat as felt, pointing right, centred on its rider (drawn once per craft). */
+  private craftArt(craft: (typeof RIVER_CRAFTS)[number]): HTMLCanvasElement {
+    // Redrawn once the felt grain has arrived.
+    if (this.craftsVersion !== litterArtVersion()) {
+      for (const c of this.crafts.values()) c.width = c.height = 0;
+      this.crafts.clear();
+      this.craftsVersion = litterArtVersion();
+    }
+    let c = this.crafts.get(craft);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = CRAFT_BOX.w * 2;
+      c.height = CRAFT_BOX.h * 2;
+      const g = c.getContext('2d')!;
+      const cut = this.boatPictures.get(craft);
+      if (cut?.complete && cut.naturalWidth) {
+        g.drawImage(cut, 0, 0, c.width, c.height);
+      } else {
+        g.setTransform(2, 0, 0, 2, CRAFT_BOX.w, CRAFT_BOX.h);
+        drawCraft(g, craft);
+        // Grain only: the boat turns, and its lit edge would turn with it (light comes from above).
+        feltify(c, 2, false);
+      }
+      this.crafts.set(craft, c);
+    }
+    return c;
   }
 
   // ------------------------------------------------------------------ messages
@@ -287,7 +353,9 @@ export class RiverTable implements View {
   /** A picture of one piece, for the scoreboard (drawn once per kind, then kept). */
   private art = new Map<number, string>();
   private itemArt(kind: number): string {
-    let url = this.art.get(kind);
+    // (Drawn again once the felt grain has arrived.)
+    const key = kind * 1000 + litterArtVersion();
+    let url = this.art.get(key);
     if (!url) {
       const c = this.lastCanvas;
       const g = c.getContext('2d')!;
@@ -297,7 +365,7 @@ export class RiverTable implements View {
       g.scale(1.15, 1.15);
       drawLitter(g, kind);
       url = c.toDataURL();
-      this.art.set(kind, url);
+      this.art.set(key, url);
     }
     return url;
   }
@@ -373,16 +441,11 @@ export class RiverTable implements View {
     const { scale, ox, oy, w, h, dpr } = this.view;
     const t = now / 1000;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Grass past the banks, then the water over the whole width.
-    g.fillStyle = GRASS;
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = WATER;
-    g.fillRect(0, oy, w, RIVER.height * scale);
     g.save();
     g.translate(ox, oy);
     g.scale(scale, scale);
-    // The water carries on past the river's ends on a wide screen.
-    this.drawWater(g, t, -ox / scale, (w - ox) / scale);
+    // The water carries on past the river's ends on a wide screen, with grass banks above and below.
+    this.drawWater(g, t, -ox / scale, (w - ox) / scale, -oy / scale, (h - oy) / scale);
 
     // Where everything is: part way from the last update to this one.
     const cur = this.cur;
@@ -413,31 +476,106 @@ export class RiverTable implements View {
     g.restore();
   }
 
-  private drawWater(g: CanvasRenderingContext2D, t: number, x0: number, x1: number) {
-    // A deeper channel down the middle.
-    const from = Math.floor(x0 / 80) * 80;
-    const to = Math.ceil(x1 / 80) * 80;
-    g.fillStyle = WATER_DEEP;
-    g.beginPath();
-    g.moveTo(from, RIVER.height * 0.3);
-    for (let x = from; x <= to; x += 80) g.lineTo(x, RIVER.height * 0.3 + Math.sin(x / 210 + 1) * 26);
-    for (let x = to; x >= from; x -= 80) g.lineTo(x, RIVER.height * 0.7 + Math.sin(x / 190) * 26);
-    g.closePath();
+  private drawWater(g: CanvasRenderingContext2D, t: number, x0: number, x1: number, y0: number, y1: number) {
+    const u = 1 / this.view.scale; // one screen pixel, in river units
+    const from = Math.floor(x0 / 80) * 80 - 80;
+    const to = Math.ceil(x1 / 80) * 80 + 80;
+    const H = RIVER.height;
+    const edge = (y: number, phase: number, amp: number) => {
+      for (let x = from; x <= to; x += 40) g.lineTo(x, y + Math.sin(x / 210 + phase) * amp);
+    };
+    const backEdge = (y: number, phase: number, amp: number) => {
+      for (let x = to; x >= from; x -= 40) g.lineTo(x, y + Math.sin(x / 210 + phase) * amp);
+    };
+    // The deep channel is the bottom layer; the shallows lie on it along each side.
+    g.fillStyle = this.felt('deep', WATER_DEEP);
+    g.fillRect(from, y0, to - from, y1 - y0);
+    const shallowTop = () => {
+      g.beginPath();
+      g.moveTo(from, y0);
+      g.lineTo(to, y0);
+      backEdge(H * 0.3, 1, 26);
+      g.closePath();
+    };
+    const shallowBottom = () => {
+      g.beginPath();
+      g.moveTo(from, H * 0.7);
+      edge(H * 0.7, 0, 26);
+      g.lineTo(to, y1);
+      g.lineTo(from, y1);
+      g.closePath();
+    };
+    // The top shallows' shadow falls on the channel below its edge (light from above).
+    g.save();
+    g.translate(0, 4 * u);
+    g.fillStyle = 'rgba(34, 26, 18, 0.22)';
+    shallowTop();
     g.fill();
-    // Light streaks drifting downstream, faster in the middle.
-    g.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-    g.lineCap = 'round';
-    g.lineWidth = 4;
+    g.restore();
+    g.fillStyle = this.felt('river', WATER);
+    shallowTop();
+    g.fill();
+    shallowBottom();
+    g.fill();
+    // The bottom shallows' upper edge catches the light.
+    g.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    g.lineWidth = 1.5 * u;
+    g.beginPath();
+    g.moveTo(from, H * 0.7 + Math.sin(from / 210) * 26 + u);
+    edge(H * 0.7 + u, 0, 26);
+    g.stroke();
+
+    // Ripples: little strips of light felt drifting downstream, faster in the middle.
     const span = Math.max(RIVER.width, x1 - x0) + 300;
-    for (let i = 0; i < 46; i++) {
-      const y = 20 + ((i * 197) % (RIVER.height - 40));
-      const across = y / RIVER.height;
+    for (let i = 0; i < 40; i++) {
+      const y = 24 + ((i * 197) % (H - 48));
+      const across = y / H;
       const speed = RIVER.currentBank + (RIVER.currentMid - RIVER.currentBank) * 4 * across * (1 - across);
       const x = Math.min(0, x0) + ((((i * 331) % span) + t * speed) % span) - 150;
-      const len = 40 + ((i * 53) % 60);
+      const len = 36 + ((i * 53) % 50);
+      const hgt = 7;
+      g.fillStyle = 'rgba(34, 26, 18, 0.2)';
+      roundRect(g, x, y + 2.5 * u, len, hgt, hgt / 2);
+      g.fill();
+      g.fillStyle = this.felt('sky', '#9cc7ee');
+      roundRect(g, x, y, len, hgt, hgt / 2);
+      g.fill();
+    }
+
+    // Grass banks past the river's edges (seen when the screen is taller than the river).
+    g.fillStyle = this.felt('grass', GRASS);
+    if (y0 < 0) {
+      g.save();
+      g.translate(0, 4 * u);
+      g.fillStyle = 'rgba(34, 26, 18, 0.3)';
       g.beginPath();
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + len / 2, y - 6, x + len, y);
+      g.moveTo(from, y0);
+      g.lineTo(to, y0);
+      backEdge(0, 2, 6);
+      g.closePath();
+      g.fill();
+      g.restore();
+      g.fillStyle = this.felt('grass', GRASS);
+      g.beginPath();
+      g.moveTo(from, y0);
+      g.lineTo(to, y0);
+      backEdge(0, 2, 6);
+      g.closePath();
+      g.fill();
+    }
+    if (y1 > H) {
+      g.beginPath();
+      g.moveTo(from, H);
+      edge(H, 3, 6);
+      g.lineTo(to, y1);
+      g.lineTo(from, y1);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+      g.lineWidth = 1.5 * u;
+      g.beginPath();
+      g.moveTo(from, H + Math.sin(from / 210 + 3) * 6 + u);
+      edge(H + u, 3, 6);
       g.stroke();
     }
   }
@@ -491,7 +629,7 @@ export class RiverTable implements View {
     g.save();
     g.translate(b.x, b.y + bob);
     g.rotate(b.heading);
-    drawCraft(g, craft);
+    g.drawImage(this.craftArt(craft), -CRAFT_BOX.w / 2, -CRAFT_BOX.h / 2, CRAFT_BOX.w, CRAFT_BOX.h);
     // The rider: shoulders in their table colour, and a head.
     g.fillStyle = who;
     g.beginPath();
@@ -514,7 +652,7 @@ export class RiverTable implements View {
       g.fillStyle = SHADE;
       roundRect(g, x, y + 3, tw + 24, 34, 9);
       g.fill();
-      g.fillStyle = '#fbf6ea';
+      g.fillStyle = this.felt('paper', '#fbf6ea');
       roundRect(g, x, y, tw + 24, 34, 9);
       g.fill();
       g.fillStyle = who;
@@ -640,6 +778,9 @@ function craftPath(g: CanvasRenderingContext2D, craft: (typeof RIVER_CRAFTS)[num
   }
   g.closePath();
 }
+
+/** Each boat is drawn into a box this many river units across and down, centred on its rider. */
+const CRAFT_BOX = { w: 150, h: 90 };
 
 const CRAFT_FILL: Record<(typeof RIVER_CRAFTS)[number], [string, string]> = {
   canoe: ['#b5773d', '#80501f'],
