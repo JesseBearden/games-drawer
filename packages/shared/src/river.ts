@@ -33,7 +33,7 @@ export const RIVER_ITEM_NAMES: Record<RiverCategory, [string, string, string]> =
   can: ['Cola can', 'Lemonade can', 'Ginger ale can'],
   produce: ['Apple core', 'Banana peel', 'Cabbage'],
   footwear: ['Sneaker', 'Rain boot', 'Flip-flop'],
-  pooltoy: ['Inner tube', 'Rubber duck', 'Squeaky alligator'],
+  pooltoy: ['Crab float', 'Rubber duck', 'Squeaky alligator'],
   ball: ['Dodge ball', 'Tennis ball', 'Billiard ball'],
 };
 

@@ -67,6 +67,19 @@ function shine(g: G, x: number, y: number, rx: number, ry: number) {
   g.fill();
 }
 
+/**
+ * A big toy eye: white, a dark edge, a large pupil looking `look` (radians) and a highlight, so it
+ * still reads at the river's small size.
+ */
+function eye(g: G, x: number, y: number, r: number, look = Math.PI) {
+  dot(g, INK, x, y, r + 1.4);
+  dot(g, '#ffffff', x, y, r);
+  const px = x + Math.cos(look) * r * 0.32;
+  const py = y + Math.sin(look) * r * 0.32;
+  dot(g, INK, px, py, r * 0.58);
+  dot(g, '#ffffff', px - r * 0.22, py - r * 0.24, r * 0.22);
+}
+
 // ------------------------------------------------------------------ cans
 
 function canBody(g: G) {
@@ -199,36 +212,53 @@ function bananaPeel(g: G) {
 }
 
 function cabbage(g: G) {
-  // Outer leaves, scalloped round the edge.
+  // A lumpy, lopsided head: wider at the bottom, its scallops all different sizes.
+  const bumps = [1.0, 0.86, 1.08, 0.9, 1.12, 0.84, 1.04, 0.92, 1.1];
   piece(g, GREEN, () => {
-    const n = 9;
+    const n = bumps.length;
+    const at = (i: number, r: number) => {
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+      // Squashed at the top, bulging toward the bottom.
+      const bulge = 1 + 0.12 * Math.sin(a);
+      return [Math.cos(a) * r * 25 * bulge, 2 + Math.sin(a) * r * 22];
+    };
     for (let i = 0; i <= n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const x = Math.cos(a) * 26;
-      const y = Math.sin(a) * 24;
+      const [x, y] = at(i % n, 1);
       if (i === 0) g.moveTo(x, y);
       else {
-        const m = a - Math.PI / n;
-        g.quadraticCurveTo(Math.cos(m) * 33, Math.sin(m) * 31, x, y);
+        const [cx, cy] = at(i - 0.5, 1.28 * bumps[i % n]);
+        g.quadraticCurveTo(cx, cy, x, y);
       }
     }
     g.closePath();
   });
-  // The tight head inside, and the leaves' veins.
-  piece(g, ['#8cc96a', GREEN[1]], () => g.ellipse(2, 1, 16, 15, 0, 0, Math.PI * 2), 2);
+  // One outer leaf curling off at the top right.
+  piece(g, GREEN, () => {
+    g.moveTo(8, -16);
+    g.quadraticCurveTo(22, -34, 32, -24);
+    g.quadraticCurveTo(26, -22, 24, -14);
+    g.quadraticCurveTo(18, -12, 8, -16);
+    g.closePath();
+  }, 2);
+  line(g, '#7fbf62', 1.8, () => {
+    g.moveTo(10, -16);
+    g.quadraticCurveTo(20, -24, 28, -24);
+  });
+  // The tight head inside, off centre and tipped, and the leaves' veins.
+  piece(g, ['#8cc96a', GREEN[1]], () => g.ellipse(-2, 4, 15, 13, -0.35, 0, Math.PI * 2), 2);
   line(g, '#c8e6a8', 2.2, () => {
-    g.moveTo(-6, -10);
-    g.quadraticCurveTo(2, -2, 10, -12);
-    g.moveTo(-10, 4);
-    g.quadraticCurveTo(0, 8, 12, 2);
-    g.moveTo(2, 1);
-    g.lineTo(2, 15);
+    g.moveTo(-10, -4);
+    g.quadraticCurveTo(-2, 2, 6, -6);
+    g.moveTo(-13, 8);
+    g.quadraticCurveTo(-3, 12, 9, 6);
+    g.moveTo(-2, 4);
+    g.lineTo(-4, 16);
   });
   line(g, '#7fbf62', 2, () => {
-    g.moveTo(-24, -6);
-    g.quadraticCurveTo(-18, 0, -20, 12);
-    g.moveTo(24, -4);
-    g.quadraticCurveTo(19, 6, 21, 14);
+    g.moveTo(-24, -4);
+    g.quadraticCurveTo(-17, 4, -21, 16);
+    g.moveTo(25, 0);
+    g.quadraticCurveTo(18, 10, 22, 18);
   });
 }
 
@@ -286,63 +316,124 @@ function rainBoot(g: G) {
 }
 
 function flipFlop(g: G) {
-  // Seen from above: the sole (wide at the toes), and its strap.
-  piece(g, GREEN, () => {
-    g.moveTo(0, -30);
-    g.bezierCurveTo(14, -30, 15, -10, 11, 2);
-    g.bezierCurveTo(8, 12, 13, 26, 0, 30);
-    g.bezierCurveTo(-13, 26, -8, 12, -11, 2);
-    g.bezierCurveTo(-15, -10, -14, -30, 0, -30);
+  // Side on like the other shoes (heel at the left, toe at the right): a thick sole you can see
+  // the edge of, and the thong strap standing up from it in a V.
+  // The underside: a thick, darker slab with tread.
+  piece(g, ['#326a2c', '#1f4a1b'], () => {
+    g.moveTo(-31, 10);
+    g.quadraticCurveTo(-32, 22, -24, 22);
+    g.lineTo(26, 22);
+    g.quadraticCurveTo(33, 22, 33, 13);
+    g.lineTo(31, 6);
     g.closePath();
   });
-  piece(g, ['#8cc96a', '#5f9e48'], () => {
-    g.moveTo(0, -25);
-    g.bezierCurveTo(10, -25, 10, -10, 7, 2);
-    g.bezierCurveTo(5, 10, 8, 22, 0, 25);
-    g.bezierCurveTo(-8, 22, -5, 10, -7, 2);
-    g.bezierCurveTo(-10, -10, -10, -25, 0, -25);
-    g.closePath();
-  }, 1.5);
-  line(g, GREEN[1], 5, () => {
-    g.moveTo(-11, 0);
-    g.quadraticCurveTo(-4, -10, 0, -18);
-    g.quadraticCurveTo(4, -10, 11, 0);
+  line(g, '#4f9a45', 2, () => {
+    for (let x = -22; x <= 24; x += 8) {
+      g.moveTo(x, 17);
+      g.lineTo(x + 3, 21);
+    }
   });
-  dot(g, GREEN[1], 0, -18, 3.2);
+  // The top of the sole, seen a little from above: foot-shaped, wider at the toes.
+  piece(g, ['#72b85c', GREEN[1]], () => {
+    g.moveTo(-30, 10);
+    g.bezierCurveTo(-31, 2, -20, 0, -8, 2);
+    g.bezierCurveTo(4, 3, 12, -2, 24, -1);
+    g.bezierCurveTo(34, 0, 36, 10, 30, 12);
+    g.bezierCurveTo(14, 15, -16, 15, -30, 10);
+    g.closePath();
+  });
+  // Footprints worn into it: a heel, and toes at the front.
+  g.fillStyle = '#4a8f40';
+  g.beginPath();
+  g.ellipse(-20, 7, 6, 3, 0, 0, Math.PI * 2);
+  g.ellipse(10, 6, 9, 3.4, -0.08, 0, Math.PI * 2);
+  g.fill();
+  for (const [x, y, r] of [
+    [22, 3, 2.4],
+    [27, 4, 1.9],
+    [30.5, 6.5, 1.5],
+  ]) {
+    g.beginPath();
+    g.ellipse(x, y, r * 1.2, r, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  // The thong: from the toe post up and back to both sides of the sole.
+  line(g, '#1f4a1b', 9, () => {
+    g.moveTo(-14, 9);
+    g.quadraticCurveTo(-2, -22, 17, 3);
+    g.moveTo(-6, 11);
+    g.quadraticCurveTo(2, -14, 17, 3);
+  });
+  line(g, '#8cc96a', 5, () => {
+    g.moveTo(-14, 9);
+    g.quadraticCurveTo(-2, -22, 17, 3);
+    g.moveTo(-6, 11);
+    g.quadraticCurveTo(2, -14, 17, 3);
+  });
+  dot(g, '#1f4a1b', 17, 3, 3.6);
+  dot(g, '#8cc96a', 17, 3, 2);
 }
 
 // ------------------------------------------------------------------ pool toys
 
-function innerTube(g: G) {
-  // A ring with a hole (drawn the other way round, so it's left open).
-  piece(g, RED, () => {
-    g.arc(0, 0, 27, 0, Math.PI * 2);
-    g.moveTo(11, 0);
-    g.arc(0, 0, 11, 0, Math.PI * 2, true);
-  });
-  // White bands round it, and a shine.
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    g.beginPath();
-    g.arc(0, 0, 19, a - 0.28, a + 0.28);
-    g.strokeStyle = CREAM;
-    g.lineWidth = 15;
-    g.stroke();
+function crabFloat(g: G) {
+  // A blow-up crab to float on: a fat oval body with seams, two big claws up, legs out, and
+  // big eyes on stalks.
+  const claw = (side: number) => {
+    // An arm, then a pincer opening upward.
+    line(g, RED[1], 9, () => {
+      g.moveTo(side * 16, 0);
+      g.quadraticCurveTo(side * 26, -6, side * 24, -16);
+    });
+    line(g, RED[0], 5.5, () => {
+      g.moveTo(side * 16, 0);
+      g.quadraticCurveTo(side * 26, -6, side * 24, -16);
+    });
+    piece(g, RED, () => {
+      g.moveTo(side * 18, -14);
+      g.quadraticCurveTo(side * 14, -30, side * 24, -34);
+      g.quadraticCurveTo(side * 23, -26, side * 26, -22);
+      g.quadraticCurveTo(side * 30, -30, side * 34, -28);
+      g.quadraticCurveTo(side * 35, -16, side * 26, -12);
+      g.closePath();
+    });
+  };
+  // Legs first, behind the body.
+  for (const side of [-1, 1]) {
+    for (const [y, out] of [
+      [8, 34],
+      [14, 31],
+    ]) {
+      line(g, RED[1], 6, () => {
+        g.moveTo(side * 18, y);
+        g.quadraticCurveTo(side * (out - 4), y - 2, side * out, y + 6);
+      });
+      line(g, RED[0], 3, () => {
+        g.moveTo(side * 18, y);
+        g.quadraticCurveTo(side * (out - 4), y - 2, side * out, y + 6);
+      });
+    }
   }
-  g.beginPath();
-  g.arc(0, 0, 27, 0, Math.PI * 2);
-  g.moveTo(11, 0);
-  g.arc(0, 0, 11, 0, Math.PI * 2);
-  g.strokeStyle = RED[1];
-  g.lineWidth = 2.5;
-  g.stroke();
-  g.beginPath();
-  g.arc(0, 0, 22, -2.6, -1.6);
-  g.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-  g.lineWidth = 3;
-  g.stroke();
-  // The valve.
-  piece(g, ['#4a4a52', '#2c2c33'], () => rr(g, 20, -4, 9, 6, 2), 1.5);
+  claw(-1);
+  claw(1);
+  // The puffed-up body, with its seam and a valve.
+  piece(g, RED, () => g.ellipse(0, 8, 24, 15, 0, 0, Math.PI * 2));
+  line(g, '#b8361f', 1.8, () => g.ellipse(0, 9, 19, 10, 0, 0.15, Math.PI - 0.15));
+  shine(g, -9, 2, 7, 3.4);
+  piece(g, [CREAM, '#c9bfae'], () => rr(g, 15, 13, 5, 5, 1.5), 1.2);
+  // Eyes on stalks, and a smile.
+  line(g, RED[1], 4, () => {
+    g.moveTo(-6, -4);
+    g.lineTo(-8, -12);
+    g.moveTo(6, -4);
+    g.lineTo(8, -12);
+  });
+  eye(g, -8, -15, 6, Math.PI / 2);
+  eye(g, 8, -15, 6, Math.PI / 2);
+  line(g, '#7a1e12', 2, () => {
+    g.moveTo(-5, 10);
+    g.quadraticCurveTo(0, 14, 5, 10);
+  });
 }
 
 function rubberDuck(g: G) {
@@ -363,9 +454,8 @@ function rubberDuck(g: G) {
     g.quadraticCurveTo(-30, -7, -21, -9);
     g.closePath();
   }, 1.5);
-  dot(g, INK, -14, -18, 2.6);
-  dot(g, CREAM, -13, -19, 0.9);
-  shine(g, -6, -20, 3, 2);
+  eye(g, -12, -18, 5.4, Math.PI * 0.9);
+  shine(g, -3, -22, 3, 2);
 }
 
 function alligator(g: G) {
@@ -403,8 +493,9 @@ function alligator(g: G) {
     g.closePath();
     g.fill();
   }
-  dot(g, CREAM, 12, -9, 4);
-  dot(g, INK, 13, -9, 2);
+  // A big eye on a bump over the head.
+  piece(g, GREEN, () => g.arc(12, -12, 8.5, Math.PI * 0.95, Math.PI * 2.05), 2);
+  eye(g, 12, -12, 6.4, 0);
 }
 
 // ------------------------------------------------------------------ balls
@@ -457,7 +548,7 @@ const DRAW: ((g: G) => void)[] = [
   sneaker,
   rainBoot,
   flipFlop,
-  innerTube,
+  crabFloat,
   rubberDuck,
   alligator,
   dodgeBall,
