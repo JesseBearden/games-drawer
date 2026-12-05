@@ -1,0 +1,549 @@
+/**
+ * River Game: float down a river on a rented boat and pick up the litter going by. Every piece
+ * belongs to one of five kinds (its shape) and one of three colours, and the piece you pick up
+ * must share neither with the last one you picked up, or your score goes back to zero.
+ *
+ * This file holds the rules (scoring, the clock, the slow-down penalty) and the river itself (the
+ * current, the floating litter, the boats). The server runs it; the page reuses the constants.
+ *
+ * First version (2026-12-05): everyone at the table plays the single-player rules on one shared
+ * river. Timed rounds and bumper boats for two to four players come next.
+ */
+
+// ------------------------------------------------------------------ the litter
+
+/** The five kinds, each with its own shape. */
+export const RIVER_CATEGORIES = ['can', 'produce', 'footwear', 'pooltoy', 'ball'] as const;
+export type RiverCategory = (typeof RIVER_CATEGORIES)[number];
+
+export const RIVER_COLOURS = ['red', 'yellow', 'green'] as const;
+export type RiverColour = (typeof RIVER_COLOURS)[number];
+
+/** What each kind's shape is called (README: "Category (Silhouette)"). */
+export const RIVER_CATEGORY_NAMES: Record<RiverCategory, string> = {
+  can: 'Soda can',
+  produce: 'Produce',
+  footwear: 'Footwear',
+  pooltoy: 'Pool toy',
+  ball: 'Ball',
+};
+
+/** Every piece by kind, then colour (red, yellow, green). */
+export const RIVER_ITEM_NAMES: Record<RiverCategory, [string, string, string]> = {
+  can: ['Cola can', 'Lemonade can', 'Ginger ale can'],
+  produce: ['Apple core', 'Banana peel', 'Cabbage'],
+  footwear: ['Sneaker', 'Rain boot', 'Flip-flop'],
+  pooltoy: ['Inner tube', 'Rubber duck', 'Squeaky alligator'],
+  ball: ['Dodge ball', 'Tennis ball', 'Billiard ball'],
+};
+
+/** How many different pieces there are: 5 kinds × 3 colours. A piece's number is kind × 3 + colour. */
+export const RIVER_KINDS = RIVER_CATEGORIES.length * RIVER_COLOURS.length;
+
+export const riverCategory = (kind: number): RiverCategory => RIVER_CATEGORIES[Math.floor(kind / 3)];
+export const riverColour = (kind: number): RiverColour => RIVER_COLOURS[kind % 3];
+export const riverItemName = (kind: number): string => RIVER_ITEM_NAMES[riverCategory(kind)][kind % 3];
+export const isRiverKind = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < RIVER_KINDS;
+
+/** Why picking up `next` after `last` ends a run, or null if it doesn't. */
+export function riverClash(last: number | null, next: number): 'kind' | 'colour' | 'both' | null {
+  if (last === null) return null;
+  const kind = riverCategory(last) === riverCategory(next);
+  const colour = riverColour(last) === riverColour(next);
+  return kind && colour ? 'both' : kind ? 'kind' : colour ? 'colour' : null;
+}
+
+/** The boats for rent. Each player gets a different one. */
+export const RIVER_CRAFTS = ['canoe', 'kayak', 'swan', 'innertube', 'raft', 'duckboat', 'noodle', 'paddleboard'] as const;
+export type RiverCraft = (typeof RIVER_CRAFTS)[number];
+export const RIVER_CRAFT_NAMES: Record<RiverCraft, string> = {
+  canoe: 'canoe',
+  kayak: 'kayak',
+  swan: 'swan boat',
+  innertube: 'inner tube',
+  raft: 'wooden raft',
+  duckboat: 'rubber duck boat',
+  noodle: 'pool noodle',
+  paddleboard: 'paddle board',
+};
+
+// ------------------------------------------------------------------ tuning
+
+export const RIVER = {
+  /** The river is drawn this many units across and down, whatever the screen. */
+  width: 1600,
+  height: 900,
+  /** The server steps the river 60 times a second... */
+  stepsPerSecond: 60,
+  /** ...and tells the pages where everything is every this many steps (20 a second). */
+  stateEvery: 3,
+  /** Points double for each piece picked up within this long ("any 10 second epoch"). */
+  windowMs: 10_000,
+  /** This long without scoring and points start draining away (single player). */
+  graceMs: 10_000,
+  /** The drain starts at 1 point a second and doubles for every this many points it takes. */
+  drainStep: 10,
+  /** Most boats on one river (a table seats four). */
+  maxBoats: 4,
+  /** How much litter floats at once. */
+  minObjects: 7,
+  maxObjects: 12,
+  /** A new piece every this many ms (at random in between) while there's room. */
+  spawnMinMs: 500,
+  spawnMaxMs: 1400,
+  /** Sizes, in river units. */
+  objectRadius: 34,
+  boatRadius: 44,
+  /** How fast the river flows in the middle and along the banks (units a second). */
+  currentMid: 75,
+  currentBank: 22,
+  /** Fastest a boat paddles through the water (units a second). */
+  paddleSpeed: 380,
+  /** How quickly a boat answers its paddle (a share of the difference, per second). */
+  boatGrip: 3.2,
+  /** How firmly a boat holds still once it gets where it was going. Lower drifts more. */
+  holdGrip: 0.9,
+  /** How quickly litter takes on the water's speed. */
+  objectGrip: 1.4,
+  /** Litter coming up from under the water takes this long to surface... */
+  surfaceMs: 1200,
+  /** ...and can be picked up once it's this far up. */
+  pickableRise: 0.6,
+} as const;
+
+// ------------------------------------------------------------------ scoring
+
+/** Points for a piece that's the `n`th picked up in the last 10 seconds (counting itself). */
+export function riverPoints(n: number): number {
+  if (n <= 2) return 1;
+  return Math.min(256, 2 ** (n - 2));
+}
+
+/** Points drained a second once `lost` points have drained since you last scored. */
+export function riverDrainRate(lost: number): number {
+  return 2 ** Math.floor(lost / RIVER.drainStep);
+}
+
+/** One player's scoreboard: the run they're on and their best for this game. */
+export interface RiverScore {
+  score: number;
+  /** Highest score this game. */
+  best: number;
+  /** How long this run has lasted (score above zero), in ms. */
+  clockMs: number;
+  /** Longest run this game, in ms. */
+  bestClockMs: number;
+  /** The last piece picked up this run (null: nothing yet, so anything goes). */
+  last: number | null;
+  /** When the pieces counting toward the doubling were picked up. */
+  recent: number[];
+  /** When this run started (the first piece), or null between runs. */
+  runStart: number | null;
+  /** When they last scored. */
+  lastScoredAt: number | null;
+  /** Points drained since they last scored, and the part of a point on its way out. */
+  lost: number;
+  drainCarry: number;
+  /** Runs ended this game. */
+  runs: number;
+}
+
+export function newRiverScore(): RiverScore {
+  return { score: 0, best: 0, clockMs: 0, bestClockMs: 0, last: null, recent: [], runStart: null, lastScoredAt: null, lost: 0, drainCarry: 0, runs: 0 };
+}
+
+/** The run is over: score and clock back to zero, and the next piece starts a new one. */
+function endRun(s: RiverScore) {
+  s.score = 0;
+  s.clockMs = 0;
+  s.last = null;
+  s.recent = [];
+  s.runStart = null;
+  s.lastScoredAt = null;
+  s.lost = 0;
+  s.drainCarry = 0;
+  s.runs++;
+}
+
+export type RiverPickup = { points: number; clash: null } | { points: 0; clash: 'kind' | 'colour' | 'both'; score: number; clockMs: number };
+
+/** They picked up `kind` at `now`: score it, or end the run if it matches the last piece. */
+export function riverPickUp(s: RiverScore, kind: number, now: number): RiverPickup {
+  const clash = riverClash(s.last, kind);
+  if (clash) {
+    const ended = { points: 0 as const, clash, score: s.score, clockMs: s.clockMs };
+    endRun(s);
+    return ended;
+  }
+  s.recent = s.recent.filter((t) => now - t < RIVER.windowMs);
+  s.recent.push(now);
+  const points = riverPoints(s.recent.length);
+  s.score += points;
+  s.best = Math.max(s.best, s.score);
+  s.last = kind;
+  s.lastScoredAt = now;
+  s.runStart ??= now;
+  s.lost = 0;
+  s.drainCarry = 0;
+  return { points, clash: null };
+}
+
+/** Is their score draining away right now? */
+export function riverDraining(s: RiverScore, now: number): boolean {
+  return s.score > 0 && s.lastScoredAt !== null && now - s.lastScoredAt >= RIVER.graceMs;
+}
+
+/**
+ * Time passes (`dtMs` of it, up to `now`): run the clock, and drain points from someone who hasn't
+ * scored for 10 seconds. Returns true if the drain just ended their run.
+ */
+export function riverTick(s: RiverScore, now: number, dtMs: number): boolean {
+  if (s.runStart !== null) {
+    s.clockMs = now - s.runStart;
+    s.bestClockMs = Math.max(s.bestClockMs, s.clockMs);
+  }
+  if (!riverDraining(s, now)) return false;
+  // Only the part of this step after the 10 seconds were up counts.
+  const overdue = now - s.lastScoredAt! - RIVER.graceMs;
+  s.drainCarry += (riverDrainRate(s.lost) * Math.min(dtMs, overdue)) / 1000;
+  const whole = Math.floor(s.drainCarry);
+  if (whole <= 0) return false;
+  s.drainCarry -= whole;
+  const take = Math.min(whole, s.score);
+  s.score -= take;
+  s.lost += take;
+  if (s.score > 0) return false;
+  endRun(s);
+  return true;
+}
+
+// ------------------------------------------------------------------ the river
+
+/** Which way and how fast the water moves at a spot (units a second), at time `t` (seconds). */
+export function riverWater(x: number, y: number, t: number): { vx: number; vy: number } {
+  const across = Math.min(1, Math.max(0, y / RIVER.height));
+  // Fastest down the middle, slow along the banks.
+  const middle = 4 * across * (1 - across);
+  const vx = RIVER.currentBank + (RIVER.currentMid - RIVER.currentBank) * middle + 9 * Math.sin(y / 170 - t * 0.35);
+  // Gentle swirls, pushing back off the banks.
+  const bank = across < 0.08 ? (0.08 - across) * 260 : across > 0.92 ? (0.92 - across) * 260 : 0;
+  const vy = 13 * Math.sin(x / 240 + t * 0.45) * middle + bank;
+  return { vx, vy };
+}
+
+export interface RiverObject {
+  id: number;
+  kind: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** 0 just under the surface, 1 floating. Litter drifting in from upstream starts at 1. */
+  rise: number;
+}
+
+export interface RiverBoat {
+  id: number;
+  craft: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Where it's paddling to (the spot clicked, or the piece it's after). */
+  tx: number;
+  ty: number;
+  /** The piece it's after, or null. */
+  target: number | null;
+  /** Got where it was going: it holds there (loosely: the current nudges it). */
+  holding: boolean;
+  /** Which way it points, in radians (0: downstream). */
+  heading: number;
+}
+
+export type RiverWorldEvent = { type: 'pickup'; boat: number; obj: number; kind: number; x: number; y: number };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** The river, its litter and its boats. Deterministic given its random numbers. */
+export class RiverWorld {
+  objects: RiverObject[] = [];
+  boats = new Map<number, RiverBoat>();
+  tick = 0;
+  private nextObject = 1;
+  private nextSpawn = 0;
+
+  /** `randomInt(n)`: a whole number from 0 up to n - 1. */
+  constructor(private randomInt: (n: number) => number) {
+    // Start with some litter already about, part way up.
+    for (let i = 0; i < RIVER.minObjects; i++) this.surface(0.4 + this.random() * 0.6);
+    this.nextSpawn = this.spawnGap();
+  }
+
+  get seconds() {
+    return this.tick / RIVER.stepsPerSecond;
+  }
+
+  private random() {
+    return this.randomInt(1_000_000) / 1_000_000;
+  }
+
+  private spawnGap() {
+    const ms = RIVER.spawnMinMs + this.random() * (RIVER.spawnMaxMs - RIVER.spawnMinMs);
+    return Math.round((ms / 1000) * RIVER.stepsPerSecond);
+  }
+
+  // ---------------------------------------------------------------- boats
+
+  /** Put a boat in the water (a craft nobody else has, if there's one free). */
+  addBoat(id: number): RiverBoat {
+    const taken = new Set([...this.boats.values()].map((b) => b.craft));
+    const free = RIVER_CRAFTS.map((_, i) => i).filter((i) => !taken.has(i));
+    const craft = free.length ? free[this.randomInt(free.length)] : this.randomInt(RIVER_CRAFTS.length);
+    // Boats start upstream, spread across the river.
+    const lane = this.boats.size;
+    const x = RIVER.width * 0.18;
+    const y = RIVER.height * (0.3 + 0.4 * ((lane % 4) / 3));
+    const b: RiverBoat = { id, craft, x, y, vx: 0, vy: 0, tx: x, ty: y, target: null, holding: true, heading: 0 };
+    this.boats.set(id, b);
+    return b;
+  }
+
+  removeBoat(id: number) {
+    this.boats.delete(id);
+  }
+
+  /** Paddle to a spot, or (with `obj`) after a piece of litter. */
+  steer(id: number, x: number, y: number, obj: number | null) {
+    const b = this.boats.get(id);
+    if (!b) return;
+    const r = RIVER.boatRadius;
+    b.tx = clamp(x, r, RIVER.width - r);
+    b.ty = clamp(y, r, RIVER.height - r);
+    b.target = obj !== null && this.objects.some((o) => o.id === obj) ? obj : null;
+    b.holding = false;
+  }
+
+  /** Stop paddling after anything: drift where it is. */
+  letGo(id: number) {
+    const b = this.boats.get(id);
+    if (!b) return;
+    b.target = null;
+    b.tx = b.x;
+    b.ty = b.y;
+    b.holding = true;
+  }
+
+  freeBoatId(): number {
+    let id = 0;
+    while (this.boats.has(id)) id++;
+    return id;
+  }
+
+  // ---------------------------------------------------------------- litter
+
+  private newObject(x: number, y: number, rise: number): RiverObject {
+    const o: RiverObject = { id: this.nextObject++, kind: this.randomInt(RIVER_KINDS), x, y, vx: 0, vy: 0, rise };
+    const w = riverWater(x, y, this.seconds);
+    o.vx = w.vx;
+    o.vy = w.vy;
+    this.objects.push(o);
+    return o;
+  }
+
+  /** A piece comes up from under the water somewhere on the river, not right under a boat. */
+  private surface(rise = 0) {
+    const r = RIVER.objectRadius;
+    for (let tries = 0; tries < 12; tries++) {
+      const x = RIVER.width * (0.08 + this.random() * 0.78);
+      const y = r * 2 + this.random() * (RIVER.height - r * 4);
+      const near = [...this.boats.values()].some((b) => Math.hypot(b.x - x, b.y - y) < 170) || this.objects.some((o) => Math.hypot(o.x - x, o.y - y) < r * 3);
+      if (!near || tries === 11) return this.newObject(x, y, rise);
+    }
+    return null;
+  }
+
+  /** A piece drifts in from upstream. */
+  private driftIn() {
+    const r = RIVER.objectRadius;
+    return this.newObject(-r * 1.5, r * 2 + this.random() * (RIVER.height - r * 4), 1);
+  }
+
+  // ---------------------------------------------------------------- time
+
+  /** One step (1/60 of a second). Returns the litter picked up. */
+  step(): RiverWorldEvent[] {
+    this.tick++;
+    const dt = 1 / RIVER.stepsPerSecond;
+    const t = this.seconds;
+    const events: RiverWorldEvent[] = [];
+
+    // New litter.
+    if (--this.nextSpawn <= 0) {
+      this.nextSpawn = this.spawnGap();
+      const room = this.objects.length < RIVER.maxObjects;
+      if (room || this.objects.length < RIVER.minObjects) {
+        if (this.random() < 0.5) this.driftIn();
+        else this.surface();
+      }
+    }
+
+    // Litter floats with the water (a little behind it) and comes up to the surface.
+    const or = RIVER.objectRadius;
+    const surfaceStep = 1000 / RIVER.surfaceMs / RIVER.stepsPerSecond;
+    for (const o of this.objects) {
+      const w = riverWater(o.x, o.y, t);
+      const k = Math.min(1, RIVER.objectGrip * dt);
+      o.vx += (w.vx - o.vx) * k;
+      o.vy += (w.vy - o.vy) * k;
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.y = clamp(o.y, or, RIVER.height - or);
+      if (o.rise < 1) o.rise = Math.min(1, o.rise + surfaceStep);
+    }
+    // Floating pieces nudge each other apart instead of piling up.
+    for (let i = 0; i < this.objects.length; i++) {
+      for (let j = i + 1; j < this.objects.length; j++) {
+        const a = this.objects[i];
+        const b = this.objects[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        const min = or * 2;
+        if (d >= min || d === 0) continue;
+        const push = ((min - d) / 2) * 0.2;
+        a.x -= (dx / d) * push;
+        a.y -= (dy / d) * push;
+        b.x += (dx / d) * push;
+        b.y += (dy / d) * push;
+      }
+    }
+    // Gone downstream (or anywhere well off the river).
+    const gone = new Set(this.objects.filter((o) => o.x > RIVER.width + or * 2 || o.x < -or * 3).map((o) => o.id));
+
+    // Boats paddle where they were told, and the current carries them.
+    const br = RIVER.boatRadius;
+    for (const b of this.boats.values()) {
+      const target = b.target !== null ? this.objects.find((o) => o.id === b.target && !gone.has(o.id)) : undefined;
+      if (b.target !== null && !target) {
+        // What it was after drifted away: hold where it was headed.
+        b.target = null;
+        b.holding = false;
+      }
+      if (target) {
+        b.tx = clamp(target.x, br, RIVER.width - br);
+        b.ty = clamp(target.y, br, RIVER.height - br);
+      }
+      const w = riverWater(b.x, b.y, t);
+      const dx = b.tx - b.x;
+      const dy = b.ty - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (!b.holding && !target && dist < 12) b.holding = true;
+      let wantX: number;
+      let wantY: number;
+      let grip: number;
+      if (b.holding) {
+        // Holding: paddle gently back toward the spot, so the current nudges but doesn't carry it off.
+        wantX = dx * 0.8;
+        wantY = dy * 0.8;
+        grip = RIVER.holdGrip;
+      } else {
+        // Paddling: through the water toward the spot, slowing as it arrives.
+        const speed = Math.min(RIVER.paddleSpeed, 40 + dist * 2.4);
+        wantX = w.vx * 0.35 + (dx / (dist || 1)) * speed;
+        wantY = w.vy * 0.35 + (dy / (dist || 1)) * speed;
+        grip = RIVER.boatGrip;
+      }
+      const k = Math.min(1, grip * dt);
+      b.vx += (wantX + w.vx * (b.holding ? 0.6 : 0) - b.vx) * k;
+      b.vy += (wantY + w.vy * (b.holding ? 0.6 : 0) - b.vy) * k;
+      b.x = clamp(b.x + b.vx * dt, br, RIVER.width - br);
+      b.y = clamp(b.y + b.vy * dt, br, RIVER.height - br);
+      // Point the way it's paddling (through the water), turning smoothly.
+      const rx = b.vx - w.vx;
+      const ry = b.vy - w.vy;
+      if (Math.hypot(rx, ry) > 25) {
+        const want = Math.atan2(ry, rx);
+        let turn = want - b.heading;
+        while (turn > Math.PI) turn -= Math.PI * 2;
+        while (turn < -Math.PI) turn += Math.PI * 2;
+        b.heading += turn * Math.min(1, 6 * dt);
+      }
+    }
+
+    // Boats don't sail through each other (bumper boats come with the two-to-four player rules).
+    const boats = [...this.boats.values()];
+    for (let i = 0; i < boats.length; i++) {
+      for (let j = i + 1; j < boats.length; j++) {
+        const a = boats[i];
+        const b = boats[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        const min = br * 2;
+        if (d >= min || d === 0) continue;
+        const push = (min - d) / 2;
+        a.x = clamp(a.x - (dx / d) * push, br, RIVER.width - br);
+        a.y = clamp(a.y - (dy / d) * push, br, RIVER.height - br);
+        b.x = clamp(b.x + (dx / d) * push, br, RIVER.width - br);
+        b.y = clamp(b.y + (dy / d) * push, br, RIVER.height - br);
+      }
+    }
+
+    // A boat that reaches the piece it was after picks it up. (It only picks up what it was sent
+    // for: brushing past other litter doesn't count, so nobody loses a run by accident.)
+    for (const b of boats) {
+      if (b.target === null) continue;
+      const o = this.objects.find((x) => x.id === b.target);
+      if (!o || gone.has(o.id) || o.rise < RIVER.pickableRise) continue;
+      if (Math.hypot(o.x - b.x, o.y - b.y) > br + or * 0.8) continue;
+      gone.add(o.id);
+      events.push({ type: 'pickup', boat: b.id, obj: o.id, kind: o.kind, x: o.x, y: o.y });
+      b.target = null;
+      b.tx = b.x;
+      b.ty = b.y;
+      b.holding = true;
+    }
+    if (gone.size) this.objects = this.objects.filter((o) => !gone.has(o.id));
+    // Anyone after a piece someone else got (or that floated off) holds where they are.
+    for (const b of boats) {
+      if (b.target !== null && gone.has(b.target)) this.letGo(b.id);
+    }
+    return events;
+  }
+}
+
+// ------------------------------------------------------------------ what the pages are sent
+
+/** A piece of litter: [id, kind, x, y, rise ×100]. */
+export type RiverObjDyn = [number, number, number, number, number];
+/** A boat: [boat id, x, y, heading ×100, the piece it's after or -1]. */
+export type RiverBoatDyn = [number, number, number, number, number];
+
+export interface RiverPlayerView {
+  /** Their alias at the table. */
+  alias: string;
+  name: string;
+  /** Their table colour (palette.ts). */
+  color: number;
+  boat: number;
+  craft: number;
+  score: number;
+  best: number;
+  clockMs: number;
+  bestClockMs: number;
+  /** The last piece they picked up this run, or -1. */
+  last: number;
+  draining: boolean;
+  /** Dropped out for now (their boat waits for them). */
+  away: boolean;
+}
+
+/** Something to show as it happens: a piece picked up (points, or the run it ended), or a run drained away. */
+export type RiverEvent =
+  | { type: 'pickup'; boat: number; kind: number; x: number; y: number; points: number; clash: 'kind' | 'colour' | 'both' | null; ended?: { score: number; clockMs: number } }
+  | { type: 'drained'; boat: number };
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+export const riverObjDyn = (o: RiverObject): RiverObjDyn => [o.id, o.kind, r1(o.x), r1(o.y), Math.round(o.rise * 100)];
+export const riverBoatDyn = (b: RiverBoat): RiverBoatDyn => [b.id, r1(b.x), r1(b.y), Math.round(b.heading * 100), b.target ?? -1];

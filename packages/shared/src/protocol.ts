@@ -8,6 +8,7 @@ import { isTileId, type DominoesView } from './dominoes';
 import { isTTCard, type ThreeThirteenView } from './threeThirteen';
 import { isMjTile, type MahjongView, type MjRules } from './mahjong';
 import { isPuzzleId, type PuzzleState, type PuzzleSummary, type TablePhotoInfo } from './puzzle';
+import { RIVER, type RiverBoatDyn, type RiverEvent, type RiverObjDyn, type RiverPlayerView } from './river';
 
 /**
  * WebSocket message contract. Bump PROTOCOL_VERSION on any breaking change; the server
@@ -142,7 +143,13 @@ export type PuzzleInput =
   | { t: 'pz-tidy' }
   | { t: 'pz-saves'; ids: string[] };
 
-export type GameInput = TankInput | HeartsInput | SpadesInput | DominoesInput | ThreeThirteenInput | MahjongInput | PuzzleInput;
+/**
+ * Input for River Game: paddle to a spot on the river (river units), or after a piece of litter
+ * (`obj`, its id) to pick it up when the boat reaches it.
+ */
+export type RiverInput = { t: 'rv-go'; x: number; y: number; obj: number | null };
+
+export type GameInput = TankInput | HeartsInput | SpadesInput | DominoesInput | ThreeThirteenInput | MahjongInput | PuzzleInput | RiverInput;
 
 // ------------------------------------------------------------------ client -> server
 
@@ -361,6 +368,13 @@ export type PuzzleServerMessage =
   /** Photos people at this table uploaded, and whether uploading is on at all. */
   | { t: 'pz-photos'; on: boolean; photos: TablePhotoInfo[] };
 
+/** Messages from River Game. */
+export type RiverServerMessage =
+  /** Everything needed to draw the river: on starting, joining or coming back. boat -1: watching. */
+  | { t: 'rv-init'; boat: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[] }
+  /** Where everything is now (20 a second), everyone's scoreboard, and what just happened. */
+  | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; events: RiverEvent[] };
+
 /**
  * At the table between games: the game picked to play next, who sits where (seated games only:
  * an alias or null per seat; empty otherwise) and who is ready. The game starts once everyone at
@@ -376,7 +390,15 @@ export interface TableSetup {
   mahjong: MjRules;
 }
 
-export type GameServerMessage = TankServerMessage | HeartsServerMessage | SpadesServerMessage | DominoesServerMessage | ThreeThirteenServerMessage | MahjongServerMessage | PuzzleServerMessage;
+export type GameServerMessage =
+  | TankServerMessage
+  | HeartsServerMessage
+  | SpadesServerMessage
+  | DominoesServerMessage
+  | ThreeThirteenServerMessage
+  | MahjongServerMessage
+  | PuzzleServerMessage
+  | RiverServerMessage;
 
 export type ServerMessage =
   | {
@@ -629,6 +651,13 @@ export function parseGameInput(v: unknown): GameInput | null {
       const at = o.at === undefined ? {} : { at: o.at as number };
       if (o.claim === 'chow') return isMjTile(o.chow) ? { t: 'mj-claim', claim: 'chow', chow: o.chow, ...at } : null;
       return { t: 'mj-claim', claim: o.claim, ...at };
+    }
+    case 'rv-go': {
+      // A spot on the river (a little past its edges is fine: the boat stops at the bank), and
+      // the piece it's after, if any.
+      const onRiver = num(o.x) && num(o.y) && o.x > -400 && o.x < RIVER.width + 400 && o.y > -400 && o.y < RIVER.height + 400;
+      const obj = o.obj === null || o.obj === undefined ? null : Number.isInteger(o.obj) && (o.obj as number) > 0 && (o.obj as number) < 2 ** 31 ? (o.obj as number) : undefined;
+      return onRiver && obj !== undefined ? { t: 'rv-go', x: o.x as number, y: o.y as number, obj } : null;
     }
     case 'bid':
       return Number.isInteger(o.bid) && (o.bid as number) >= 0 && (o.bid as number) <= 13 ? { t: 'bid', bid: o.bid as number } : null;

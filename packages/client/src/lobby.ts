@@ -7,8 +7,8 @@ import type { MicMark, ShellApi, View } from './views';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Each game's felt colour and the order they're listed (the same as home). */
-const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach' };
-const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks'];
+const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach', river: 'grass' };
+const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks', 'river'];
 
 /** Games a table can pick: everything not switched off (see games.ts). */
 const pickable = () => GAMES.filter((g) => isOffered(g.id)).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));

@@ -47,6 +47,7 @@ import { MahjongGame } from './games/mahjong';
 import { JigsawGame } from './games/jigsaw';
 import { PuzzleStore } from './puzzleStore';
 import { TanksGame } from './games/tanks';
+import { RiverGame } from './games/river';
 import { leftLongAgo, type Conn, type GameHost, type Member, type Outgoing, type ServerGame } from './games/types';
 import { LOBBY, personKey, type CensusEntry } from './metrics';
 import type { TablePhoto } from './photos';
@@ -314,6 +315,7 @@ export class Room {
     if (id === 'dominoes') return new DominoesGame(this.host, table);
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });
+    if (id === 'river') return new RiverGame(this.host);
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)));
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
   }

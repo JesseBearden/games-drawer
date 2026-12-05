@@ -47,7 +47,7 @@ const SLIM_BAR_PX = 640;
 const COMPACT_PX = 500;
 
 /** Game messages that are each the whole table (every card and tile game's only kind). */
-const WHOLE_TABLE = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong']);
+const WHOLE_TABLE = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'rv-init']);
 /** At most this many game messages wait for a screen still downloading... */
 const WAITING_MAX = 1000;
 /** ...always keeping the first few (a game's start-up messages). */

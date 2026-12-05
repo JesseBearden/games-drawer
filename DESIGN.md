@@ -61,7 +61,7 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 "Where things live").
 
 - **Each game has its own colour**, used for its tile: Jigsaw sky, Dominoes mint, Hearts butter,
-  Spades lilac, Tanks peach, Three Thirteen blush, Mahjong kraft.
+  Spades lilac, Tanks peach, Three Thirteen blush, Mahjong kraft, River Game grass.
 - **Ink on any felt needs a contrast ratio of at least 4.5:1.** On the deeper colours use full ink,
   even for small notes.
 - **One cobalt main button per screen.** Other buttons are white felt with cobalt words.

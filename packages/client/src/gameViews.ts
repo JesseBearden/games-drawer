@@ -12,6 +12,7 @@ const FETCH: Record<GameId, () => Promise<ViewClass>> = {
   threethirteen: () => import('./threeThirteenView').then((m) => m.ThreeThirteenTable),
   mahjong: () => import('./mahjongView').then((m) => m.MahjongTable),
   jigsaw: () => import('./jigsawView').then((m) => m.JigsawTable),
+  river: () => import('./riverView').then((m) => m.RiverTable),
 };
 
 const fetched = new Map<GameId, ViewClass>();
