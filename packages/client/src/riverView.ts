@@ -6,9 +6,11 @@ import {
   riverItemName,
   riverNextStreak,
   riverPace,
+  riverStandings,
   riverStreakPoints,
   TANK_COLORS,
   type RiverPace,
+  type RiverRound,
   type GameServerMessage,
   type RiverBoatDyn,
   type RiverEvent,
@@ -39,7 +41,7 @@ type Frame = { at: number; objs: Map<number, ObjState>; boats: Map<number, BoatS
 /** A number floating up from where a piece was picked up. */
 type Pop = { x: number; y: number; text: string; mine: boolean; bad: boolean; born: number };
 /** A ring where you tapped the water. */
-type Ripple = { x: number; y: number; born: number };
+type Ripple = { x: number; y: number; born: number; size?: number };
 
 const objState = ([id, kind, x, y, rise]: RiverObjDyn): ObjState => ({ id, kind, x, y, rise: rise / 100 });
 const boatState = ([id, x, y, heading, target]: RiverBoatDyn): BoatState => ({ id, x, y, heading: heading / 100, target });
@@ -69,7 +71,8 @@ export class RiverTable implements View {
     '<p>Tap the water to paddle there, or tap a piece of litter to go and pick it up.</p>' +
     '<p>Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours: red, yellow or green. <b>Never pick up two in a row that share a kind or a colour</b>, or your score goes back to zero.</p>' +
     '<p><b>Quick decisions score more.</b> What counts is how soon after your last pickup you tap the next piece (paddling there doesn’t count). Within 1.5 seconds, your next piece is worth double: 1, 1, 2, 4, 8, up to 256. Within 3 seconds it climbs half as fast; within 5 it drops back a step; any slower and it’s back to 1. “Next piece” on your scoreboard shows what it’s worth right now.</p>' +
-    '<p>Go 10 seconds without scoring and your points drain away, faster and faster. The clock shows how long your score has stayed above zero. Play for the best score, the longest time, or both.</p>';
+    '<p><b>On your own:</b> go 10 seconds without scoring and your points drain away, faster and faster. The clock shows how long your score has stayed above zero. Play for the best score, the longest time, or both.</p>' +
+    '<p><b>With two or more people:</b> everyone races on one river for the time picked at the table, with no draining. Highest score at the end wins. Everyone’s clock still goes back to zero with their points, so you can compare longest runs too. Bump into other boats to knock them off course: the further you’ve paddled, the harder you hit.</p>';
 
   private el = document.getElementById('river-view') as HTMLElement;
   private canvas: HTMLCanvasElement;
@@ -86,6 +89,11 @@ export class RiverTable implements View {
   /** Your boat, or -1 while watching. */
   private myBoat = -1;
   private players: RiverPlayerView[] = [];
+  private round: RiverRound | null = null;
+  private time: HTMLElement;
+  private results: HTMLElement;
+  private timeShown = '';
+  private resultsKey = '';
   private prev: Frame | null = null;
   private cur: Frame | null = null;
   private pops: Pop[] = [];
@@ -118,6 +126,8 @@ export class RiverTable implements View {
       <div class="rv-hud" aria-live="off"></div>
       <div class="rv-others"></div>
       <div class="rv-banner" role="status" hidden></div>
+      <div class="rv-time" hidden></div>
+      <div class="rv-results" role="dialog" aria-label="Results" hidden></div>
       <canvas class="rv-last-art" width="96" height="96" hidden></canvas>
       <div class="overlay rotate"><div class="overlay-card">Turn your screen sideways to play</div></div>`;
     this.canvas = $el(this.el, '.rv-canvas');
@@ -125,6 +135,9 @@ export class RiverTable implements View {
     this.hud = $el(this.el, '.rv-hud');
     this.others = $el(this.el, '.rv-others');
     this.banner = $el(this.el, '.rv-banner');
+    this.time = $el(this.el, '.rv-time');
+    this.results = $el(this.el, '.rv-results');
+    this.results.addEventListener('click', this.onResultsClick);
     this.lastCanvas = $el(this.el, '.rv-last-art');
     this.canvas.addEventListener('pointerdown', this.onPointer);
     window.addEventListener('resize', this.onResize);
@@ -207,14 +220,21 @@ export class RiverTable implements View {
       this.cur = null;
       this.pushFrame(r.objs, r.boats);
       this.players = r.players;
+      this.round = r.round;
       this.renderHud();
+      this.renderRound();
       return;
     }
     if (r.t === 'rv-state') {
       this.pushFrame(r.objs, r.boats);
       this.players = r.players;
+      const wasOver = this.round?.over;
+      this.round = r.round;
       for (const e of r.events) this.onEvent(e);
       this.renderHud();
+      this.renderRound();
+      if (r.round.over && wasOver === false) this.shell.play('win');
+      if (!r.round.over && wasOver) this.myPickupAt = null;
     }
   }
 
@@ -233,8 +253,14 @@ export class RiverTable implements View {
   }
 
   private onEvent(e: RiverEvent) {
-    const mine = e.boat === this.myBoat && this.myBoat >= 0;
     const now = performance.now();
+    if (e.type === 'bump') {
+      // A splash ring where they met, bigger for a harder bump.
+      this.ripples.push({ x: e.x, y: e.y, born: now, size: Math.min(2.5, 0.8 + e.strength / 250) });
+      this.shell.play('tileClack');
+      return;
+    }
+    const mine = e.boat === this.myBoat && this.myBoat >= 0;
     if (e.type === 'drained') {
       if (mine) {
         this.myPickupAt = null;
@@ -306,17 +332,65 @@ export class RiverTable implements View {
       }
     }
     const others = this.players.filter((p) => p.boat !== this.myBoat);
-    const okey = others.map((p) => `${p.alias}|${p.name}|${p.score}|${p.away}|${p.color}`).join(',');
+    const okey = others.map((p) => `${p.alias}|${p.name}|${p.score}|${p.away}|${p.color}|${Math.floor(p.clockMs / 1000)}|${Math.floor(p.bestClockMs / 1000)}`).join(',');
     if (okey !== this.othersKey) {
       this.othersKey = okey;
       this.others.innerHTML = others
         .map(
           (p) =>
-            `<div class="rv-tag" style="--who:${TANK_COLORS[p.color]?.css ?? '#fff'}"><b class="pc-nm">${escapeHtml(p.name)}</b><span>${p.away ? 'Away' : `${p.score} ${p.score === 1 ? 'point' : 'points'}`}</span></div>`,
+            `<div class="rv-tag" style="--who:${TANK_COLORS[p.color]?.css ?? '#fff'}"><b class="pc-nm">${escapeHtml(p.name)}</b>` +
+            `<span>${p.away ? 'Away' : `<i>${p.score} ${p.score === 1 ? 'point' : 'points'}</i>`}</span>` +
+            `<span class="rv-tag-clock"><i>Clock ${clockText(p.clockMs)}</i> <i class="rv-longest">Longest ${clockText(p.bestClockMs)}</i></span></div>`,
         )
         .join('');
     }
   }
+
+  /** A timed round: the time left at the top, and the results once it's over. */
+  private renderRound() {
+    const r = this.round;
+    const timed = r?.mode === 'round';
+    const shown = !timed ? '' : r.over ? 'over' : clockText(r.leftMs).replace(/^0:0?/, '');
+    if (shown !== this.timeShown) {
+      this.timeShown = shown;
+      // (Once it's over, the results say so.)
+      this.time.hidden = !timed || r.over;
+      this.time.innerHTML = !timed ? '' : r.over ? '<b>Round over</b>' : `<span class="rv-label">Time left</span><b>${shown}</b>`;
+    }
+    const over = !!(timed && r.over);
+    const key = over ? this.players.map((p) => `${p.alias}|${p.name}|${p.score}|${p.best}|${p.bestClockMs}`).join(',') : '';
+    if (key === this.resultsKey) return;
+    this.resultsKey = key;
+    this.results.hidden = !over;
+    if (!over) {
+      this.results.innerHTML = '';
+      return;
+    }
+    const order = riverStandings(this.players);
+    const rows = order
+      .map((p, i) => {
+        const place = i > 0 && order[i - 1].score === p.score ? '' : String(i + 1);
+        return `<tr class="${p.boat === this.myBoat ? 'is-me' : ''}"><td class="rv-place">${place}</td><td class="rv-who"><b class="pc-nm" style="--who:${TANK_COLORS[p.color]?.css ?? '#fff'}">${escapeHtml(p.name)}</b></td><td>${p.score}</td><td>${p.best}</td><td>${clockText(p.bestClockMs)}</td></tr>`;
+      })
+      .join('');
+    const top = order[0];
+    const tied = order.filter((p) => p.score === top?.score).length > 1;
+    const title = !top ? 'Round over' : tied ? 'A tie!' : top.boat === this.myBoat ? 'You won!' : `${escapeHtml(top.name)} won!`;
+    this.results.innerHTML = `
+      <div class="rv-results-card">
+        <h2 class="pc-h2">${title}</h2>
+        <table class="rv-results-table">
+          <thead><tr><th></th><th>Player</th><th>Points</th><th>Best</th><th>Longest run</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <button class="pc-btn pc-btn-main pc-btn-big" type="button" data-rv="again">Play again</button>
+        <p class="rv-results-note">Or pick Switch game in the menu.</p>
+      </div>`;
+  }
+
+  private onResultsClick = (e: Event) => {
+    if ((e.target as HTMLElement).closest('[data-rv="again"]')) this.shell.sendGame({ t: 'rv-again' });
+  };
 
   /**
    * "Next piece": what your next piece is worth if you tap it now, and how long until that drops.
@@ -668,10 +742,11 @@ export class RiverTable implements View {
     this.ripples = this.ripples.filter((r) => now - r.born < 700);
     for (const r of this.ripples) {
       const k = (now - r.born) / 700;
+      const z = r.size ?? 1;
       g.strokeStyle = `rgba(255, 255, 255, ${0.6 * (1 - k)})`;
       g.lineWidth = 4;
       g.beginPath();
-      g.ellipse(r.x, r.y, 14 + 34 * k, 6 + 14 * k, 0, 0, Math.PI * 2);
+      g.ellipse(r.x, r.y, (14 + 34 * k) * z, (6 + 14 * k) * z, 0, 0, Math.PI * 2);
       g.stroke();
     }
   }
@@ -699,6 +774,7 @@ export class RiverTable implements View {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.bannerTimer);
     this.canvas.removeEventListener('pointerdown', this.onPointer);
+    this.results.removeEventListener('click', this.onResultsClick);
     window.removeEventListener('resize', this.onResize);
     this.resizeObserver?.disconnect();
     // Give the canvas memory back now (Safari is slow to).

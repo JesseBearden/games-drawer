@@ -183,12 +183,165 @@
   pointer-events: none;
 }
 
+#game .rv-tag-clock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 0.8rem !important;
+}
+
+#game .rv-tag i {
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* A timed round: the time left, top middle (the bar's tabs sit in the corners). */
+#game .rv-time {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  padding: 4px 18px 6px;
+  line-height: 1.1;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid, var(--lift-1));
+  border-radius: var(--radius, 12px);
+  pointer-events: none;
+}
+
+#game .rv-time b {
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The round's results, held up over the river. */
+#game .rv-results {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(var(--shade, 34 26 18) / 0.25);
+  z-index: 5;
+}
+
+#game .rv-results[hidden] {
+  display: none;
+}
+
+#game .rv-results-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 20px 16px;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-3);
+  border-radius: var(--radius, 12px);
+}
+
+#game .rv-results-card h2 {
+  margin: 0;
+}
+
+#game .rv-results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+#game .rv-results-table th {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  text-align: right;
+  padding: 0 8px 4px;
+  white-space: nowrap;
+}
+
+#game .rv-results-table td {
+  text-align: right;
+  padding: 6px 8px;
+  font-size: 1.05rem;
+  border-top: 1px solid rgb(var(--shade, 34 26 18) / 0.15);
+}
+
+#game .rv-results-table th:nth-child(2),
+#game .rv-results-table td.rv-who {
+  text-align: left;
+  width: 100%;
+  max-width: 0;
+}
+
+#game .rv-results-table td:nth-child(3) {
+  font-weight: 800;
+}
+
+#game .rv-results-table tr.is-me td {
+  --fc: var(--mint);
+  background: var(--mint) var(--mint-img) 0 0 / var(--paper-size);
+}
+
+#game .rv-place {
+  font-weight: 800;
+  width: 1.5em;
+}
+
+#game .rv-results-note {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+@media (max-height: 460px) {
+  #game .rv-time {
+    top: 6px;
+    padding: 2px 12px 3px;
+  }
+  #game .rv-time b {
+    font-size: 1.2rem;
+  }
+  #game .rv-results-card {
+    gap: 6px;
+    padding: 10px 14px;
+  }
+  #game .rv-results-table td {
+    padding: 3px 8px;
+    font-size: 0.95rem;
+  }
+}
+
 #game .rv-last-art {
   display: none;
 }
 
-/* A phone held sideways: everything smaller, so the river keeps most of the screen. */
+/* A phone held sideways: everything smaller, so the river keeps most of the screen. Best and
+   Longest wait for the results; the others' tags keep their points and clock on one line. */
 @media (max-height: 460px) {
+  #game .rv-best,
+  #game .rv-longest,
+  #game .rv-last .rv-label {
+    display: none;
+  }
+  #game .rv-tag {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+  }
+  #game .rv-tag b {
+    width: 100%;
+  }
+  #game .rv-tag-clock {
+    font-size: 0.8rem !important;
+  }
   #game .rv-hud,
   #game .rv-others {
     gap: 6px;

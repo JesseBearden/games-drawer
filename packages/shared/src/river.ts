@@ -101,6 +101,25 @@ export const RIVER = {
   drainGrowth: 1.25,
   /** Most boats on one river (a table seats four). */
   maxBoats: 4,
+  /**
+   * Two to four people: a timed round, picked at the table, highest score at the end wins. Each
+   * player's own clock still runs from their first piece and goes back to zero with their points,
+   * so everyone can compare their longest run too (user, 2026-12-05). No drain in a timed round.
+   */
+  roundMinutes: [2, 3, 5] as readonly number[],
+  defaultRoundMinutes: 3,
+  /**
+   * Bumper boats (README): boats that meet bounce apart. The further a boat has paddled since it
+   * was last told where to go, the heavier it hits: a boat counts as up to `bumpWeight` times its
+   * weight after `bumpRun` units of paddling. A boat knocked hard drifts for a moment before it
+   * can paddle properly again, so a well-aimed bump can cost someone the piece they were after.
+   */
+  bumpRun: 600,
+  bumpWeight: 3,
+  bumpBounce: 0.9,
+  bumpPower: 1.0,
+  /** Fastest any boat goes, even knocked (units a second). */
+  maxBoatSpeed: 950,
   /** How much litter floats at once. */
   minObjects: 10,
   maxObjects: 16,
@@ -242,7 +261,7 @@ export function riverPickUp(s: RiverScore, kind: number, now: number, chosenAt =
   return { points, clash: null, pace };
 }
 
-/** Is their score draining away right now? */
+/** Is their score draining away right now? (Single player only: see riverTick's `drain`.) */
 export function riverDraining(s: RiverScore, now: number): boolean {
   return s.score > 0 && s.lastScoredAt !== null && now - s.lastScoredAt >= RIVER.graceMs;
 }
@@ -251,12 +270,12 @@ export function riverDraining(s: RiverScore, now: number): boolean {
  * Time passes (`dtMs` of it, up to `now`): run the clock, and drain points from someone who hasn't
  * scored for 10 seconds. Returns true if the drain just ended their run.
  */
-export function riverTick(s: RiverScore, now: number, dtMs: number): boolean {
+export function riverTick(s: RiverScore, now: number, dtMs: number, drain = true): boolean {
   if (s.runStart !== null) {
     s.clockMs = now - s.runStart;
     s.bestClockMs = Math.max(s.bestClockMs, s.clockMs);
   }
-  if (!riverDraining(s, now)) return false;
+  if (!drain || !riverDraining(s, now)) return false;
   // Only the part of this step after the 10 seconds were up counts.
   const overdue = now - s.lastScoredAt! - RIVER.graceMs;
   s.drainCarry += (riverDrainRate(s.lost) * Math.min(dtMs, overdue)) / 1000;
@@ -269,6 +288,35 @@ export function riverTick(s: RiverScore, now: number, dtMs: number): boolean {
   if (s.score > 0) return false;
   endRun(s);
   return true;
+}
+
+/** How heavily a boat hits after paddling `run` units since it was last told where to go. */
+export function riverBumpWeight(run: number): number {
+  return 1 + (RIVER.bumpWeight - 1) * Math.min(1, run / RIVER.bumpRun);
+}
+
+// ------------------------------------------------------------------ rounds
+
+export type RiverMode = 'solo' | 'round';
+
+/** The game as a whole: one person playing on their own, or a timed round for two to four. */
+export interface RiverRound {
+  mode: RiverMode;
+  /** The round's length (timed rounds). */
+  minutes: number;
+  /** Time left in the round, in ms (0 once it's over; solo: always 0). */
+  leftMs: number;
+  over: boolean;
+}
+
+export const isRiverMinutes = (v: unknown): v is number => typeof v === 'number' && RIVER.roundMinutes.includes(v);
+
+/**
+ * The order everyone finishes a round in: highest score at the end first, then the longest run on
+ * the clock, then the best score along the way.
+ */
+export function riverStandings<T extends { score: number; best: number; bestClockMs: number }>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => b.score - a.score || b.bestClockMs - a.bestClockMs || b.best - a.best);
 }
 
 // ------------------------------------------------------------------ which litter comes next
@@ -369,10 +417,17 @@ export interface RiverBoat {
   holding: boolean;
   /** Which way it points, in radians (0: downstream). */
   heading: number;
+  /** How far it has paddled since it was last told where to go (it hits harder for it). */
+  run: number;
+  /** Seconds left drifting after a hard bump. */
+  dazed: number;
 }
 
 /** A piece picked up. `chosen`: the step the boat was sent after it. */
-export type RiverWorldEvent = { type: 'pickup'; boat: number; obj: number; kind: number; x: number; y: number; chosen: number };
+export type RiverWorldEvent =
+  | { type: 'pickup'; boat: number; obj: number; kind: number; x: number; y: number; chosen: number }
+  /** Two boats bumped: where, and how hard (closing speed, units a second). */
+  | { type: 'bump'; a: number; b: number; x: number; y: number; strength: number };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -417,7 +472,7 @@ export class RiverWorld {
     const lane = this.boats.size;
     const x = RIVER.width * 0.18;
     const y = RIVER.height * (0.3 + 0.4 * ((lane % 4) / 3));
-    const b: RiverBoat = { id, craft, x, y, vx: 0, vy: 0, tx: x, ty: y, target: null, chosen: 0, holding: true, heading: 0 };
+    const b: RiverBoat = { id, craft, x, y, vx: 0, vy: 0, tx: x, ty: y, target: null, chosen: 0, holding: true, heading: 0, run: 0, dazed: 0 };
     this.boats.set(id, b);
     return b;
   }
@@ -436,6 +491,8 @@ export class RiverWorld {
     const target = obj !== null && this.objects.some((o) => o.id === obj) ? obj : null;
     // Tapping the same piece again doesn't restart the count of how long they took to choose it.
     if (target !== null && target !== b.target) b.chosen = this.tick;
+    // A new place to go starts a new run up (the same piece again keeps it).
+    if (target === null || target !== b.target) b.run = 0;
     b.target = target;
     b.holding = false;
   }
@@ -579,11 +636,27 @@ export class RiverWorld {
         wantY = w.vy * 0.35 + (dy / (dist || 1)) * speed;
         grip = RIVER.boatGrip;
       }
+      // Knocked hard: it drifts, its paddle barely biting, until it gets its bearings back.
+      if (b.dazed > 0) {
+        grip *= 0.2;
+        b.dazed = Math.max(0, b.dazed - dt);
+      }
       const k = Math.min(1, grip * dt);
       b.vx += (wantX + w.vx * (b.holding ? 0.6 : 0) - b.vx) * k;
       b.vy += (wantY + w.vy * (b.holding ? 0.6 : 0) - b.vy) * k;
+      const speed = Math.hypot(b.vx, b.vy);
+      if (speed > RIVER.maxBoatSpeed) {
+        b.vx *= RIVER.maxBoatSpeed / speed;
+        b.vy *= RIVER.maxBoatSpeed / speed;
+      }
+      const ox = b.x;
+      const oy = b.y;
       b.x = clamp(b.x + b.vx * dt, br, RIVER.width - br);
       b.y = clamp(b.y + b.vy * dt, br, RIVER.height - br);
+      // A bank stops it dead that way (no sliding along at full speed).
+      if (b.x !== ox + b.vx * dt) b.vx *= -0.3;
+      if (b.y !== oy + b.vy * dt) b.vy *= -0.3;
+      if (!b.holding && b.dazed <= 0) b.run += Math.hypot(b.vx - w.vx, b.vy - w.vy) * dt;
       // Point the way it's paddling (through the water), turning smoothly.
       const rx = b.vx - w.vx;
       const ry = b.vy - w.vy;
@@ -596,7 +669,7 @@ export class RiverWorld {
       }
     }
 
-    // Boats don't sail through each other (bumper boats come with the two-to-four player rules).
+    // Bumper boats: boats that meet bounce apart, the one that paddled further hitting harder.
     const boats = [...this.boats.values()];
     for (let i = 0; i < boats.length; i++) {
       for (let j = i + 1; j < boats.length; j++) {
@@ -607,11 +680,31 @@ export class RiverWorld {
         const d = Math.hypot(dx, dy);
         const min = br * 2;
         if (d >= min || d === 0) continue;
+        const nx = dx / d;
+        const ny = dy / d;
         const push = (min - d) / 2;
-        a.x = clamp(a.x - (dx / d) * push, br, RIVER.width - br);
-        a.y = clamp(a.y - (dy / d) * push, br, RIVER.height - br);
-        b.x = clamp(b.x + (dx / d) * push, br, RIVER.width - br);
-        b.y = clamp(b.y + (dy / d) * push, br, RIVER.height - br);
+        a.x = clamp(a.x - nx * push, br, RIVER.width - br);
+        a.y = clamp(a.y - ny * push, br, RIVER.height - br);
+        b.x = clamp(b.x + nx * push, br, RIVER.width - br);
+        b.y = clamp(b.y + ny * push, br, RIVER.height - br);
+        // How fast they're closing along the line between them (negative: coming together).
+        const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (closing >= 0) continue;
+        const ma = riverBumpWeight(a.run);
+        const mb = riverBumpWeight(b.run);
+        const impulse = (-(1 + RIVER.bumpBounce) * closing * RIVER.bumpPower) / (1 / ma + 1 / mb);
+        a.vx -= (impulse / ma) * nx;
+        a.vy -= (impulse / ma) * ny;
+        b.vx += (impulse / mb) * nx;
+        b.vy += (impulse / mb) * ny;
+        const strength = -closing;
+        if (strength < 60) continue;
+        // A real bump: each is knocked off course for longer the harder it was hit.
+        a.dazed = Math.max(a.dazed, Math.min(1.4, impulse / ma / 500));
+        b.dazed = Math.max(b.dazed, Math.min(1.4, impulse / mb / 500));
+        a.run = 0;
+        b.run = 0;
+        events.push({ type: 'bump', a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, strength: Math.round(strength) });
       }
     }
 
@@ -680,7 +773,8 @@ export type RiverEvent =
       pace?: RiverPace;
       ended?: { score: number; clockMs: number };
     }
-  | { type: 'drained'; boat: number };
+  | { type: 'drained'; boat: number }
+  | { type: 'bump'; x: number; y: number; strength: number };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 

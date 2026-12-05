@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   newRiverScore,
+  parseClientMessage,
   parseGameInput,
   RIVER,
   RIVER_KINDS,
+  riverBumpWeight,
   riverChooseKind,
   riverClash,
   riverDrainRate,
@@ -11,6 +13,7 @@ import {
   riverLegalCount,
   riverPickUp,
   riverPoints,
+  riverStandings,
   riverTick,
   RiverWorld,
   Rng,
@@ -144,6 +147,23 @@ describe('River Game rules', () => {
     expect(s.score).toBe(score);
   });
 
+  it('a timed round has no drain, but the clock still runs and still resets with the points', () => {
+    const s = newRiverScore();
+    riverPickUp(s, COLA, 0);
+    for (let now = 0; now <= 30_000; now += 100) riverTick(s, now, 100, false);
+    expect(s.score).toBe(1);
+    expect(s.clockMs).toBe(30_000);
+    riverPickUp(s, LEMONADE, 31_000); // another can: back to zero
+    expect(s.clockMs).toBe(0);
+    expect(s.bestClockMs).toBe(30_000);
+  });
+
+  it('a round finishes highest score first, then longest run, then best score', () => {
+    const p = (name: string, score: number, bestClockMs: number, best: number) => ({ name, score, bestClockMs, best });
+    const order = riverStandings([p('Liz', 40, 9000, 80), p('Sam', 120, 1000, 120), p('Mo', 40, 20_000, 40), p('Jo', 40, 20_000, 90)]);
+    expect(order.map((x) => x.name)).toEqual(['Sam', 'Jo', 'Mo', 'Liz']);
+  });
+
   it('draining to zero ends the run', () => {
     const s = newRiverScore();
     riverPickUp(s, COLA, 0);
@@ -210,6 +230,7 @@ describe('choosing the litter', () => {
         if (ok[0]) w.steer(0, ok[0].x, ok[0].y, ok[0].id);
       }
       for (const e of w.step()) {
+        if (e.type !== 'pickup') continue;
         last = e.kind;
         wait = 60;
       }
@@ -280,7 +301,7 @@ describe('the river', () => {
     const o = w.objects.reduce((best, p) => (Math.hypot(p.x - b.x, p.y - b.y) < Math.hypot(best.x - b.x, best.y - b.y) ? p : best));
     w.steer(0, o.x, o.y, o.id);
     let picked = null;
-    for (let i = 0; i < 60 * 15 && !picked; i++) picked = w.step().find((e) => e.boat === 0) ?? null;
+    for (let i = 0; i < 60 * 15 && !picked; i++) picked = w.step().find((e) => e.type === 'pickup' && e.boat === 0) ?? null;
     expect(picked).toMatchObject({ type: 'pickup', boat: 0, obj: o.id, kind: o.kind });
     expect(w.objects.some((p) => p.id === o.id)).toBe(false);
     expect(w.boats.get(0)!.target).toBe(null);
@@ -293,7 +314,7 @@ describe('the river', () => {
     let picked = 0;
     for (let i = 0; i < 60 * 20; i++) {
       if (i % 120 === 0) w.steer(0, i % 240 ? 100 : RIVER.width - 100, b.y, null);
-      picked += w.step().length;
+      picked += w.step().filter((e) => e.type === 'pickup').length;
     }
     expect(picked).toBe(0);
   });
@@ -309,6 +330,37 @@ describe('the river', () => {
     expect(b.y).toBeGreaterThanOrEqual(RIVER.boatRadius);
   });
 
+  it('bumper boats: a boat that paddled further knocks the other further', () => {
+    // One boat sits still; the other paddles into it from `from` units away.
+    const knock = (from: number) => {
+      const w = world();
+      w.objects = [];
+      const a = w.addBoat(0);
+      const b = w.addBoat(1);
+      const y = RIVER.height / 2;
+      Object.assign(b, { x: 900, y, tx: 900, ty: y, holding: true });
+      Object.assign(a, { x: 900 - from, y, tx: 900 - from, ty: y });
+      w.steer(0, 1200, y, null);
+      let bump = null;
+      for (let i = 0; i < 60 * 6 && !bump; i++) bump = w.step().find((e) => e.type === 'bump') ?? null;
+      expect(bump).toMatchObject({ type: 'bump' });
+      // Where the struck boat ends up a second later.
+      const hitAt = b.x;
+      for (let i = 0; i < 60; i++) w.step();
+      return { moved: b.x - hitAt, dazed: b.dazed };
+    };
+    const short = knock(160);
+    const long = knock(700);
+    expect(short.moved).toBeGreaterThan(20);
+    expect(long.moved).toBeGreaterThan(short.moved * 1.4);
+  });
+
+  it('a boat counts heavier the further it has paddled, up to three times', () => {
+    expect(riverBumpWeight(0)).toBe(1);
+    expect(riverBumpWeight(RIVER.bumpRun / 2)).toBe(2);
+    expect(riverBumpWeight(RIVER.bumpRun * 5)).toBe(3);
+  });
+
   it('checks paddle input from a page', () => {
     expect(parseGameInput({ t: 'rv-go', x: 100, y: 200, obj: null })).toEqual({ t: 'rv-go', x: 100, y: 200, obj: null });
     expect(parseGameInput({ t: 'rv-go', x: 100, y: 200, obj: 5 })).toEqual({ t: 'rv-go', x: 100, y: 200, obj: 5 });
@@ -316,5 +368,8 @@ describe('the river', () => {
     expect(parseGameInput({ t: 'rv-go', x: 1e9, y: 200, obj: null })).toBe(null);
     expect(parseGameInput({ t: 'rv-go', x: 100, y: 200, obj: 1.5 })).toBe(null);
     expect(parseGameInput({ t: 'rv-go', x: '100', y: 200, obj: null })).toBe(null);
+    expect(parseGameInput({ t: 'rv-again' })).toEqual({ t: 'rv-again' });
+    expect(parseClientMessage(JSON.stringify({ t: 'rv-rules', minutes: 5 }))).toEqual({ t: 'rv-rules', minutes: 5 });
+    expect(parseClientMessage(JSON.stringify({ t: 'rv-rules', minutes: 4 }))).toBe(null);
   });
 });

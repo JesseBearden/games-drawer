@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RIVER, Rng, type GameServerMessage, type RiverServerMessage } from '@tank/shared';
+import { RIVER, Rng, type GameServerMessage, type RiverScore, type RiverServerMessage } from '@tank/shared';
 import { RiverGame } from '../src/games/river';
 import type { GameHost, Member } from '../src/games/types';
 
@@ -87,6 +87,45 @@ describe('River Game on the server', () => {
     expect(t.game.reconnect(t.members[1])).toBe(true);
     t.game.removePlayer(t.members[1]);
     expect(t.game.world.boats.size).toBe(1);
+  });
+
+  it('one person plays on their own; two or more play a timed round', () => {
+    expect(table(['Liz']).game.round()).toEqual({ mode: 'solo', minutes: 3, leftMs: 0, over: false });
+    const t = table(['Liz', 'Sam']);
+    expect(t.game.round()).toMatchObject({ mode: 'round', minutes: 3, leftMs: 180_000, over: false });
+  });
+
+  it('a timed round ends on time, stops everyone, names the winner, and can be played again', () => {
+    const t = table(['Liz', 'Sam']);
+    const chat: string[] = [];
+    (t.game as unknown as { host: GameHost }).host.systemChat = (text) => chat.push(text);
+    // Liz scores 1 point (her own clock starts); nobody's points drain in a round.
+    const liz = (t.game as unknown as { scores: Map<number, RiverScore> }).scores.get(0)!;
+    liz.score = 1;
+    liz.best = 1;
+    liz.runStart = 1_000_000;
+    liz.lastScoredAt = 1_000_000;
+    t.step(60 * 30);
+    expect(liz.score).toBe(1);
+    expect(liz.clockMs).toBeGreaterThan(29_000);
+    t.step(60 * 151);
+    expect(t.game.round().over).toBe(true);
+    expect(chat.at(-1)).toBe('River Game: Liz won with 1 point.');
+    // Paddling is over until the next round.
+    t.game.handle(t.members[0], { t: 'rv-go', x: 800, y: 400, obj: null });
+    expect(t.game.world.boats.get(0)!.holding).toBe(true);
+    t.game.handle(t.members[1], { t: 'rv-again' });
+    expect(t.game.round()).toMatchObject({ over: false, leftMs: 180_000 });
+    expect(liz.score).toBe(1); // (the old scoreboard object)
+    t.step(RIVER.stateEvery);
+    expect(t.lastState().players.map((p) => p.score)).toEqual([0, 0]);
+    expect(t.lastState().round.over).toBe(false);
+  });
+
+  it('the round length comes from the table', () => {
+    const t = table(['Liz', 'Sam']);
+    const g = new RiverGame((t.game as unknown as { host: GameHost }).host, { minutes: 5 });
+    expect(g.round()).toMatchObject({ mode: 'round', minutes: 5, leftMs: 300_000 });
   });
 
   it('a fifth person watches until a boat frees up', () => {
