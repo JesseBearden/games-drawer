@@ -7,7 +7,7 @@ or a computer, with big buttons, plain words and nothing to install.
 
 Seven games so far: **Hearts**, **Spades**, **Dominoes** (All Fives), **Three Thirteen** (rummy in 11
 rounds, with jokers), **Mahjong** (Hong Kong style, with points if you like), a co-op **Jigsaw**
-puzzle and **Tanks** ("Tank You For Being A Friend"), all in a felt look, like a games table.
+puzzle and **Tanks** ("Tank You for Being a Friend"), all in a felt look, like a games table.
 
 ![The home page: felt hands fitting two puzzle pieces together, "Play a game together.", a Start a table button and a box for a table code](docs/screenshots/home.webp)
 

@@ -110,7 +110,7 @@ export function gameCardHtml(id: GameId): string {
   // The clip's place (data-own): filled with the game's clip when the card first appears; after
   // that, switching games swaps the clip inside it (ClipSwitch), going by data-clip.
   const clips = `<div class="gc-clips" data-key="clip" data-own data-clip="${id}">${clipHtml(id)}</div>`;
-  return `<section class="gc-card" data-key="card">${clips}<h2 class="gc-name"><img src="/art/games/${id}.webp" alt="" width="36" height="36" /><span>${escapeHtml(g.name)}</span></h2><p class="gc-line">${escapeHtml(g.tagline)}</p><p class="gc-players pc-small">${escapeHtml(g.players)}</p><button class="pc-btn pc-btn-plain pc-btn-wide" data-act="rules" type="button">Game Rules</button></section>`;
+  return `<section class="gc-card" data-key="card">${clips}<h2 class="gc-name"><img src="/art/games/${id}.webp" alt="" width="36" height="36" /><span>${escapeHtml(g.cardName ?? g.name)}</span></h2><p class="gc-line">${escapeHtml(g.tagline)}</p><p class="gc-players pc-small">${escapeHtml(g.players)}</p><button class="pc-btn pc-btn-plain pc-btn-wide" data-act="rules" type="button">Game Rules</button></section>`;
 }
 
 /** Game Setup's heading: the game's icon and name. */

@@ -44,7 +44,8 @@ _Last updated: 2026-12-05 (Game Choice and Game Setup, with the countdown)_
       "Starting in 15 seconds" counts down in both strips, then the game starts with them seated.
       Changing Mahjong's game type (or how many play) starts the count again; Change game stops
       it.
-- [ ] **Play Tanks** starts Tanks straight away, for everyone at the table.
+- [ ] **Play Tanks** starts Tanks straight away, for everyone at the table. Tanks' card says its
+      full name, Tank You for Being a Friend (two lines on a phone); its tile and strip say Tanks.
 - [ ] **Play Jigsaw** takes everyone to the puzzle picker (Jigsaw's Game Setup): no I'm ready.
       Each person browses on their own; whoever taps Start puzzle starts it for everyone. Your
       own photo and Continue a puzzle still work from there.

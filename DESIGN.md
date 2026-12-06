@@ -274,9 +274,10 @@ Mahjong, River Game.
   Game Choice is still headed "Your table"). Decisions and pictures: `docs/design/table-setup/`.
   - **Game Choice** (no game picked): who's here (with the + to invite), then "Games", the tiles
     three across, then one card lying flat with the game's clip, its name, its one line and Game
-    Rules, and at the bottom a strip held up over the page with the game's name, its players line
-    and **Play <game>**, the page's main button. Tapping a tile changes only your own card and
-    strip: browsing is yours alone. Jigsaw is shown first; after a game, the game just played.
+    Rules (Tanks' card has its full name, Tank You for Being a Friend, while its tile and strip
+    say Tanks: user, 2026-12-06), and at the bottom a strip held up over the page with the game's
+    name, its players line and **Play <game>**, the page's main button. Tapping a tile changes
+    only your own card and strip: browsing is yours alone. Jigsaw is shown first; after a game, the game just played.
   - **Play** picks the game for the whole table, and everyone moves to Game Setup together (anyone
     who joins lands there too). **Tanks has no Game Setup**: Play Tanks starts it at once.
   - **Game Setup** (a game picked): the game's name as the heading, who's here (with the +), its

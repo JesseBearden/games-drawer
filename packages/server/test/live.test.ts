@@ -575,7 +575,7 @@ describe('live server: HTTP in production mode', () => {
     const hearts = await (await fetch(`${base}/hearts`)).text();
     expect(hearts).toContain('<title>Hearts · Games Drawer</title>');
     const alias = await (await fetch(`${base}/tankyouforbeingafriend`)).text();
-    expect(alias).toContain('<title>Tank You For Being A Friend · Games Drawer</title>');
+    expect(alias).toContain('<title>Tank You for Being a Friend · Games Drawer</title>');
     expect(await (await fetch(`${base}/`)).text()).toContain('<title>game</title>');
     expect(await (await fetch(`${base}/no-such-game`)).text()).toContain('<title>game</title>');
   });

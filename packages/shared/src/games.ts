@@ -16,8 +16,12 @@ export interface GameInfo {
   id: GameId;
   /** Short name for buttons and chat: "Tanks". */
   name: string;
-  /** Page title: "Tank You For Being A Friend". */
+  /** Page title: "Tank You for Being a Friend". */
   title: string;
+  /** The name at the top of its card on Game Choice, when that isn't `name`. Only Tanks has one:
+   *  its tile and strip say "Tanks", its card its full name (user, 2026-12-06: "The icon should
+   *  just say 'Tanks', but the card should have the full name"). */
+  cardName?: string;
   /** Its page: gamesdrawer.com/<slug>. */
   slug: string;
   /** Other addresses that lead to the same page. */
@@ -64,7 +68,8 @@ export const GAMES: GameInfo[] = [
   {
     id: 'tanks',
     name: 'Tanks',
-    title: 'Tank You For Being A Friend',
+    title: 'Tank You for Being a Friend',
+    cardName: 'Tank You for Being a Friend',
     slug: 'tanks',
     aliases: ['tankyouforbeingafriend', 'tank'],
     icon: '💥',

@@ -575,6 +575,10 @@
   width: 36px;
   height: 36px;
 }
+/* A long name (Tanks' card: "Tank You for Being a Friend") takes two lines on a phone, evened out. */
+.gc-name span {
+  text-wrap: balance;
+}
 .gc-line {
   font-size: var(--type-text);
 }
