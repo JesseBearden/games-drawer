@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { HeartsView } from '../packages/shared/src/hearts';
 import { expect, test } from './fixtures';
 import { createRoom, expectApart, expectHandFits, passThree } from './helpers';
 
@@ -16,6 +17,15 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   await expect(page.locator('.ct-slot .card').first()).toBeVisible({ timeout: 30_000 });
   await expectHandFits(page);
   await expectTagsApart(page);
+  // Held upright, the other players' tags are one line thick and 240 long (user, 2026-12-03), and
+  // yours is 264 × 48 beside Scores; every name is Note.
+  expect(await stage.evaluate((el) => [1, 2, 3, 0].map((p) => el.querySelector<HTMLElement>(`.ct-pos-${p}`)!).map((t) => `${t.offsetWidth}x${t.offsetHeight}`))).toEqual([
+    '32x240',
+    '240x32',
+    '32x240',
+    '264x48',
+  ]);
+  expect(await page.locator('#hearts-view .ct-seat .ct-nm').evaluateAll((els) => els.map((e) => getComputedStyle(e).fontSize))).toEqual(['15px', '15px', '15px', '15px']);
 
   // Sideways: the phone-on-its-side design; the hand re-centres, and the cards in the middle stay
   // clear of the player across.
@@ -39,4 +49,97 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
   await page.waitForTimeout(300);
   await expectHandFits(page);
+
+  // A short window held upright keeps the bar (only short and wider than tall is on its side; user,
+  // 2026-12-03): the table shrinks to fit under it, and the player across stays clear of the mic tab.
+  await page.setViewportSize({ width: 360, height: 500 });
+  await expect(stage).toHaveAttribute('data-design', 'small-upright');
+  await page.waitForTimeout(300);
+  const below = async (top: string, over: string) => {
+    const [a, b] = [(await page.locator(top).boundingBox())!, (await page.locator(over).boundingBox())!];
+    return a.y - (b.y + b.height);
+  };
+  await expect.poll(() => below('#hearts-view .ct-pos-2', '#btn-mic')).toBeGreaterThanOrEqual(0);
+  const box = (await stage.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(500.5);
+  await expectHandFits(page);
+  await expectTagsApart(page);
+});
+
+test('on a phone held sideways the Scores sheet’s heading keeps to the room between the tabs', async ({ page }) => {
+  await createRoom(page, 'Pip', 'hearts');
+  const scores = page.locator('#hearts-view .ct-scores');
+  const heading = page.locator('#hearts-view .ht-panel h2');
+  const close = page.locator('#hearts-view [data-act="close-scores"]');
+  // Held upright the sheet sits below the tabs, and its heading has the sheet's whole width.
+  await scores.click();
+  await expect(heading).toHaveCSS('max-width', 'none');
+  await close.click();
+
+  // A small phone on its side: the game runs to the top of the screen, so the sheet runs up level
+  // with the tabs, and its heading's box keeps between the mic tab and Messages, at least 6 from
+  // each (user, 2026-12-05: two winners' names ran under the mic tab). (A heading too long for
+  // that room takes a second line; no game here ends cheaply enough to show one.)
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(page.locator('#hearts-view .ct-stage')).toHaveAttribute('data-design', 'small-sideways');
+  await scores.click();
+  await expect(heading).toBeVisible();
+  const [h, mic, chat] = await Promise.all([heading, page.locator('#btn-mic'), page.locator('#btn-chat')].map(async (l) => (await l.boundingBox())!));
+  expect(h.x).toBeGreaterThanOrEqual(mic.x + mic.width + 6);
+  expect(h.x + h.width).toBeLessThanOrEqual(chat.x - 6);
+  await close.click();
+});
+
+test('on a small phone a long name on the Scores sheet stays Text and ends in "…", and the others keep their size', async ({ page }) => {
+  test.skip(!!process.env.E2E_BASE_URL, 'local only');
+  // Six hands played, so the sheet shows the last three. (Only what the page is shown changes:
+  // the game at the table goes on as it was.)
+  const hands = [
+    [3, 10, 13, 0],
+    [0, 26, 0, 0],
+    [13, 2, 5, 6],
+    [4, 4, 9, 9],
+    [0, 13, 13, 0],
+    [8, 5, 0, 13],
+  ];
+  const played = (v: HeartsView): HeartsView => {
+    const run = [0, 0, 0, 0];
+    const history = hands.map((h) => h.map((x, i) => (run[i] += x)));
+    return { ...v, history, seats: v.seats.map((s, i) => ({ ...s, score: run[i] })) };
+  };
+  const patch = (text: string) => {
+    try {
+      const frame = JSON.parse(text);
+      const fix = (m: { t: string; m?: { t: string; view: HeartsView } }) => (m.t === 'g' && m.m?.t === 'hearts' ? { ...m, m: { ...m.m, view: played(m.m.view) } } : m);
+      return JSON.stringify(frame.t === 'batch' ? { ...frame, msgs: frame.msgs.map(fix) } : fix(frame));
+    } catch {
+      return text;
+    }
+  };
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(typeof m === 'string' ? patch(m) : m));
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await createRoom(page, 'Maximilian Ross', 'hearts');
+  await page.locator('#hearts-view .ct-scores').click();
+  const panel = page.locator('#hearts-view .ht-panel');
+  await expect(panel.locator('thead th.ht-h:visible')).toHaveCount(3);
+
+  // A name on the sheet never shrinks (user, 2026-12-05: Just "…"). Yours is too long for its
+  // column, so it ends in "…" at Text; the computers' names beside it keep Text too, whole.
+  // (The computers' names are picked at random, but any of them fits: with these hands the names
+  // have 112.4 px, yours needs 127.3, and the longest computer's name, Sparky 3000, needs 100.1,
+  // 12 to spare. Measured 2026-12-05.)
+  const names = await panel.locator('tbody .pc-nm').evaluateAll((els) => els.map((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).textOverflow, e.scrollWidth > e.clientWidth]));
+  expect(names).toEqual([
+    ['16px', 'ellipsis', true],
+    ['16px', 'ellipsis', false],
+    ['16px', 'ellipsis', false],
+    ['16px', 'ellipsis', false],
+  ]);
+  // Nothing is wider than the sheet, and Close is in sight.
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.locator('#hearts-view [data-act="close-scores"]')).toBeInViewport({ ratio: 1 });
 });

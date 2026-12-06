@@ -37,7 +37,8 @@
    Felt laid flat on the table (not a button), in the player's own felt; whose turn it is is a band
    of sunflower round the tag. A tag is one of two kinds, set for each design further down:
      - a line: the name, its mark and the points on one line, "Sam · 5 pts" (the name may take two
-       lines; the tag is always tall enough for them);
+       lines, and the tag is tall enough for them; except on a phone held upright, where the other
+       players' tags are one line thick and a name never takes a second line);
      - a block: the name (one line or two) over the points.
    Either can run up the side of the table, the tops of the letters toward the screen's edge: the
    left one reads upward and the right one downward, mirror images, never a pinwheel. Only the
@@ -77,7 +78,9 @@
   line-height: 1.15;
 }
 /* The name: Text on one line, or Note when it's long (.ct-note), or two lines of Note when it's
-   longer still (.ct-two), ending in "…" only past two lines (cardTable.ts fitTagName). */
+   longer still (.ct-two), ending in "…" only past two lines (cardTable.ts fitTagName). On a phone
+   it starts at Note (below). Held upright it's always one line: it has whatever room the mark and
+   the points leave (they never shrink), and ends in "…" when that runs out. */
 #game .ct-nm {
   flex: 0 1 auto;
   min-inline-size: 0;
@@ -98,6 +101,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* On a phone (both small designs) the name is Note, and the computer's and away marks, which are
+   the name's size, with it (user, 2026-12-03: room to breathe). Tablets and computers keep Text. */
+#game [data-design^='small'] :is(.ct-in, .ct-nm) {
+  font-size: var(--type-note);
+}
 /* A computer player's small screen, or someone away's "zzz": always in view, after the name. */
 #game .ct-mark {
   display: inline-flex;
@@ -113,8 +121,7 @@
 #game .ct-mark .ct-zzz svg {
   width: 1.15em;
 }
-/* The points (and, while passing, Passed): Note, in full ink on the coloured felt. Points taken
-   this hand are bold. */
+/* The points: Note, in full ink on the coloured felt. Points taken this hand are bold. */
 #game .ct-score {
   flex: none;
   white-space: nowrap;
@@ -123,6 +130,17 @@
 }
 #game :is(.ct-taken, .ct-badge) {
   font-weight: 800;
+}
+/* Words for screen readers only, kept off the felt. On a tag: who has passed in Hearts, which the
+   felt shows as the sunflower band coming off (heartsView.ts). On the score sheet: the word in
+   each column's head ("Round 3"), which the sheet writes once, over the names (scoreSheet.ts). */
+#game .ct-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Lines. */
@@ -195,10 +213,19 @@
 #game .hearts-view:has(.ht-overlay:not([hidden])) .ct-status {
   visibility: hidden;
 }
+/* Once a suit is broken (Hearts, Spades: cardTable.ts brokenHtml), a mark: the suit and "broken",
+   in the line's near-white and bold but at Text, on a line of its own (20 tall) centred under
+   what's happening (user, 2026-12-03: at the end of the sentence it read as part of it). Each
+   design gives it room without moving the cards played (the four designs, below). */
+#game .ct-say {
+  display: block;
+}
 #game .ct-broken {
-  display: inline-flex;
+  display: flex;
+  justify-content: center;
   align-items: center;
   gap: 3px;
+  font-size: var(--type-text);
   white-space: nowrap;
 }
 #game .ct-broken .suit {
@@ -335,8 +362,9 @@
 
 /* ------------------------------------------------------------------ chips
 
-   A chip of cream felt laid on the table, in Note: a game's own piece of news (Spades' Us and
-   Them, Three Thirteen's Left over). Each game and design gives it its place, width and lines. */
+   A chip of cream felt laid on the table, in Note: a game's own piece of news (Dominoes' Ends add
+   up to). Each game and design gives it its place, width and lines. The bar (below) is the same
+   felt, long. */
 
 #game .ct-chip {
   border-radius: var(--corner-m);
@@ -364,46 +392,49 @@
 
 /* ------------------------------------------------------------------ the four designs
 
-   The tags' name room (max-inline-size) leaves room for the mark and the longest points
-   ("· 99 pts Passed"), so a name keeps its size all game. Pieces in the middle of the table move
-   down by half the spare height; your name, Scores and hand by all of it. */
+   The tags' name room (max-inline-size) leaves room for the mark and the longest points (set when
+   Hearts' longest was "· 99 pts Passed", and kept), so a name keeps its size all game. Not on a
+   phone held upright, where a name is one line and takes whatever room is left. Pieces in the
+   middle of the table move down by half the spare height; your name, Scores and hand by all of
+   it. Scores here is the one lying on the table (> .ct-scores): a table with the bar has it in the
+   bar, and moves your tag and a few more pieces its own way (the bar, below). */
 
 /* A phone held upright, 360 × 500. Everyone sits on their own side: the player across along the
-   top, the players on your left and right up the sides, all four tags one length (a line each,
-   264 long). Your name and Scores side by side over your hand. */
+   top, the players on your left and right up the sides. Their tags are one line thick, 32, and 240
+   long (user, 2026-12-03: they were 44 and 264, with room for a two-line name, and crowded the
+   table); the middle takes the room that frees, so the cards played are your hand's size. Your
+   name (264 × 48) and Scores side by side over your hand. */
 #game [data-design='small-upright'] .ct-pos-2 {
-  left: 48px;
+  left: 60px;
   top: 6px;
-  width: 264px;
-  height: 44px;
+  width: 240px;
+  height: 32px;
 }
+/* (Centred on the middle's height.) */
 #game [data-design='small-upright'] .ct-pos-1,
 #game [data-design='small-upright'] .ct-pos-3 {
   left: 4px;
-  top: calc(59px + var(--extra) / 2);
-  width: 44px;
-  height: 264px;
+  top: calc(65px + var(--extra) / 2);
+  width: 32px;
+  height: 240px;
 }
 #game [data-design='small-upright'] .ct-pos-3 {
-  left: 312px;
-}
-#game [data-design='small-upright'] .ct-seat .ct-nm {
-  max-inline-size: 111px;
+  left: 324px;
 }
 #game [data-design='small-upright'] .ct-mid {
-  left: 56px;
-  top: calc(56px + var(--extra) / 2);
-  width: 248px;
-  height: 270px;
+  left: 44px;
+  top: calc(44px + var(--extra) / 2);
+  width: 272px;
+  height: 282px;
 }
 #game [data-design='small-upright'] .ct-status {
   height: 45px;
 }
 #game [data-design='small-upright'] .ct-trick {
-  --cw: 64px;
-  --ch: 90px;
-  width: 208px;
-  height: 188px;
+  --cw: 70px;
+  --ch: 98px;
+  width: 226px;
+  height: 204px;
 }
 #game [data-design='small-upright'] .ct-pos-0 {
   left: 4px;
@@ -411,10 +442,7 @@
   width: 264px;
   height: 48px;
 }
-#game [data-design='small-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 136px;
-}
-#game [data-design='small-upright'] .ct-scores {
+#game [data-design='small-upright'] > .ct-scores {
   left: 276px;
   top: calc(332px + var(--extra));
   width: 80px;
@@ -481,7 +509,7 @@
 #game [data-design='small-sideways'] .ct-pos-0 .ct-nm {
   max-inline-size: 136px;
 }
-#game [data-design='small-sideways'] .ct-scores {
+#game [data-design='small-sideways'] > .ct-scores {
   left: 172px;
   top: calc(222px + var(--extra));
   width: 80px;
@@ -580,7 +608,7 @@
 #game [data-design='large-sideways'] .ct-pos-0 .ct-nm {
   max-inline-size: 150px;
 }
-#game [data-design='large-sideways'] .ct-scores {
+#game [data-design='large-sideways'] > .ct-scores {
   left: 448px;
   top: calc(320px + var(--extra));
   width: 96px;
@@ -643,7 +671,7 @@
 #game [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 172px;
 }
-#game [data-design='large-upright'] .ct-scores {
+#game [data-design='large-upright'] > .ct-scores {
   left: 406px;
   top: calc(501px + var(--extra));
   width: 96px;
@@ -658,58 +686,253 @@
   height: 143px;
 }
 
-/* The cards played, in a cross (phones upright and tablets upright; computers above, overlapping):
-   across at the top, yours at the bottom, left and right level between them. */
-#game [data-design='small-upright'] .ct-slot-0 {
-  left: 72px;
-  top: 98px;
-}
-#game [data-design='small-upright'] .ct-slot-1 {
-  left: 0;
-  top: 49px;
-}
-#game [data-design='small-upright'] .ct-slot-2 {
-  left: 72px;
-  top: 0;
-}
-#game [data-design='small-upright'] .ct-slot-3 {
-  left: 144px;
-  top: 49px;
-}
-#game [data-design='large-upright'] .ct-slot-0 {
+/* The cards played, in a cross (phones upright and tablets upright, the same size on both;
+   computers above, overlapping): across at the top, yours at the bottom, left and right level
+   between them. */
+#game :is([data-design='small-upright'], [data-design='large-upright']) .ct-slot-0 {
   left: 78px;
   top: 106px;
 }
-#game [data-design='large-upright'] .ct-slot-1 {
+#game :is([data-design='small-upright'], [data-design='large-upright']) .ct-slot-1 {
   left: 0;
   top: 53px;
 }
-#game [data-design='large-upright'] .ct-slot-2 {
+#game :is([data-design='small-upright'], [data-design='large-upright']) .ct-slot-2 {
   left: 78px;
   top: 0;
 }
-#game [data-design='large-upright'] .ct-slot-3 {
+#game :is([data-design='small-upright'], [data-design='large-upright']) .ct-slot-3 {
   left: 156px;
   top: 53px;
 }
 
+/* The mark once a suit is broken (the middle, above), in each design. The line keeps its room
+   whatever it says, so the cards played never move when the mark comes or for a long name.
+     - A phone upright, and tablets and computers on their side: the line's room is two lines (45).
+       While the mark shows it takes the second, and what's happening keeps to one: a long name
+       ends in "…" and the other words stay whole ("Bartholomew F… takes the trick"). Without
+       the mark the line is as ever, one line or two.
+     - A tablet upright: the middle is narrow but tall, so in Hearts and Spades (the games with a
+       trick) the line always has room for two lines and the mark's (65), and no name is cut. The
+       20 more come out of the room above the cards played, so they stay level with the side tags.
+     - A phone on its side: the line has room for one line and the middle none to spare, so the
+       mark sits right of the cards played, 16 from them and level with their middle, and the line
+       is as ever. */
+/* (One line: the words side by side, kept whole, with only the name able to shrink; pre keeps the
+   space between the name and the words after it.) */
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-say {
+  display: flex;
+  justify-content: center;
+  white-space: pre;
+}
+#game :is([data-design='small-upright'], [data-design='large-sideways']) .ct-say .pc-nw {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#game [data-design='large-upright'] .ct-mid:has(.ct-trick) .ct-status {
+  height: 65px;
+}
+#game [data-design='large-upright'] .ct-trick {
+  margin-top: 20px;
+}
+/* (The trick's box runs from 159 to 329 across the middle, and from 1.5 to 113.5 down it.) */
+#game [data-design='small-sideways'] .ct-broken {
+  position: absolute;
+  left: 345px;
+  top: 57.5px;
+  translate: 0 -50%;
+}
+
+/* ------------------------------------------------------------------ the bar
+
+   A strip of cream felt laid on the table, 48 tall (a chip's felt: .ct-chip, above), that holds a
+   game's own news in cells and, at its right end, the one Scores button (user, 2026-12-05):
+   Spades' Us and Them, Three Thirteen's what's wild and Left over. Only a table whose game gives it
+   cells has a bar (cardTable.ts TableParts.bar). Its stage is marked .ct-has-bar, and every rule
+   that moves a shared piece for the bar is scoped to that, so Hearts and Dominoes are as they were
+   without it. (The rules for the bar's own pieces need no marking: they're only ever in a bar.)
+     - The cells share the bar's width evenly, their words centred both ways, 4 in from their
+       sides. After each cell is a hairline of ink at 22% that stops 8 short of the bar's top and
+       bottom: one between cells, and one before Scores.
+     - A cell of two lines has the news in Text, bold, over what it's about in Note ("Us 120" over
+       "3 of 7 won"). A cell of one line is the news alone, centred, or, where a game lays it so,
+       what it's about and then the news on one baseline, 5 apart ("Left over: 14 pts": Three
+       Thirteen on a phone held sideways).
+     - Scores is the same button as on any table, 40 tall and 4 in from the bar's top, bottom and
+       right end: 80 wide on a phone held upright, 68 on its side, 88 on tablets and computers.
+     - Your tag goes under the bar (beside it on a computer, where the smallest window has no
+       height to spare for one over the other). On a phone, held either way, it's one slim line,
+       32 tall and as wide as the bar, like the other players' tags on a phone held upright: the
+       name, then "· points", centred, the name taking what the line leaves and ending in "…"
+       (cardTable.ts oneLineName: nothing to fit). On a tablet or a computer it's 48 tall, as
+       before the bar, and its name is fitted as every tag's is: Text, then Note, then two lines
+       of Note (each game sets its room). It's 10 below the bar on a phone and 12 on a tablet, so
+       on your turn a little table shows between the bar and the sunflower band (5).
+   Each design, in its own px (e is the spare height, --extra):
+     - A phone held upright: the bar at 4, 292 + e, 352 wide; your tag at 4, 350 + e, 352 × 32.
+       The middle is 41 + e/2 to 290 + e/2 (249 tall, not 282) and the side tags start at 45 +
+       e/2, centred on it (while you bid in Spades it's 41 to 290 + e: Spades, below). Your hand
+       doesn't move.
+     - A phone on its side: the bar at 4, 204 + e, 260 wide; your tag at 4, 262 + e, 260 × 32:
+       the column left of your hand, which starts 12 further right, at 272, and is 364 wide (not
+       260 and 376), so the cells have room for Spades' longest words. Nothing else moves.
+     - A tablet held upright: the bar at 98, 441 + e, 404 wide (as wide as your tag and Scores
+       were together); your tag at 98, 501 + e, 404 × 48. The middle is 353 tall (not 413) and the
+       side tags start at 198 + e/2 (not 228), level with the cards played as before.
+     - A computer: your tag at 12, 320 + e, 260 × 48, and the bar beside it at 284, 404 wide.
+       Nothing else moves. */
+
+#game .ct-bar {
+  display: flex;
+  align-items: stretch;
+  height: 48px;
+}
+#game .ct-cell {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin-right: 1px;
+  padding-inline: 4px;
+  text-align: center;
+}
+/* (The hairline after it, in the 1 px it keeps.) */
+#game .ct-cell::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: -1px;
+  bottom: 8px;
+  width: 1px;
+  background: rgb(17 40 117 / 0.22);
+}
+#game .ct-main {
+  font-size: var(--type-text);
+  font-weight: 800;
+}
+#game .ct-sub {
+  font-size: var(--type-note);
+  font-weight: 400;
+}
+#game .ct-bar .ct-scores {
+  flex: none;
+  align-self: center;
+  width: 88px;
+  height: 40px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 4px;
+  padding: 0;
+}
+#game [data-design='small-upright'] .ct-bar .ct-scores {
+  width: 80px;
+}
+#game [data-design='small-sideways'] .ct-bar .ct-scores {
+  width: 68px;
+}
+
+/* A phone held upright. */
+#game .ct-has-bar[data-design='small-upright'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(45px + var(--extra) / 2);
+}
+#game .ct-has-bar[data-design='small-upright'] .ct-mid {
+  top: calc(41px + var(--extra) / 2);
+  height: 249px;
+}
+#game .ct-has-bar[data-design='small-upright'] .ct-bar {
+  left: 4px;
+  top: calc(292px + var(--extra));
+  width: 352px;
+}
+#game .ct-has-bar[data-design='small-upright'] .ct-pos-0 {
+  left: 4px;
+  top: calc(350px + var(--extra));
+  width: 352px;
+  height: 32px;
+}
+
+/* A phone on its side. (Your tag is a line here, not a block: the name and points side by side.)
+   The bar and your tag are 12 wider than the column left of the hand is without the bar, and the
+   hand 12 narrower, so Spades' cells have room for "Them −120". */
+#game .ct-has-bar[data-design='small-sideways'] .ct-bar {
+  left: 4px;
+  top: calc(204px + var(--extra));
+  width: 260px;
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 {
+  left: 4px;
+  top: calc(262px + var(--extra));
+  width: 260px;
+  height: 32px;
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-hand {
+  left: 272px;
+  width: 364px;
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 .ct-in {
+  flex-wrap: nowrap;
+  justify-content: center;
+  padding: 0 10px;
+  text-align: center;
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 .ct-score {
+  flex-basis: auto;
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 .ct-score::before {
+  content: '· ';
+}
+#game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 .ct-nm {
+  max-inline-size: none;
+}
+
+/* A tablet held upright. */
+#game .ct-has-bar[data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(198px + var(--extra) / 2);
+}
+#game .ct-has-bar[data-design='large-upright'] .ct-mid {
+  height: 353px;
+}
+#game .ct-has-bar[data-design='large-upright'] .ct-bar {
+  left: 98px;
+  top: calc(441px + var(--extra));
+  width: 404px;
+}
+#game .ct-has-bar[data-design='large-upright'] .ct-pos-0 {
+  width: 404px;
+}
+
+/* A computer. */
+#game .ct-has-bar[data-design='large-sideways'] .ct-pos-0 {
+  left: 12px;
+  width: 260px;
+}
+#game .ct-has-bar[data-design='large-sideways'] .ct-bar {
+  left: 284px;
+  top: calc(320px + var(--extra));
+  width: 404px;
+}
+
 /* ------------------------------------------------------------------ Spades
 
-   Spades is laid out as Hearts is, with the same places for the tags, the trick, your hand and
-   Scores. What it has of its own:
+   Spades is laid out as Hearts is, with the same places for the tags, the trick and your hand,
+   and the bar (above). What it has of its own:
      - The bid buttons: Nil, then 1 to 13, in the middle of the table while it's your turn to bid
        (there's no trick yet), under the line asking how many tricks you'll take. White felt with
        cobalt numbers, as every button but the one main button is; 44 px square where there's
        room. Five across (Nil two wide) held upright, seven across held sideways.
-     - Us and Them: a chip of cream felt laid on the table for each team, with the team's score,
-       its bags once it has any, and once play starts the tricks it has won of those it bid. On a
-       phone held sideways they sit in the middle's top-left corner, under the player across; on
-       tablets and computers, in the table's top-left corner. On a phone held upright there's no
-       room for both in one corner at Note, so Us takes the middle's top-left corner and Them its
-       top-right one, mirror images, each a line narrower (a question for the user).
+     - Us and Them: a cell each in the bar, the team's score over the tricks it has won of those
+       it bid once play starts ("Us 120" over "3 of 7 won"; one line before that). On tablets and
+       computers its bags follow the score, in Note, once it has any ("Us 120 · 2 bags"); on a
+       phone they're left to the score sheet (user, 2026-12-05).
      - A player's tag says their bid ("Bid 3", or "Nil") and, once play starts, the tricks they've
        won: "Bid 3 · 2 won". Each tag keeps room for the longest, "Bid 13 · 13 won", so where
-       that's longer than Hearts' points the name's room is a little less (below). */
+       that's longer than Hearts' points the name's room is a little less (below). On a phone held
+       upright, and on your own tag on a phone held sideways, the name has what the line leaves,
+       so a long one ends in "…" sooner than in Hearts (accepted for now, user 2026-12-03). */
 
 /* (A tag with nothing after the name yet: no "· ".) */
 #game .ct-score:empty {
@@ -735,92 +958,47 @@
   padding: 0;
 }
 
-#game .ct-teams {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  pointer-events: none;
+/* A team's bags, after its score in the bar: Note, regular. Not on a phone. */
+#game .ct-bags {
+  font-size: var(--type-note);
+  font-weight: 400;
 }
-/* (A chip each: .ct-chip above.) */
-#game .ct-team {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 4px;
-  padding: 4px 6px;
-}
-#game .ct-team-score {
-  font-weight: 800;
-}
-/* Two lines: "Us 120 · 2 bags", then "3 of 5 won". */
-#game .ct-team-bags::before {
-  content: '· ';
-}
-#game .ct-team-won {
-  flex-basis: 100%;
+#game [data-design^='small'] .ct-bags {
+  display: none;
 }
 
-/* A phone held upright: Us in the middle's top-left corner and Them in its top-right one, each
-   between the player across's card and the card of the player beside it, on three lines. */
-#game [data-design='small-upright'] .ct-teams {
-  left: 52px;
-  top: calc(54px + var(--extra) / 2);
-  width: 256px;
-  flex-direction: row;
-  justify-content: space-between;
+/* A phone held upright: the cards played and the line fill the middle exactly (204 and 45 of its
+   249), with no gap between them. */
+#game .spades-view [data-design='small-upright'] .ct-mid {
+  gap: 0;
 }
-#game [data-design='small-upright'] .ct-team {
-  width: 92px;
-  justify-content: center;
-  text-align: center;
-}
-#game [data-design='small-upright'] .ct-team > * {
-  flex-basis: 100%;
-}
-#game [data-design='small-upright'] .ct-team-bags::before {
-  content: none;
-}
-/* The buttons sit at the foot of the middle, clear of the chips. */
+/* While you bid, the question and the buttons sit in the middle of the felt between the player
+   across and the bar, with 8 between the buttons (user, 2026-12-05: bidding looked very crowded on
+   a phone, the buttons hard against your tag under empty felt) and 8 between the question and
+   them. The middle runs from 3 under the tag across to 2 above the bar, all the height to spare
+   included (its top stays at 41, not 41 + e/2: there's no trick to centre yet), so the felt above
+   the question and below the buttons stays even: 27 and 26 from the tag and the bar at the
+   design's own size, and half of any height to spare more each. Five columns of 44, Nil two wide
+   (below). */
 #game [data-design='small-upright'] .ct-mid:has(.ct-bids:not([hidden])) {
-  justify-content: flex-end;
+  top: 41px;
+  height: calc(249px + var(--extra));
+  justify-content: center;
+  gap: 8px;
 }
 #game [data-design='small-upright'] .ct-bids {
   grid-template-columns: repeat(5, 44px);
+  gap: 8px;
 }
 
-/* A phone on its side: Us over Them in the middle's top-left corner, left of the trick. While
-   you bid, the question and the buttons sit to the right of them. */
-#game [data-design='small-sideways'] .ct-teams {
-  left: 76px;
-  top: calc(52px + var(--extra) / 2);
-}
-#game [data-design='small-sideways'] .ct-team {
-  width: 150px;
-}
-#game .ct-stage[data-design='small-sideways'][data-phase='bidding'] .ct-mid {
-  padding-left: 154px;
-}
+/* A phone on its side: while you bid, the question and the buttons sit in the middle. */
 #game [data-design='small-sideways'] .ct-bids {
   grid-template-columns: repeat(7, 42px);
 }
 
-/* Tablets and computers: Us over Them in the table's top-left corner, as wide as the side tags. */
-#game [data-design='large-sideways'] .ct-teams {
-  left: 12px;
-  top: 6px;
-}
-#game [data-design='large-sideways'] .ct-team {
-  width: 150px;
-}
+/* Tablets and computers. */
 #game [data-design='large-sideways'] .ct-bids {
   grid-template-columns: repeat(7, 44px);
-}
-#game [data-design='large-upright'] .ct-teams {
-  left: 12px;
-  top: 8px;
-}
-#game [data-design='large-upright'] .ct-team {
-  width: 160px;
 }
 #game [data-design='large-upright'] .ct-bids {
   grid-template-columns: repeat(5, 44px);
@@ -832,38 +1010,42 @@
 }
 
 /* The names' room beside "Bid 13 · 13 won" (and a computer's mark), where that's longer than
-   Hearts' points: a long name takes its second line a little sooner, and never shrinks mid-game. */
-#game .spades-view [data-design='small-upright'] .ct-pos-2 .ct-nm,
+   Hearts' points: a long name takes Note or its second line a little sooner, and never changes size
+   mid-game. Your own tag's room is what its width with the bar leaves beside "· Bid 13 · 13 won"
+   (110): 240 inside less that and the 6 between, 124, on a computer; 384 less the same, 268, on a
+   tablet. (Not where a name is one line and has what the line leaves: a phone held upright, and
+   your own tag on a phone held sideways.) */
 #game .spades-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
   max-inline-size: 106px;
 }
-#game .spades-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 128px;
-}
 #game .spades-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
-  max-inline-size: 148px;
+  max-inline-size: 124px;
 }
 #game .spades-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 164px;
+  max-inline-size: 268px;
 }
 
 /* ------------------------------------------------------------------ Three Thirteen
 
-   Three Thirteen is laid out as Hearts and Spades are, with the same places for the tags, your
-   hand and Scores. What it has of its own:
-     - The middle: which round and what's wild (Text, in the near-white of words on the table),
-       then the pile (a felt card back, how many are left on a white chip) and the top discard
-       side by side, the line saying what's happening, and Go out under it when you can (the one
-       main button). The pile you can take from, or the discards you can throw the lifted card
-       on, has a band of sunflower. Nothing in the middle moves when Go out comes and goes: it
-       keeps to the top of its room (to the right of the piles on a phone held sideways).
-     - Left over: a chip (.ct-chip) with the points still loose in your hand, "Left over: 25 pts",
-       mint once it's "All in melds", as the cards in a meld are tinted. It's 136 wide everywhere,
-       room for three figures: held upright (phone or tablet), at the foot of the middle over your
-       tag; on a phone held sideways, left of the piles; on a computer, left of your tag, as tall
-       as it.
+   Three Thirteen is laid out as Hearts and Spades are, with the same places for the tags and your
+   hand, and the bar (above) as Spades has it. What it has of its own:
+     - The middle: the pile (a felt card back, how many are left on a white chip) and the top
+       discard side by side, the line saying what's happening, and Go out under it when you can
+       (the one main button). The pile you can take from, or the discards you can throw the lifted
+       card on, has a band of sunflower. Nothing in the middle moves when Go out comes and goes:
+       it keeps to the top of its room (to the right of the piles on a phone held sideways). The
+       piles are level with the side tags; on a phone held upright, with the line under them,
+       centred between the player across and the bar.
+     - The bar's cells: what's wild over the round ("7s are wild" over "Round 5 of 11"; on a phone
+       held upright a face rank is its letter, "Qs are wild", since "Queens are wild" doesn't fit:
+       user, 2026-12-05), then the points still loose in your hand ("14 pts" over "left over"),
+       mint once it's "All in melds", as the cards in a meld are tinted. Left over stays in its
+       place, empty, when there's nothing to say (watching, between rounds), so the bar never
+       changes shape. A phone held sideways has room for one cell: Left over, on one line ("Left
+       over: 14 pts"), and the round and what's wild stay over the piles (Text, in the near-white
+       of words on the table: "Round 5 of 11 · 7s are wild").
      - A player's tag says their points, or "Went out" during everyone's last turn. That's
-       shorter than Hearts' longest ("99 pts Passed"), so a name has more room (below).
+       shorter than Hearts' longest was ("99 pts Passed"), so a name has more room (below).
      - Your hand can be put in any order (.ct-arrange, above); the card you just took from the
        discards wears a "Taken" sticker, and the card that would go out has a band of sunflower. */
 
@@ -885,6 +1067,10 @@
 #game .ct-wild::before {
   content: ' · ';
   font-weight: 400;
+}
+/* (Only on a phone held sideways: everywhere else the round and what's wild are in the bar.) */
+#game .tt-view .ct-stage:not([data-design='small-sideways']) .ct-round {
+  display: none;
 }
 #game .ct-piles {
   display: flex;
@@ -908,7 +1094,9 @@
   left: 0;
   display: block;
 }
-/* The pile: one of the user's felt card backs, which has its own border and corners. */
+/* The pile: one of the user's felt card backs, filling the card's box. The art has its own edge
+   and corners, a touch rounder than the card's, so its shadow (a face-up card's) is drawn around
+   the art instead: .felt-back in cards.css. */
 #game .ct-back {
   background: none;
   box-shadow: none;
@@ -922,6 +1110,15 @@
   box-shadow:
     0 0 0 3px var(--sunflower),
     var(--lift-2);
+}
+/* On the pile the band and its lift are the card's, as on the discards. The art's own shadow
+   would fall on the band, so it's off, and the band's colour fills the card's corners where the
+   art's rounder ones leave a sliver. */
+#game .ct-pile.can-take .ct-back {
+  background: var(--sunflower);
+}
+#game .ct-pile.can-take .felt-back {
+  filter: none;
 }
 @media (hover: hover) {
   #game .ct-pile.can-take:hover .card {
@@ -954,21 +1151,35 @@
 #game .tt-view .ct-action {
   flex: none;
 }
-#game .ct-left {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 136px;
-  height: 28px;
-  padding: 0 8px;
-  pointer-events: none;
+/* Go out only ever shows with the one-line "Your turn: you can go out!" (threeThirteenView.ts
+   statusHtml), so while it does, the line is as tall as its words and Go out sits right under
+   them. On the smallest computer window it would otherwise run onto the row of your tag and the
+   bar. (Not on a phone held sideways, where Go out is right of the piles.) */
+#game .tt-view .ct-stage:not([data-design='small-sideways']) .ct-mid:has(.ct-action:not([hidden])) .ct-status {
+  height: auto;
 }
-#game .ct-left b {
-  font-weight: 800;
-}
+/* Left over, in the bar: mint felt as far as the cell goes once it's all in melds. Its label
+   comes both ways (threeThirteenView.ts leftOver): under the points, or before them on one line
+   on a phone held sideways. */
 #game .ct-left.ct-done {
   --fc: var(--mint);
   background: var(--mint) var(--mint-img) 0 0 / var(--paper-size);
+}
+#game .ct-left-side,
+#game [data-design='small-sideways'] .ct-left-under {
+  display: none;
+}
+#game [data-design='small-sideways'] .ct-left-side {
+  display: block;
+}
+/* What's wild: a face rank in full ("Queens are wild"), or by its letter on a phone held upright
+   ("Qs are wild"). */
+#game .ct-short,
+#game [data-design='small-upright'] .ct-long {
+  display: none;
+}
+#game [data-design='small-upright'] .ct-short {
+  display: inline;
 }
 /* Cards already in a meld: tinted mint all over (a strip of green along the bottom looked like the
    table cutting the cards off). The tint shows on the strip of each overlapped card. (Before, not
@@ -990,25 +1201,23 @@
     var(--lift-2);
 }
 
-/* A phone held upright: the round on one line, the piles (the trick's size) under it, the line
-   and Go out; Left over at the foot of the middle, over your tag. */
+/* A phone held upright: the piles (your hand's size, as the cards played are in Hearts and
+   Spades), the line and Go out. The piles start 47 into the middle, which with the line's two
+   rows under them leaves as much felt above them (50, from the player across) as below the line
+   (49, to the bar). */
 #game .tt-view [data-design='small-upright'] .ct-mid {
-  padding-top: 6px;
+  padding-top: 47px;
 }
 #game [data-design='small-upright'] .ct-piles {
-  --cw: 64px;
-  --ch: 90px;
+  --cw: 70px;
+  --ch: 98px;
   gap: 32px;
   margin-bottom: 4px;
 }
-#game [data-design='small-upright'] .ct-left {
-  left: 112px;
-  top: calc(298px + var(--extra) / 2);
-}
 
 /* A phone on its side: the middle is wide and short, so the round, the piles (your hand's size)
-   and the line are one above the other, with Left over to the left of the piles and Go out to
-   their right, mirror images. */
+   and the line are one above the other, with Go out to the right of the piles. Left over is the
+   bar's one cell, on one line. */
 #game .tt-view [data-design='small-sideways'] .ct-mid {
   gap: 6px;
 }
@@ -1023,14 +1232,25 @@
   left: 343px;
   top: 44px;
 }
+#game [data-design='small-sideways'] .ct-round-cell {
+  display: none;
+}
 #game [data-design='small-sideways'] .ct-left {
-  left: 85px;
-  top: calc(104px + var(--extra) / 2);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  column-gap: 5px;
+}
+/* (Alone in the bar, it starts at the bar's rounded end.) */
+#game [data-design='small-sideways'] .ct-left.ct-done {
+  border-radius: var(--corner-m) 0 0 var(--corner-m);
 }
 
 /* Tablets and computers on their side: the piles your hand's size, in the column between the side
-   tags; Left over to the left of your tag, as tall as it and Scores. */
+   tags, 38 into the middle: level with them. */
 #game .tt-view [data-design='large-sideways'] .ct-mid {
+  padding-top: 38px;
   gap: 4px;
 }
 #game [data-design='large-sideways'] .ct-piles {
@@ -1039,24 +1259,12 @@
   gap: 40px;
   margin-bottom: 6px;
 }
-#game [data-design='large-sideways'] .ct-left {
-  left: 12px;
-  top: calc(320px + var(--extra));
-  height: 48px;
-}
 
-/* Tablets upright: the round on two lines (the middle is narrow and tall), the piles your hand's
-   size, the line and Go out; Left over at the foot of the middle, over your tag. */
-/* (Down far enough that the piles are level with the side tags.) */
+/* Tablets upright: the piles your hand's size, the line and Go out, the piles 88 into the middle:
+   level with the side tags. */
 #game .tt-view [data-design='large-upright'] .ct-mid {
-  padding-top: 72px;
+  padding-top: 88px;
   gap: 10px;
-}
-#game [data-design='large-upright'] .ct-round > * {
-  display: block;
-}
-#game [data-design='large-upright'] .ct-wild::before {
-  content: none;
 }
 #game [data-design='large-upright'] .ct-piles {
   --cw: 88px;
@@ -1064,26 +1272,21 @@
   gap: 44px;
   margin-bottom: 6px;
 }
-#game [data-design='large-upright'] .ct-left {
-  left: 232px;
-  top: calc(465px + var(--extra) / 2);
-}
 
 /* The names' room beside the longest points ("· 999 pts", or "· Went out"; and a computer's or
    someone away's mark): more than in Hearts and Spades, so a long name keeps to one line more
-   often, and never shrinks mid-game. (Lines only: on a block the points have a line of their own.) */
-#game .tt-view [data-design='small-upright'] .ct-seat .ct-nm,
+   often, and never shrinks mid-game. Your tag's room moves with its width at a table with the bar
+   (260 on a computer, 24 less than Hearts'; 404 on a tablet, 104 more). (Lines only: on a block
+   the points have a line of their own. Not where a name has what the line leaves: a phone held
+   upright, and your own tag on a phone held sideways.) */
 #game .tt-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
   max-inline-size: 140px;
 }
-#game .tt-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 165px;
-}
 #game .tt-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
-  max-inline-size: 185px;
+  max-inline-size: 161px;
 }
 #game .tt-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 201px;
+  max-inline-size: 305px;
 }
 
 /* ------------------------------------------------------------------ Dominoes
@@ -1096,8 +1299,8 @@
        runs from below the player across to above your tag. Under the board, only when there's
        news, the line ("Nothing fits: draw a tile"), and Draw a tile when you have to.
      - Ends add up to: a chip (.ct-chip), with the tiles left to draw on a second line in a game
-       with a boneyard (two or three players). 136 wide, as Three Thirteen's Left over is, and in
-       its places: held upright (phone or tablet) at the foot of the middle, over your tag, the
+       with a boneyard (two or three players). 136 wide (as Three Thirteen's Left over was before
+       the bar): held upright (phone or tablet) at the foot of the middle, over your tag, the
        board stopping short of it; on a computer, left of your tag and as tall as it. On a phone
        held sideways the middle is too short to share, so it's right of your tiles, which are a
        size smaller there (as before the fixed table: user, 2026-11-22).
@@ -1105,7 +1308,9 @@
        seven, and shrink evenly once there are more than fit (a hand only grows by drawing).
      - A player's tag says their points and tiles ("120 pts · 7 tiles"); yours leaves out the
        tiles (they're right there). The longest, "· 250 pts · 14 tiles", is longer than Hearts'
-       points, so a name has a little less room where they share a line (below).
+       points, so a name has a little less room where they share a line (below). On a phone held
+       upright the name has what the line leaves, so a long one ends in "…" sooner than in Hearts
+       (accepted for now, user 2026-12-03).
      - After a hand you can put the sheet away and look at the board: Scores becomes Back to
        scores (.ct-scores-back, above). */
 
@@ -1337,8 +1542,8 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
    foot of the middle over your tag (the board stops short of it: one line's room, or two with the
    boneyard; all of the middle between hands, when there's no chip). Seven tiles 44 wide. */
 #game .dominoes-view [data-design='small-upright'] .ct-mid {
-  top: 56px;
-  height: calc(270px + var(--extra));
+  top: 44px;
+  height: calc(282px + var(--extra));
   padding-bottom: 34px;
 }
 #game .dominoes-view [data-design='small-upright']:has(.dm-bone) .ct-mid {
@@ -1432,19 +1637,16 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
 
 /* The names' room beside the longest a tag says: "· 250 pts · 14 tiles" on the other players'
    lines (and a computer's or someone away's mark), only "· 250 pts" on yours, as in Three
-   Thirteen. (Lines only: on a block the points have a line of their own.) On a phone the other
-   players' lines keep 8 px at their ends, as the side ones always have, not the across one's 10:
-   99 px is room for an 11-letter word like "Bartholomew" in Note. */
+   Thirteen. (Lines only: on a block the points have a line of their own. Not on a phone held
+   upright, where a name has what the line leaves.) On a phone the other players' lines keep 8 px
+   at their ends, as the side ones always have, not the across one's 10: on its side 99 px is
+   room for an 11-letter word like "Bartholomew" in Note. */
 #game .dominoes-view [data-design='small-upright'] .ct-pos-2 .ct-in,
 #game .dominoes-view [data-design='small-sideways'] .ct-pos-2 .ct-in {
   padding-inline: 8px;
 }
-#game .dominoes-view [data-design='small-upright'] .ct-seat .ct-nm,
 #game .dominoes-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
   max-inline-size: 99px;
-}
-#game .dominoes-view [data-design='small-upright'] .ct-pos-0 .ct-nm {
-  max-inline-size: 165px;
 }
 #game .dominoes-view [data-design='large-sideways'] .ct-pos-0 .ct-nm {
   max-inline-size: 185px;

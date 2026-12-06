@@ -22,10 +22,11 @@ import './jigsaw.css';
 import './tanks.css';
 import './felt.css';
 import type { MemberInfo } from '@tank/shared';
-import { cardHtml, fitOneLine, fitScoreTable, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
+import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
-import { leftOver, ttCardHtml } from './threeThirteenView';
-import { teamChipHtml } from './spadesView';
+import { leftOver, ttCardHtml, wildCellHtml } from './threeThirteenView';
+import { teamCellHtml } from './spadesView';
+import { barHtml as cardBarHtml } from './cardTable';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
@@ -398,7 +399,7 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Scores, and Back to scores',
-        about: 'The one Scores button beside your name at a card table. After a hand, while you look at the board with the sheet put away (Dominoes), it’s the main button: Back to scores, on two lines, in the same place and size (80 × 48 here, as on a phone held upright).',
+        about: 'The one Scores button at a card table: beside your name (Hearts, Dominoes), or at the right end of the card table’s bar (Spades, Three Thirteen: 40 tall there, below). After a hand, while you look at the board with the sheet put away (Dominoes), it’s the main button: Back to scores, on two lines, in the same place and size (80 × 48 here, as on a phone held upright).',
         from: `CardTable.scoresButton() in cardTable.ts. ${copiedFrom('cardTable.ts (the button, sized as its design places it)')}`,
         copied: true,
         stage: 'ds-baize',
@@ -572,7 +573,7 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Whose turn it is',
-        about: 'A band of sunflower round the tag.',
+        about: 'A band of sunflower round the tag. While Hearts passes cards it’s on everyone who still has to pass, and comes off as each one passes (no tag says “Passed”).',
         from: 'Built by seatNameHtml() in heartsView.ts; the tag around it is copied from the card games’ views.',
         copied: true,
         stage: 'ds-baize hearts-view',
@@ -642,24 +643,25 @@ GROUPS.push(
     title: 'Chips and notes',
     specs: [
       {
-        title: 'A score chip',
-        about: 'Spades: each team’s score, its bags once it has any, and once play starts the tricks it has won of those it bid. A chip of cream felt laid flat (.ct-chip, the same as Three Thirteen’s Left over); on the table each design gives it a width, and on a phone held upright its parts take a line each.',
-        from: 'Built by teamChipHtml() in spadesView.ts; the chips around it are copied from spadesView.ts.',
+        title: 'The card table’s bar',
+        about:
+          'Spades and Three Thirteen: a strip of cream felt (the chip’s), 48 tall, holding the game’s own news in cells that share its width, a hairline after each, and Scores at its right end, 40 tall. A cell’s news is Text, bold, over what it’s about in Note. Spades: Us and Them, the bags after the score on tablets and computers only. Three Thirteen: what’s wild and the round, then what’s left over in your hand, mint once it’s all in melds. Here at a tablet’s and computer’s size: 404 wide, Scores 88 (cardTable.css places it per design, and on a phone held upright “Queens” is “Qs”).',
+        from: 'Built by barHtml() in cardTable.ts, teamCellHtml() in spadesView.ts, and wildCellHtml() and leftOver() in threeThirteenView.ts; the cells around them are copied from spadesView.ts and threeThirteenView.ts.',
         copied: true,
-        stage: 'ds-baize',
-        html: `<div class="ct-teams"><div class="ct-chip ct-team">${teamChipHtml('Us', { score: 120, bags: 0, bid: 4, tricks: 3 }, 'playing')}</div><div class="ct-chip ct-team">${teamChipHtml('Them', { score: 85, bags: 2, bid: 5, tricks: 1 }, 'playing')}</div></div>`,
-        parts: [{ label: 'Score chip', sel: '.ct-team', text: [['Score', '.ct-team-score'], ['Tricks', '.ct-team-won']], corner: '' }],
-      },
-      {
-        title: 'A status chip',
-        about: 'Three Thirteen: the points still loose in your hand, mint once it’s all in melds (as the cards in a meld are tinted). The same cream chip as Spades’ Us and Them, 136 px wide on the table, room for three figures.',
-        from: 'Built by leftOver() in threeThirteenView.ts; the chip around it is copied from threeThirteenView.ts.',
-        copied: true,
-        stage: 'ds-baize',
-        html: `<div class="ds-row">${[leftOver({ plan: { melds: [], loose: [], points: 135 }, phase: 'playing', cards: ['AS0'] }), leftOver({ plan: { melds: [], loose: [], points: 0 }, phase: 'playing', cards: ['AS0'] })]
-          .map((c) => `<div class="ct-chip ct-left${c!.done ? ' ct-done' : ''}">${c!.html}</div>`)
+        stage: 'ds-baize ds-cardbar',
+        wide: true,
+        html: `<div class="ds-row">${[
+          `<div class="ct-cell ct-us">${teamCellHtml('Us', { score: 120, bags: 2, bid: 7, tricks: 3 }, 'playing')}</div><div class="ct-cell ct-them">${teamCellHtml('Them', { score: -120, bags: 9, bid: 13, tricks: 10 }, 'playing')}</div>`,
+          `<div class="ct-cell ct-round-cell">${wildCellHtml(10, 11, 12)}</div><div class="ct-cell ct-left">${leftOver({ plan: { melds: [], loose: [], points: 125 }, phase: 'playing', cards: ['AS0'] })!.html}</div>`,
+          `<div class="ct-cell ct-round-cell">${wildCellHtml(5, 11, 7)}</div><div class="ct-cell ct-left ct-done">${leftOver({ plan: { melds: [], loose: [], points: 0 }, phase: 'playing', cards: ['AS0'] })!.html}</div>`,
+        ]
+          .map((cells) => cardBarHtml(cells))
           .join('')}</div>`,
-        parts: [{ label: 'Status chip', sel: '.ct-left', text: [['Words', '']], corner: '' }],
+        parts: [
+          { label: 'Bar', sel: '.ct-bar', corner: '' },
+          { label: 'Cell', sel: '.ct-cell', text: [['News', '.ct-main'], ['Bags', '.ct-bags'], ['About', '.ct-sub']] },
+          { label: 'Scores', sel: '.ct-bar .ct-scores', text: [['Words', '']], corner: '' },
+        ],
       },
       {
         title: 'Ends add up to',
@@ -825,8 +827,8 @@ GROUPS.push(
     specs: [
       {
         title: 'A small score sheet',
-        about: 'One row per player, you first: the name with all the room it needs, the points each hand scored, then a bold Total. The hand just ended is darker. Phones show the last 3 hands.',
-        from: 'Built by scoreSheetHtml() in scoreSheet.ts, seatRows() and fitScoreTable() in heartsView.ts; the sheet around it is copied from heartsView.ts.',
+        about: 'One row per player, you first: the name with all the room it needs, the points each hand scored, then a bold Total. A name is one line of Text and is never shrunk; one too long for its column ends in “…”. The word (“Hand” or “Round”) is written once, over the names, and each column is headed by its number alone. The hand just ended is darker. Phones show the last 3 hands.',
+        from: 'Built by scoreSheetHtml() and seatRows() in scoreSheet.ts; the sheet around it is copied from heartsView.ts.',
         copied: true,
         stage: 'ds-baize',
         wide: true,
@@ -851,11 +853,11 @@ GROUPS.push(
         parts: [
           { label: 'Sheet', sel: '.ht-panel', text: [['Title', 'h2'], ['Small print', '.pc-small']], corner: '' },
           { label: 'Names', sel: '.ht-sheet tbody .ht-who', text: [['Name', '.pc-nm']] },
-          { label: 'Hand numbers', sel: '.ht-sheet thead th.ht-h', text: [['Words', '']] },
+          { label: 'Word over the names', sel: '.ht-sheet thead .ht-who', text: [['Word', '']] },
+          { label: 'Hand numbers', sel: '.ht-sheet thead th.ht-h', text: [['Numbers', '']] },
           { label: 'Points', sel: '.ht-sheet td.ht-h', text: [['Numbers', '']] },
           { label: 'Totals', sel: '.ht-sheet td.ht-tot', text: [['Numbers', '']] },
         ],
-        after: (stage) => fitScoreTable(stage),
       },
     ],
   },
@@ -894,7 +896,7 @@ GROUPS.push(
         stage: 'ds-baize hearts-view',
         html: `<button class="ct-pile ct-stock" type="button" aria-label="The pile"><span class="card ct-back">${feltBackHtml(12)}</span><span class="ct-count">42</span></button>`,
         parts: [
-          { label: 'Card back', sel: '.ct-back', skip: 'The back is the user’s art, with its own corners.' },
+          { label: 'Card back', sel: '.ct-back', corner: '', skip: 'A card’s corner is a share of its own width; the back is the user’s art, which fills the card with corners a touch rounder, and its shadow is a face-up card’s.' },
           { label: 'Count chip', sel: '.ct-count', text: [['Number', '']], corner: '' },
         ],
       },

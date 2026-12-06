@@ -57,7 +57,8 @@ was until its own fixes.
   than blending a white background away, which iPad Safari doesn't do inside scrolling pages.
   Never crop them; they keep their own shape.
 - **Home and the join page fit one screen:** their main button shows without scrolling on every
-  device, so sizes there follow the screen's height as well as its width.
+  device, so sizes there follow the screen's height as well as its width. The one exception is a
+  phone held sideways, where a way-in page may need a scroll (user, 2026-12-03).
 - **Never rotate a piece to change its orientation**, because its shadow would turn with it. Draw the
   vertical version instead, as with dominoes. (Writing can run sideways: see Dominoes on a phone.)
 - **Three corners** (user, 2026-11-27), so pieces of a kind are cut alike:
@@ -82,7 +83,7 @@ exactly one thing, so nobody has to guess.
 | Signal | It means |
 | --- | --- |
 | Cobalt | The main button (one per screen), the words on other buttons, links, something picked |
-| Sunflower | Whose turn it is |
+| Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass) |
 | Tomato | Something is off: mic muted, unread messages, mic blocked, leaving |
 
 The rest: paper (cream, the page), white, mat (grey), the green card table (`--baize`), dove
@@ -105,8 +106,10 @@ ours out like it. Add a colour when something needs it; each one needs its own f
   are all in it; the computers take the colours nobody has. They're sky, lilac, peach and
   mint first, then blush, kraft, white and dove. Never sunflower or butter (whose turn it is),
   tomato (something's off), cobalt (a button) or grass (it vanishes into the green table). In
-  a game whose turn it is shows as a band of sunflower round that person's tag. Ready on Your
-  table is a cobalt tick on the tag's corner.
+  a game whose turn it is shows as a band of sunflower round that person's tag. While Hearts
+  passes cards it's everyone's turn at once, so the band is on everyone who still has to pass and
+  comes off as each one does; no tag says "Passed" (user, 2026-12-03: a mark, not a word, which
+  also let the tags get shorter). Ready on Your table is a cobalt tick on the tag's corner.
 - **Talking shows as rings** of the tile's own colour rippling out from a person's tile: their
   name tag and seat on Your table and their name tag in every card game (user 2026-11-23), as
   round a Jigsaw pointer. With less motion asked for, it's one steady ring. Only a list (who's on
@@ -124,7 +127,15 @@ ours out like it. Add a colour when something needs it; each one needs its own f
   - Suits are classic red and black.
   - **Backs are the user's felt card backs**: 30 of them, `public/art/backs/back-01` to
     `back-30.webp`. A game picks one at random for the whole table, a new one each new game
-    (`CARD_BACK_COUNT`); maybe a chooser later.
+    (`CARD_BACK_COUNT`); maybe a chooser later. Each picture is cut tight to its card, with no
+    see-through border, so a pile is exactly the size of a face-up card beside it and sits square
+    on its place (user, 2026-12-05: the pile looked smaller than the card next to it, and off
+    centre). `scripts/card-backs.cjs` cuts all 30 from the two sheets in `scripts/art/`; a new
+    back goes on a sheet and through the script, never in by hand. A back casts the same shadow
+    as a face-up card (2026-12-05; it was a little heavier and wider). It's drawn from the art's
+    own shape (`.felt-back`), since the art's corners are a touch rounder than a card's and a
+    card's own shadow would stand off them; while the pile wears its sunflower band, the band
+    and lift are the card's own, exactly as on the discards.
 - **Dominoes are matte ceramic**: clean warm white, pressed-in pips, a crisp middle line.
 - **Illustrations** can use any colours they need, like skin tones.
 - **A colour is used by its name** (user, 2026-11-27). Nothing is typed in as a hex or rgb value
@@ -165,8 +176,20 @@ Mahjong.
   wrapped). On a name tag the name is Text; a long one shrinks to Note and no further, then takes
   a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
   both lines, so it keeps its size whoever sits down. Hearts', Spades', Three Thirteen's and
-  Dominoes' tables work this way now; Mahjong's tags and the score sheets still keep a name to one
-  line (`fitOneLine`, `fitScoreTable`) until they move to it. Names side by side share one size.
+  Dominoes' tables work this way now; Mahjong's tags still keep a name to one line
+  (`fitOneLine`) until they move to it. Names side by side share one size.
+  **A score sheet is a one-line place on purpose:** a name there is Text and is never shrunk;
+  one too long for its column ends in "…" (user, 2026-12-05, from pictures, over shrinking and
+  over two lines: 'Just "…"'). It only bites on phones narrower than about 390 px. Before, one
+  long name shrank every name on the sheet to 12 px and was still cut.
+  **The card table on a phone is the exception** (user, 2026-12-03, for room to breathe): a name
+  there is Note, not Text. Held upright, the tags are one line thick, so a name never takes a
+  second line: it uses whatever room the mark and the points leave and ends in "…" when that runs
+  out (an ordinary 15-letter name fits whole in Hearts; Spades and Dominoes write more after the
+  name and cut a long one sooner, to be eased later). Held sideways, a name is one line of Note,
+  then two. Your own tag under the bar (Spades and Three Thirteen) is one line thick on a phone
+  held either way, so your name there is one line and ends in "…"; on a tablet or a computer it
+  takes a second line like any other.
 - **No technical words** (server, connection, permission, sync, host, guest). When something goes
   wrong, say what to do: "Your mic is blocked." with a button: "Show me how".
 - **No emoji in the interface.** They look different on every device. People's own messages can
@@ -182,8 +205,8 @@ Mahjong.
 
   | Size | Pixels | For |
   | --- | --- | --- |
-  | Note, `--type-note` | 15 | a name tag's second line (points, You, Ready), scores, counts, times, small notes |
-  | Text, `--type-text` | 16 | sentences (on the way in too: a trial, user 2026-11-27), messages, boxes you type into, buttons, the name on a name tag |
+  | Note, `--type-note` | 15 | a name tag's second line (points, You, Ready), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
+  | Text, `--type-text` | 16 | sentences (on the way in too: a trial, user 2026-11-27), messages, boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
   | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box |
   | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading |
   | Heading, `--type-head` | 28, and 40 on a large layout | a page's heading (Your table, Start a table) |
@@ -198,7 +221,9 @@ Mahjong.
   little space between them. A guide, not a rule (user, 2026-11-27: the old "at least 48 px"
   wasn't something they asked for).
 - **Every screen works from a 360 px phone up to a desktop.** The page never scrolls sideways.
-- **On a phone, the main button is visible without scrolling.**
+- **On a phone, the main button is visible without scrolling.** The one exception is a way-in
+  page on a phone held sideways, which may need a scroll (user, 2026-12-03): with the name box
+  showing, Start a table's main button runs a little past the bottom at 700 × 360.
 
 ## 5. Motion
 
@@ -248,9 +273,17 @@ Mahjong.
 - **The way in keeps still from page to page** (user, 2026-11-20): home, Start a table and a
   table's invite page show the hands-and-puzzle picture at exactly the same size, and their buttons
   at the same width, so going from one to the next doesn't zoom. Each fits one screen, down to an
-  iPad mini on its side in Safari. Where a page scrolls, its felt moves with it, and it stops at
+  iPad mini on its side in Safari; a phone on its side may need a scroll (user, 2026-12-03). Where a page scrolls, its felt moves with it, and it stops at
   its ends instead of stretching past them: a phone shows black in that gap (2026-11-23), and a
   still felt behind it looked off.
+- **The words on the way in** (user, 2026-12-03): Start a table says what a table is, because a new
+  player doesn't know the word yet: "A table is your own private space to invite your friends to
+  play games, hang out and chat." From a game's page the game's name stands in for "games". A
+  centred sentence (home's welcome, a table you can't join) has its lines evened out; one that
+  starts at the left fills each line and only avoids a last word left on its own, since evening
+  out a left-hand sentence breaks it early and leaves a ragged edge. The foot of each page is just
+  the two links, Privacy · House rules: the line about chat being erased went, because those
+  pages say it, and more exactly.
 - **Typing on an iPad with a keyboard attached** (user, 2026-11-23): nothing moves, as in an
   app. Safari slides the whole page up whenever the box you pick sits where its little hovering
   bar comes or within 50 points above it, and a page can't stop that (we tried; putting it back
@@ -261,7 +294,16 @@ Mahjong.
   speech bubble; a tomato dot means unread messages) and the menu (three lines). **Invite and Help
   are in the menu**: once a game is going, few people invite anyone or look at Help. The game sits
   below the tabs, except on a phone held sideways, where it runs to the top and keeps its top
-  corners clear for them. A window under 500 px either way is as small as a phone, so it's laid
+  corners clear for them. Held sideways means 500 px tall or less and wider than tall: a short
+  window held upright keeps the bar, and the game shrinks to fit under it (user, 2026-12-03: in a
+  window 360 x 500 Hearts' top name tag sat under the mic tab). A card table's Scores sheet does
+  as the game does on a phone held sideways: it runs up under the tabs (that height is what lets
+  all four players fit above its button), and its heading keeps to the room between them, taking
+  a second line when it's too long for that room (user, 2026-12-05: "Jesse & Rusty Bolts win!"
+  had its J under the mic tab on a small phone). Names in it are never cut to make two fit on one
+  line. The rule goes by the screen, not by whether this sheet reaches the tabs, so a long
+  heading on a short sheet (Spades') wraps too (user, 2026-12-05: "fine to keep it simple for
+  now"). A window under 500 px either way is as small as a phone, so it's laid
   out exactly as a phone is, every phone style included (Tanks' slim top row and side controls
   held sideways, Messages over the game and closing after you send). Real phones and full-size
   screens are unchanged: what decides is touch only where touch matters (tapping a card to lift
@@ -282,8 +324,21 @@ Mahjong.
   for those: **a thin strip of kraft felt** lies between the menu's parts. Muting someone else
   just for you isn't offered there (user: it might confuse); it's still in a message's Mute.
 - **The menu and Game Rules have a header:** the title and Close on a raised strip of kraft felt.
-  Only the body under it scrolls, and on computers its scroll bar is a strip of kraft felt you
-  can drag, in a groove (Firefox gets plain kraft; phones and iPads show no bar).
+  Only the body under it scrolls.
+- **One scroll bar for the whole site** (user, 2026-12-05: "make that the standard everywhere
+  that we need a scrollbar. If we decide to change it in the future, it should change
+  everywhere"). On computers, wherever something scrolls: a raised strip of felt you can drag,
+  lying straight on the felt under it, with no groove (from pictures the user first picked
+  "Raised, wide groove"; on seeing it built, the same day: "Can you change it to no groove". It
+  began with Three Thirteen's end of a round, which always scrolls and showed the browser's
+  plain bar: "can we make it raised this time?"). The strip you drag is
+  kraft, or the sheet's own line felt where it has one (the menu's looks). What it lies on is
+  that place's own felt, so a sheet's corners stay round. The look is written once (the "scroll
+  bars" part of `felt.css`); a place may say only which felt its bar lies on and whether that
+  strip's outer corners are round, never its own sizes or shadows. Chrome can't give a scroll
+  bar a cast shadow, so it's raised by its lit top edge and shaded lower edge alone; it has no
+  hover look, and held down it sits 1 px lower. Firefox gets a plain strip; phones and iPads
+  show no bar. (The menu's older bar, a flat strip in a groove, is gone.)
 - **The message filter is in Messages:** a funnel beside its Close opens None / Hide / Block under
   the heading (user, 2026-11-25).
 - **Game tools stay on one row**, even on a 360 px phone (smaller text before a second row).
@@ -327,44 +382,55 @@ game's file, and so does anything where a game departs from these rules on purpo
     with felt round it; spare height becomes felt between the rows, never bigger gaps inside a
     piece. Inside a design every size is a plain number or a named value, with nothing worked out
     from the screen. Sheets that open over the table aren't scaled. Held sideways on a phone, your
-    tag (name over points) sits beside Scores, left of your hand.
+    tag and Scores sit left of your hand (how is under "Your name and Scores").
   - **Where the card games overlap they're one thing, not a copy each** (user, 2026-11-30): the
     table (`CardTable` in `cardTable.ts`: the stage, the four tags and their places, the line
     saying what's happening, your tag and the one Scores button, which becomes Back to scores
     while you look at the table after a hand, your hand, spread or dragged into a new order), where
     a pointer is in the design's px on a scaled table (`CardStage.point`: Three Thirteen's drag,
-    Dominoes' board), a chip of cream felt for a game's own news (`.ct-chip`: Spades' Us and
-    Them, Three Thirteen's Left over, Dominoes' Ends add up to), a sunflower sticker up a card's
+    Dominoes' board), a chip of cream felt for a game's own news (`.ct-chip`: Dominoes' Ends add
+    up to), the bar for a game with news all hand long (`.ct-bar`, the same cream felt: Spades
+    and Three Thirteen; see "Your name and Scores"), a sunflower sticker up a card's
     strip ("New", "Taken"), and the score sheet's box with what goes in it (`scoreSheet.ts`: the
     rows, you first and only the seats in the game; who the table is waiting for between hands;
     Ready; who won; the game-over buttons, with room for a game's own, like Dominoes' See the
     board). A game brings only what's its own: what lies in the middle, the control under the
     line, and any piece of its own on the table.
   - **Name tags** are felt laid flat on the table (they aren't buttons); whose turn it is gets
-    sunflower. **Every tag is the same size, whatever the name** (user, 2026-11-20): a long name
-    shrinks a little, then ends in "…". Tags never grow a third line: someone who dropped out
+    sunflower. **Every tag is the same size, whatever the name** (user, 2026-11-20); how a long
+    name fits is under How to write. Tags never grow a third line: someone who dropped out
     gets a small "zzz" after their name, and computer players a small computer screen; both stay
     in view when a long name is cut, and score sheets leave them off.
   - **Computer players** have made-up robot names (`ROBOT_NAMES`; never robots from films, shows
     or toys, and no two that look alike). No "Computer" or "Partner" label on the tag.
   - **Spades:** every tag is its player's own colour (the team colour went, user 2026-11-25:
     your partner is always the one across), and says their bid and, once play starts, the tricks
-    they've won ("Bid 3 · 2 won"). Us and Them are a chip of cream felt each: the score, the
-    team's bags once it has any, and once play starts the tricks it has won of those it bid ("3 of
-    5 won"). Held sideways on a phone, they sit in the middle's top-left corner, under the player
-    across; on tablets and computers, in the table's top-left corner. Held upright on a phone
-    there's no room for both in that corner at Note, so for now Us takes the middle's top-left
-    corner and Them its top-right one (2026-11-30, waiting for the user's say). While it's your
+    they've won ("Bid 3 · 2 won"). Until a player has bid, their tag says only their name (user,
+    2026-12-05: "Bidding…" on all four tags helped make bidding look very crowded on a phone; the
+    sunflower band and the line already say whose turn it is). Us and Them are the bar's two
+    cells (user, 2026-12-05; they were a chip each in the table's corners, where the eye had to
+    leave the cards to find them): the score ("Us 120") and, once play starts, under it the
+    tricks the team has won of those it bid ("3 of 5 won"). On tablets and computers the score
+    line also says the team's bags once it has any ("Us 120 · 2 bags"); a phone leaves them out,
+    since they're on the score sheet, one tap away behind Scores. While it's your
     turn to bid, the bid buttons (Nil, then 1 to 13, plain white buttons) sit in the middle under
-    "How many tricks will you take?": five across held upright, seven across held sideways.
-  - **Three Thirteen** (2026-11-30): in the middle, the round and what's wild ("Round 3 of 11 ·
-    5s are wild", Text, in the near-white of words on the table), then the pile (a felt card back
-    with its count on a white chip) beside the top discard, the line, and Go out under it when you
-    can. A tag says the player's points, or "Went out" during everyone's last turn. Left over is a
-    chip 136 px wide ("Left over: 25 pts", mint once it's "All in melds"): held upright, phone or
-    tablet, at the foot of the middle over your tag; on a phone held sideways, left of the piles,
-    with Go out to their right; on a computer, left of your tag and as tall as it. Its own
-    decisions are in [its file](docs/design/three-thirteen.md).
+    "How many tricks will you take?": five across held upright, seven across held sideways. Nil
+    stays first (user, 2026-12-05). Held upright on a phone, the question and the buttons sit in
+    the middle of the room between the player across and the bar, the buttons 8 px apart (user,
+    2026-12-05: they sat hard against your tag, with empty felt above the question).
+  - **Three Thirteen** (2026-11-30; the bar 2026-12-05): in the middle, the pile (a felt card
+    back with its count on a white chip) beside the top discard, level with the side players'
+    tags (on a phone held upright, in the middle of the room: user, 2026-12-05, "more centered
+    vertically"), then the line, and Go out right under it when you can. A tag says the player's
+    points, or "Went out" during everyone's last turn. The bar has two cells. The first says
+    what's wild over the round: "7s are wild" over "Round 5 of 11" ("Queens are wild" where it
+    fits, "Qs are wild" on a phone held upright, where it doesn't: user, 2026-12-05). The second
+    is Left over: "14 pts" over "left over", or "All in melds", which turns the cell mint; when
+    there's nothing to say (you're watching, or between rounds) the cell stays, empty, so nothing
+    moves. A phone held sideways has room for one cell, so there the round and what's wild stay
+    on a line over the piles ("Round 5 of 11 · 7s are wild", Text, in the near-white of words on
+    the table) and the bar says "Left over: 14 pts" on one line. Its own decisions are in [its
+    file](docs/design/three-thirteen.md).
   - **Dominoes** (2026-11-30): the middle is the board, which takes the spare height too (it's
     felt, so a taller table just gives the tiles more room); under it, only when there's news,
     the line and Draw a tile. A tag says the player's points and tiles ("120 pts · 7 tiles"),
@@ -374,22 +440,69 @@ game's file, and so does anything where a game departs from these rules on purpo
     your tiles, which are a size smaller there. Your tiles stand in a row and shrink evenly once
     more than fit. Its own decisions are in [its file](docs/design/dominoes.md).
   - **Other players' hands** aren't shown; the tags keep just the name and score.
-  - **Your name and Scores** sit side by side, the same height. There's only ever one Scores
-    button: after a hand, while you look at the board, it becomes a cobalt "Back to scores".
-  - **Score sheets** have one row per player (you first): the name with all the room it needs,
-    then the points each hand scored, then a narrow, bold Total. The hand just ended is darker.
-    Phones show the last 3 hands, bigger screens 8 (`scoreSheet.ts`).
+  - **Your hand is a straight row.** A hand fanned a touch, like a real hand of cards, was tried
+    in Hearts and Spades and dropped (user, 2026-12-03).
+  - **"Broken"** (Hearts once hearts are broken, Spades once spades are): the suit and the word
+    "broken", at Text, on a line of its own under the line saying what's happening (user,
+    2026-12-03: at the end of that sentence it read as "smashed together"). The cards played
+    never move for it. On a phone held upright, and on tablets and computers on their side, the
+    line has room for two lines: the mark takes the second, and while it shows what's happening
+    keeps to one, a long name ending in "…" ("Bartholomew … takes the trick"). On a tablet held
+    upright the middle is narrow but tall, so the line has room for two lines and the mark, and
+    no name is cut. On a phone held sideways the line has room for one line only, so the mark
+    sits right of the cards played, level with their middle. Someone watching without a seat
+    doesn't see it.
+  - **Your name and Scores** come one of two ways, and a game uses the one that fits its news.
+    There's only ever one Scores button either way: after a hand, while you look at the board, it
+    becomes a cobalt "Back to scores".
+    - **Side by side, the same height** (Hearts and Dominoes): your tag, then Scores. These
+      games have little to say between hands, so nothing else joins them. The bar was tried in
+      both and dropped (user, 2026-12-05: "I don't think the bar is working there").
+    - **The bar** (Spades and Three Thirteen, user 2026-12-05; `.ct-bar`, `TableParts.bar`): one
+      strip of cream chip felt, 48 tall, holding the game's news in equal cells with a hairline
+      between them, and Scores at its right end (40 tall; 80 wide on a phone held upright, 68
+      held sideways, 88 on tablets and computers). A cell is one or two lines: the main thing in
+      bold Text, the detail under it in Note. These games have news all hand long (the teams'
+      scores and tricks; what's wild and what you're stuck with), and it used to sit in chips in
+      the table's corners, away from your cards. Where the bar goes:
+      - *A phone held upright:* across the table (352 wide) over your tag, which is a slim tag
+        one line thick (32) and as wide as the bar, 10 px under it.
+      - *A phone held sideways:* left of your hand (260 wide) over the same slim tag; your hand
+        gives up 12 px to it.
+      - *A tablet held upright:* 404 wide over your usual tag (48 tall, as wide as the bar),
+        12 px under it.
+      - *A computer:* there's no height to spare, so your tag (260 wide) and the bar (404 wide)
+        share the row over your hand, tag first (user, 2026-12-05: "beside in that case").
+
+      The felt between the bar and your tag (10 px on phones, 12 on bigger screens) is there
+      for your tag's sunflower ring, which is 5 wide: the ring never touches the bar. A game
+      that takes the bar works out the longest thing each cell can say and makes sure it fits in
+      all four designs (`expectBarFits` in `e2e/helpers.ts` checks the words stay inside their
+      cells); where it can't fit, the words get shorter, as "Qs are wild" does, before anything
+      shrinks.
+  - **Score sheets** have one row per player (you first): the name with all the room that's left
+    (one line of Text; a long one ends in "…", see How to write), then the points each hand
+    scored, then a narrow, bold Total. The hand just ended is darker.
+    Phones show the last 3 hands, bigger screens 8 (`scoreSheet.ts`). **The word is written
+    once:** "Hand" or "Round" sits over the names, and each column is headed by its number alone
+    ("Round 1 2 3 … 8 Total"), in Note. With the word over every column, eight rounds left the
+    names no room and the totals ran off the sheet on a computer (user, 2026-12-05: "that looks
+    wrong"). Mahjong's sheet takes the same heads at its own pinned sizes.
   - **On a phone, every card and tile game** (user, 2026-11-22 for Dominoes, 2026-11-25 for
     Hearts, Spades and Three Thirteen): everyone sits on their own side of the table.
     The players on your left and right have their tags turned on their side up the edges (the
     tops of the letters toward the screen's edge, so left reads upward and right downward:
     mirror images, never a pinwheel), the player across is one line along the top, and your own
-    tag (in Dominoes) leaves out your tile count. Held upright, every tag is one line, and
-    Dominoes' Ends add up to (like Three Thirteen's Left over) sits above your name; held
-    sideways, the side tags are two lines (name, then the score), and your tag sits beside Scores,
-    left of your hand (Three Thirteen's Left over is a chip left of the piles; Dominoes' tiles are
-    a size smaller there, with Ends add up to on their right). On tablets and computers the side
-    players' tags lie flat at the sides, as before.
+    tag (in Dominoes) leaves out your tile count. Held upright, every tag is one line; the other
+    players' are 32 thick and 240 long in every game (user, 2026-12-03: they were 44 thick, with
+    room for a two-line name, and 264 long, and crowded the table; the room that freed lets the
+    cards played in the middle be 70 x 98, as on a tablet held upright), yours is the height of
+    Scores in Hearts and Dominoes and the slim tag under the bar in Spades and Three Thirteen;
+    and Dominoes' Ends add up to sits above your name; held sideways, the side tags are two lines
+    (name, then the score), and your tag sits left of your hand: beside Scores in Hearts and
+    Dominoes (Dominoes' tiles are a size smaller there, with Ends add up to on their right),
+    under the bar in Spades and Three Thirteen. On tablets and computers the side players' tags
+    lie flat at the sides, as before.
 ## Where things live
 
 - **`packages/client/src/felt.css`** (loaded last): the felt colours, sheets, shadows and heights,

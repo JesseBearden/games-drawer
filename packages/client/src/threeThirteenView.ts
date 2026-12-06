@@ -1,7 +1,6 @@
 import './cardTable.css';
 import { CARD_SOUNDS } from './audio';
 import { isJoker, isWild, ttSuit, type GameServerMessage, type TTCard, type TTSeatView, type ThreeThirteenView } from '@tank/shared';
-import { fitScoreTable } from './heartsView';
 import { cardFaceSvg, feltBackHtml, type Rank, type Suit } from './paperArt';
 import { patchHtml, syncKeyed } from './dom';
 import { escapeHtml, nameHtml } from './html';
@@ -20,9 +19,13 @@ const ARRANGE_ECHO_MS = 1500;
 /** How far a press has to move (on screen) before it's a drag rather than a tap. */
 const DRAG_PX = 8;
 
-/** "3s", "10s", "Jacks"… */
-export function wildName(rank: number): string {
-  return rank === 11 ? 'Jacks' : rank === 12 ? 'Queens' : rank === 13 ? 'Kings' : `${rank}s`;
+/**
+ * "3s", "10s", "Jacks"…; `short`, a face rank by its letter: "Js", "Qs", "Ks" (user, 2026-12-05:
+ * on a phone held upright, where "Queens are wild" doesn't fit the bar's cell).
+ */
+export function wildName(rank: number, short = false): string {
+  if (rank < 11) return `${rank}s`;
+  return short ? `${'JQK'[rank - 11]}s` : ['Jacks', 'Queens', 'Kings'][rank - 11];
 }
 
 /**
@@ -38,11 +41,22 @@ export function ttCardHtml(c: TTCard, round: number, extra = '') {
 }
 
 /**
- * Which round, and what's wild, over the piles: "Round 3 of 11 · 5s are wild". Two pieces, so a
- * design can lay them on one line or two (cardTable.css).
+ * Which round, and what's wild, over the piles: "Round 3 of 11 · 5s are wild". Only on a phone
+ * held sideways, whose bar has room for one cell: everywhere else they're in the bar
+ * (wildCellHtml), and cardTable.css hides this line.
  */
 export function roundLineHtml(round: number, rounds: number, wild: number): string {
   return `<span class="ct-round-n">Round ${round} of ${rounds}</span><b class="ct-wild">${wildName(wild)} are wild</b>`;
+}
+
+/**
+ * What's wild and which round, the bar's first cell (safe HTML): "7s are wild" over "Round 5 of
+ * 11". A face rank comes both ways, "Queens" and "Qs", and cardTable.css shows the short one on a
+ * phone held upright only. (Not on a phone held sideways, where they're over the piles instead.)
+ */
+export function wildCellHtml(round: number, rounds: number, wild: number): string {
+  const name = wild > 10 ? `<span class="ct-long">${wildName(wild)}</span><span class="ct-short">${wildName(wild, true)}</span>` : wildName(wild);
+  return `<b class="ct-main">${name} are wild</b> <span class="ct-sub">Round ${round} of ${rounds}</span>`;
 }
 
 /**
@@ -55,16 +69,21 @@ export function seatLine(s: Pick<TTSeatView, 'score' | 'out'>): string {
 }
 
 /**
- * The Left over chip (safe HTML): the points still loose in your hand ("Left over: 25 pts"), or
- * "All in melds" (`done`, which turns the chip mint, like the cards in a meld). Nothing when you're
- * watching or between rounds.
+ * Left over, the bar's last cell (safe HTML): the points still loose in your hand, "25 pts" over
+ * "left over", or on a phone held sideways "Left over: 25 pts" on one line (the label comes both
+ * ways, and cardTable.css shows the one the design uses); or "All in melds" (`done`, which turns
+ * the cell mint, like the cards in a meld). Nothing when you're watching or between rounds: the
+ * cell stays where it is, empty.
  */
 export function leftOver(v: Pick<ThreeThirteenView, 'plan' | 'phase' | 'cards'>): { html: string; done: boolean } | null {
   if (!v.plan || v.phase !== 'playing' || !v.cards.length) return null;
   const n = v.plan.points;
-  // (One piece inside the chip, so the space after "Left over:" isn't lost.)
-  return n ? { html: `<span>Left over: <b>${n} ${n === 1 ? 'pt' : 'pts'}</b></span>`, done: false } : { html: '<span><b>All in melds</b></span>', done: true };
+  if (!n) return { html: '<b class="ct-main">All in melds</b>', done: true };
+  return { html: `<span class="ct-sub ct-left-side">Left over:</span> <b class="ct-main">${n} ${n === 1 ? 'pt' : 'pts'}</b> <span class="ct-sub ct-left-under">left over</span>`, done: false };
 }
+
+/** The bar's cells (cardTable.ts TableParts.bar): what's wild and the round, then Left over, said aloud when it changes. */
+const BAR_CELLS = '<div class="ct-cell ct-round-cell"></div><div class="ct-cell ct-left" aria-live="polite"></div>';
 
 /**
  * The line saying what's happening (safe HTML). Kept to two lines on the narrowest table, a phone
@@ -97,7 +116,7 @@ export function revealHtml(v: ThreeThirteenView): string {
   return html + '</ul>';
 }
 
-/** The middle of the table: the round and what's wild, then the pile and the discards side by side. */
+/** The middle of the table: the round and what's wild (on a phone held sideways), then the pile and the discards side by side. */
 const MIDDLE_HTML = `
           <div class="ct-round"></div>
           <div class="ct-piles">
@@ -107,17 +126,17 @@ const MIDDLE_HTML = `
 
 /**
  * Three Thirteen on the fixed card table (cardTable.ts), as Hearts and Spades are: one of four
- * designs, scaled to fit the screen. The pile and the discards are in the middle, under the
- * round and what's wild; Go out is under the line when you can; what's left over in your hand is a
- * chip on the table. Drag cards to arrange them; tap one to lift it, and tap it again (or the
- * discards) to throw it away.
+ * designs, scaled to fit the screen. The pile and the discards are in the middle; Go out is under
+ * the line when you can; what's wild, the round and what's left over in your hand are in the
+ * table's bar (the round and what's wild over the piles on a phone held sideways). Drag cards to
+ * arrange them; tap one to lift it, and tap it again (or the discards) to throw it away.
  */
 export class ThreeThirteenTable implements View {
   readonly landscape = false;
   readonly helpHtml =
     '<p>Round 1 deals 3 cards, round 2 deals 4, up to 13. Jokers are always wild, and so is the card matching the number dealt (3s in round 1, Kings in round 11). Wild cards wear a small star.</p>' +
     '<p>On your turn, tap the pile or the discards to take a card. Then tap a card to lift it, and tap it again to throw it away (not the card you just took from the discards).</p>' +
-    '<p>Make sets (three or more of a kind) and runs (three or more in a row in one suit, Ace low). Cards already in a meld are tinted green, and the Left over chip on the table shows the points left over (what you’d score if the round ended now). When everything but one card fits, <b>Go out</b> lights up; everyone else then gets one last turn.</p>' +
+    '<p>Make sets (three or more of a kind) and runs (three or more in a row in one suit, Ace low). Cards already in a meld are tinted green, and Left over, beside Scores, shows the points left over (what you’d score if the round ended now). When everything but one card fits, <b>Go out</b> lights up; everyone else then gets one last turn.</p>' +
     '<p>Drag your cards to arrange them however you like. Leftover cards count against you: Aces 1, number cards their number, J/Q/K 10, jokers 20. Lowest total after 11 rounds wins.</p>';
   private el = $('threethirteen-view');
   private view: ThreeThirteenView | null = null;
@@ -130,8 +149,8 @@ export class ThreeThirteenTable implements View {
   /** The order you just dropped your cards into, until the server's answer shows it. */
   private arranged: { order: TTCard[]; until: number } | null = null;
   /**
-   * The table every card game shares (cardTable.ts): the round and the piles in the middle, Go
-   * out under the line, and the Left over chip on the table.
+   * The table every card game shares (cardTable.ts): the piles in the middle, Go out under the
+   * line, and what's wild, the round and Left over in the bar.
    */
   private table: CardTable;
 
@@ -141,7 +160,7 @@ export class ThreeThirteenTable implements View {
       {
         middle: MIDDLE_HTML,
         under: '<button class="pc-btn pc-btn-main ct-action" data-act="go-out" type="button" hidden>Go out</button>',
-        pieces: '<div class="ct-chip ct-left" aria-live="polite"></div>',
+        bar: BAR_CELLS,
       },
       () => this.layoutHand(),
     );
@@ -220,7 +239,9 @@ export class ThreeThirteenTable implements View {
     // shows nothing.
     this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat]));
 
+    // What's wild and the round: in the bar, or over the piles on a phone held sideways (cardTable.css shows the one the design uses).
     patchHtml(this.q('.ct-round'), roundLineHtml(v.round, v.rounds, v.wild));
+    patchHtml(this.q('.ct-round-cell'), wildCellHtml(v.round, v.rounds, v.wild));
     const mine = this.myTurn();
     this.q('.ct-stock').classList.toggle('can-take', mine && v.step === 'draw');
     this.q('.ct-count').textContent = String(v.stock);
@@ -245,10 +266,11 @@ export class ThreeThirteenTable implements View {
     goOut.hidden = !(mine && v.step === 'discard' && v.goOut);
     goOut.disabled = this.pending;
 
+    // Left over, in the bar: empty when there's nothing to say, but still there.
     const left = leftOver(v);
-    const chip = this.q('.ct-left');
-    patchHtml(chip, left?.html ?? '');
-    chip.classList.toggle('ct-done', !!left?.done);
+    const cell = this.q('.ct-left');
+    patchHtml(cell, left?.html ?? '');
+    cell.classList.toggle('ct-done', !!left?.done);
 
     this.table.status(statusHtml(v, !!this.lifted));
   }
@@ -446,7 +468,6 @@ export class ThreeThirteenTable implements View {
       actions,
     });
     patchHtml(box, html);
-    fitScoreTable(box);
   }
 
   private sounds(prev: ThreeThirteenView | null, v: ThreeThirteenView) {

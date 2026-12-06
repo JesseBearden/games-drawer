@@ -206,8 +206,9 @@ body.pad-mode #game .card.pad-cursor {
 #game .ht-table td {
   font-weight: 400;
 }
-/* Score sheets: one row per player. The name takes whatever room is left (one line; fitScoreTable
-   shrinks long ones, then "…"); each hand and the total get just the room their numbers need. */
+/* Score sheets: one row per player. The name takes whatever room is left: one line of Text, never
+   shrunk, and a long one ends in "…" (user, 2026-12-05: Just "…"). Each hand and the total get
+   just the room their numbers need. */
 #game .ht-sheet {
   table-layout: auto;
 }
@@ -217,13 +218,14 @@ body.pad-mode #game .card.pad-cursor {
   white-space: nowrap;
   text-align: center;
 }
-/* The hand numbers (and Total over the totals) are not yet Note (15 px): at Note, eight hands'
-   worth ("Hand 8", "Round 11") make the table wider than the sheet on a computer, and the totals
-   run off its edge. Even at this size, eight of Three Thirteen's "Round" columns leave the names
-   no room. To be worked out with the user (2026-11-28). */
+/* The heads are Note: the word ("Hand", "Round") once, over the names, then each column's number
+   alone ("Round 1 2 3 … 8 Total"), on every screen. With the word over every column, eight of
+   Three Thirteen's rounds left the names no room on a computer and ran the totals off the sheet
+   (user, 2026-12-05: "A fix for 3 13 would be great as that looks wrong"). With it written once,
+   eight columns leave a long name its full size. */
 #game .ht-sheet thead th {
   color: var(--ink-soft);
-  font-size: 0.75rem;
+  font-size: var(--type-note);
   font-weight: 800;
   vertical-align: bottom;
 }
@@ -238,6 +240,12 @@ body.pad-mode #game .card.pad-cursor {
   color: var(--ink);
   font-size: 1rem;
   font-weight: 800;
+}
+/* The word over the names sits at their right, so it reads straight into the numbers. */
+#game .ht-sheet thead .ht-who {
+  text-align: right;
+  color: var(--ink-soft);
+  font-size: var(--type-note);
 }
 #game .ht-sheet td.ht-h {
   color: var(--ink-soft);
@@ -263,10 +271,6 @@ body.pad-mode #game .card.pad-cursor {
 }
 @media (max-width: 600px) {
   #game .ht-sheet .ht-old {
-    display: none;
-  }
-  /* "9", not "Round 9": on a 320 px phone the word left no room for the names. */
-  #game .ht-sheet .ht-unit {
     display: none;
   }
 }
@@ -325,6 +329,7 @@ body.pad-mode #game .card.pad-cursor {
 #game .mahjong-view .ht-table {
   font-size: 14px;
 }
+/* (The word over the names is one of the heads, so it's this size too.) */
 #game .mahjong-view .ht-sheet thead th {
   font-size: 0.75rem;
 }
@@ -692,12 +697,20 @@ body.pad-mode #game .card.pad-cursor {
    the marks on the cards in your hand. What's here: the pile's card back, the wild star wherever
    a card is, and everyone's hand on the sheet between rounds.) */
 
-/* The pile's card back: one of the user's felt backs (feltBackHtml in paperArt.ts). */
+/* The pile's card back: one of the user's felt backs (feltBackHtml in paperArt.ts). Its shadow is
+   a face-up card's (--card-flat in felt.css), drawn around the art: the art's corners are a touch
+   rounder than the card's (up to 3px of 300), so a box-shadow would stand off them. A drop-shadow
+   can't spread and blurs twice as far as a box-shadow, so the blurs are halved and the 0.5px ring
+   is a tight dark blur. The ring goes first: each drop-shadow is cast by the ones before it too.
+   Matched to the face-up card by rendered pixels, 2026-12-05. (Off when you can take it, for the
+   card's band: cardTable.css.) */
 #game .felt-back {
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 1px 1px rgb(var(--shade) / 0.35)) drop-shadow(0 3px 5px rgb(var(--shade) / 0.2));
+  filter:
+    drop-shadow(0 0 0.4px rgb(var(--shade) / 0.8)) drop-shadow(0 1px 0.75px rgb(var(--shade) / 0.3))
+    drop-shadow(0 2px 2.5px rgb(var(--shade) / 0.14));
   user-select: none;
   -webkit-user-select: none;
 }

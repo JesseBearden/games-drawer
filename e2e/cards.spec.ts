@@ -37,6 +37,46 @@ test('a round’s end on a small phone: names have room, and Ready is in sight',
   expect(last.y + last.height).toBeLessThanOrEqual((await ready.boundingBox())!.y + 1);
 });
 
+test('a round’s end on a computer: names have room, and the totals stay on the sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await createRoom(page, 'Maximilian Ross', 'threethirteen');
+  const view = page.locator('#threethirteen-view');
+  await view.locator('.ct-scores').click();
+  const panel = view.locator('.ht-panel');
+  await expect(panel).toBeVisible();
+  // A whole game's sheet with everyone's hands above it: 11 rounds, so the last 8 show, one of
+  // them three figures. (With the word over every column, eight rounds left the names no room
+  // and ran the totals off the sheet, 2026-12-05.)
+  const scored = [
+    [13, 27, 12, 45, 0, 33, 41, 34, 0, 104, 22],
+    [0, 22, 39, 0, 27, 32, 0, 38, 51, 17, 0],
+    [14, 0, 19, 37, 31, 0, 39, 46, 8, 0, 63],
+    [13, 18, 0, 24, 35, 42, 28, 0, 29, 36, 15],
+  ];
+  const rows = ['Maximilian Ross', 'Beep Boop', 'Botley', 'Widget'].map((label, r) => {
+    let total = 0;
+    return { label, history: scored[r].map((x) => (total += x)), total };
+  });
+  await panel.evaluate((el, html) => {
+    el.innerHTML = '<h2>Round 11 done</h2><div style="height:420px"></div>' + html + '<div class="actions"><button class="pc-btn pc-btn-main" type="button">New game</button></div>';
+  }, scoreSheetHtml(rows, true, 'Round'));
+  await expect(panel.locator('thead th.ht-h:visible')).toHaveCount(8);
+
+  // The names have real room: a 15-letter name whole, at Text. (These tests hide scroll bars, so
+  // the sheet has 520 px of room here; a computer's bar leaves 500, and this still holds there.)
+  expect((await panel.locator('tbody .ht-who').first().boundingBox())!.width).toBeGreaterThan(150);
+  const name = panel.locator('tbody .pc-nm').first();
+  await expect(name).toHaveCSS('font-size', '16px');
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Nothing is wider than the sheet, and the totals end inside it.
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const over = await panel.evaluate((el) => {
+    const edge = el.getBoundingClientRect().left + el.clientLeft + el.clientWidth - parseFloat(getComputedStyle(el).paddingRight);
+    return Math.max(...Array.from(el.querySelectorAll('tbody .ht-tot'), (c) => c.getBoundingClientRect().right)) - edge;
+  });
+  expect(over).toBeLessThanOrEqual(1);
+});
+
 test('three buttons on a small phone leave everyone’s score in sight', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await createRoom(page, 'Dot', 'dominoes');

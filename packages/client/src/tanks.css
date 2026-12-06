@@ -261,8 +261,10 @@
 
 /* A phone held sideways: height is precious, width isn't (the whole battlefield leaves room at
    the sides), so the control strip runs down the right edge instead: move, Angle and Power one
-   row each, then Fire. The battlefield is framed to its left (tankView.stripInset). */
-@media (max-height: 500px) {
+   row each, then Fire. The battlefield is framed to its left (tankView.stripInset). Sideways
+   means short and wider than tall: a short window held upright keeps the controls along the
+   bottom (user, 2026-12-03; the same test as table.css and tankView.sideways). */
+@media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact) .touch {
     /* --strip-safe-r: an iPhone with its notch on the left side (tankView.fitSides). */
     inset: auto calc(8px + var(--strip-safe-r, var(--safe-r))) calc(8px + var(--safe-b)) auto;

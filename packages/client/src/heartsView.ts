@@ -3,11 +3,11 @@ import { CARD_SOUNDS } from './audio';
 import { suitOf, type Card, type GameServerMessage, type HeartsView as TableView, type PassDir } from '@tank/shared';
 import { patchHtml, syncKeyed } from './dom';
 import { escapeHtml, nameHtml } from './html';
-import { cardFaceSvg, suitSvg, SUIT_NAME, type Rank, type Suit } from './paperArt';
+import { cardFaceSvg, SUIT_NAME, type Rank, type Suit } from './paperArt';
 import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
-import { AWAY_SVG, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
+import { AWAY_SVG, brokenHtml, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
 // (Mahjong still takes these from here.)
 export { scoreSheetHtml, seatRows };
 
@@ -41,11 +41,6 @@ export function showTrick(root: HTMLElement, trick: readonly { seat: number; car
       here.map((t) => ({ key: t.card, className: cardClass(t.card, `played ${winner === t.seat ? 'winner' : ''}`), make: () => cardHtml(t.card) })),
     );
   }
-}
-
-/** Score sheets: the names (one line each) shrink to fit if they must, sharing one size, then "…". */
-export function fitScoreTable(root: HTMLElement) {
-  fitTogether([...root.querySelectorAll<HTMLElement>('.ht-sheet .ht-who .pc-nm')], 12);
 }
 
 /** Note, the smallest text there is (DESIGN.md), in px as this browser works it out. */
@@ -260,12 +255,16 @@ export class HeartsTable implements View {
 
     // Each player's own felt (the one their name has on Your table), name and points. No count of
     // the others' cards: everyone holds about the same number in a trick game, so the tag keeps
-    // just the name and score (the user, 2026-11-20).
-    this.table.tags(v.seats, v.seat, v.turn, (seat) => {
+    // just the name and score (the user, 2026-11-20). While passing it's everyone's turn at once,
+    // so the sunflower band is on everyone who still has to pass, you included, and comes off as
+    // each one passes: a mark, not the word "Passed" (user, 2026-12-03). The word stays on the tag
+    // for screen readers only.
+    const passing = v.phase === 'passing';
+    this.table.tags(v.seats, v.seat, passing ? (seat) => !v.seats[seat].passed : v.turn, (seat) => {
       const s = v.seats[seat];
-      const status = v.phase === 'passing' && s.passed ? ' <span class="ct-badge">Passed</span>' : '';
+      const passed = passing && s.passed ? '<span class="ct-unseen"> Passed</span>' : '';
       const taken = s.taken ? ` <span class="ct-taken">+${s.taken}</span>` : '';
-      return `${s.score} pts${taken}${status}`;
+      return `${s.score} pts${taken}${passed}`;
     });
 
     // Trick: each card sits toward the player who played it.
@@ -296,8 +295,9 @@ export class HeartsTable implements View {
     } else if (v.phase === 'handEnd') {
       text = 'Next hand coming up…';
     }
-    if (v.heartsBroken && v.phase === 'playing') text += ` <span class="ct-broken">${suitSvg('H')} broken</span>`;
-    this.table.status(text);
+    // Once hearts are broken, a mark under the line (cardTable.ts brokenHtml). Not for someone
+    // watching: their line is long, and in Spades they've never had it.
+    this.table.status(text, v.heartsBroken && v.phase === 'playing' && v.seat !== null ? brokenHtml('H') : '');
 
     this.renderHand();
     this.renderOverlay();
@@ -350,7 +350,6 @@ export class HeartsTable implements View {
       actions: v.phase === 'gameOver' ? gameOverActions(v.seat !== null) : this.scoresOpen ? CLOSE_SCORES_HTML : '',
     });
     patchHtml(box, html);
-    fitScoreTable(box);
   }
 
   // ------------------------------------------------------------------ sounds

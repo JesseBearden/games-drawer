@@ -5,7 +5,6 @@ import { bounds, clampCamera, feltOffset, fitBoard, ghostSpot, layoutSpots, limi
 import { focusForPad, type PadPress } from './gamepad';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
 import { nameHtml } from './html';
-import { fitScoreTable } from './heartsView';
 import { CardTable, stepCursor } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from './scoreSheet';
 import type { SafariGesture, ShellApi, View } from './views';
@@ -543,7 +542,6 @@ export class DominoesTable implements View {
         actions,
       }),
     );
-    fitScoreTable(box);
   }
 
   private sounds(prev: DominoesView | null, v: DominoesView) {

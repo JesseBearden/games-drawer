@@ -1,14 +1,14 @@
 import type { Page } from '@playwright/test';
 import type { ThreeThirteenView } from '../packages/shared/src/threeThirteen';
 import { expect, test } from './fixtures';
-import { createRoom, createTable, expectApart, expectClearOf, expectHandFits, ready, smallestWords, watchErrors } from './helpers';
+import { createRoom, createTable, expectApart, expectBarFits, expectClearOf, expectHandFits, ready, smallestWords, watchErrors } from './helpers';
 
 test('Three Thirteen: take a card, drag one to rearrange, and throw one away @smoke', async ({ page }) => {
   const errors = watchErrors(page);
   await createRoom(page, 'Tess', 'threethirteen');
   const view = page.locator('#threethirteen-view');
-  await expect(view.locator('.ct-round')).toContainText('Round 1 of 11');
-  await expect(view.locator('.ct-round')).toContainText('3s are wild');
+  // (In the bar, on a computer and a phone held upright.)
+  await expect(view.locator('.ct-round-cell')).toHaveText('3s are wild Round 1 of 11');
   const hand = view.locator('.ct-hand .card');
   await expect(hand).toHaveCount(3);
   // Round 1's dealer sits right of seat 0, so the first person at the table starts.
@@ -59,11 +59,17 @@ test('Three Thirteen: the table can choose 2 players, so only one computer joins
 
 const VIEW = '#threethirteen-view';
 
-/** The pieces on the table: the tags, Scores, the round, the piles, the line, Go out and Left over. None may lie on another. */
-const expectPiecesApart = (page: Page) => expectApart(page, `${VIEW} :is(.ct-seat, .ct-scores, .ct-round, .ct-pile, .ct-status, .ct-action, .ct-left)`);
+/**
+ * The pieces on the table: the tags, the bar (what's wild, Left over and Scores), the round over
+ * the piles (a phone held sideways), the piles, the line and Go out. None may lie on another.
+ */
+const expectPiecesApart = async (page: Page) => {
+  await expectApart(page, `${VIEW} :is(.ct-seat, .ct-bar, .ct-round, .ct-pile, .ct-status, .ct-action)`);
+  await expectBarFits(page, VIEW);
+};
 
 /** The pile's count, hanging off its corner, stays clear of everything but its own pile. */
-const expectCountClear = (page: Page) => expectClearOf(page, `${VIEW} .ct-count`, `${VIEW} :is(.ct-seat, .ct-round, .ct-discard, .ct-status, .ct-action, .ct-left)`);
+const expectCountClear = (page: Page) => expectClearOf(page, `${VIEW} .ct-count`, `${VIEW} :is(.ct-seat, .ct-round, .ct-discard, .ct-status, .ct-action, .ct-bar)`);
 
 /** Round 11: 13 cards dealt and the one you drew, a joker and a wild King among them. */
 const LONG_HAND = ['3H0', '4H0', '5H0', '6H0', '9C0', '9D1', '9S0', 'KS0', 'XR0', '2D0', '7C1', 'QD0', 'JS1', 'AH0'];
@@ -132,7 +138,7 @@ test('Three Thirteen fits a phone held either way: the piles and Left over clear
   const stage = page.locator(`${VIEW} .ct-stage`);
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
   await expect(page.locator(`${VIEW} .ct-status`)).toContainText('Your turn: take a card', { timeout: 20_000 });
-  await expect(page.locator(`${VIEW} .ct-left`)).toContainText(/Left over|All in melds/);
+  await expect(page.locator(`${VIEW} .ct-left`)).toHaveText(/\d+ pts?\s+left over|All in melds/, { useInnerText: true });
   await expectFits(page);
   // Sideways.
   await page.setViewportSize({ width: 711, height: 340 });
@@ -159,7 +165,7 @@ test('Three Thirteen’s last round fits a phone held either way: 13 cards and t
   await expect(page.locator(`${VIEW} .ct-action`)).toBeVisible();
   await expect(page.locator(`${VIEW} .ct-pos-2`)).toContainText('Went out');
   await expect(page.locator(`${VIEW} .ct-status`)).toHaveText('Last turn: you can go out!');
-  await expect(page.locator(`${VIEW} .ct-left`)).toHaveText('Left over: 1 pt');
+  await expect(page.locator(`${VIEW} .ct-left .ct-main`)).toHaveText('1 pt');
   for (const [w, h, design] of [
     [393, 711, 'small-upright'],
     [711, 340, 'small-sideways'],
@@ -168,6 +174,19 @@ test('Three Thirteen’s last round fits a phone held either way: 13 cards and t
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
     await expect(stage).toHaveAttribute('data-design', design);
+    // Held upright, what's wild is in the bar, a face rank by its letter, with "left over" under
+    // the points; on its side the round and what's wild are over the piles, and Left over is the
+    // bar's one cell, its label first.
+    if (design === 'small-upright') {
+      await expect(page.locator(`${VIEW} .ct-round-cell .ct-main`)).toHaveText('Ks are wild', { useInnerText: true });
+      await expect(page.locator(`${VIEW} .ct-left-under`)).toBeVisible();
+      await expect(page.locator(`${VIEW} .ct-round`)).toBeHidden();
+    } else {
+      await expect(page.locator(`${VIEW} .ct-round`)).toContainText('Kings are wild');
+      await expect(page.locator(`${VIEW} .ct-round-cell`)).toBeHidden();
+      await expect(page.locator(`${VIEW} .ct-left-side`)).toHaveText('Left over:');
+      await expect(page.locator(`${VIEW} .ct-left-side`)).toBeVisible();
+    }
     await expectFits(page);
     // The line keeps to the two lines it has room for.
     expect(await page.locator(`${VIEW} .ct-status`).evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `${w}x${h}`).toBe(true);
@@ -190,7 +209,10 @@ test('Three Thirteen is a fixed design scaled to the window, with no words under
   await expect(page.locator(`${VIEW} .ct-hand .card`)).toHaveCount(14);
   await expect(page.locator(`${VIEW} .ct-action`)).toBeVisible();
   await expectFits(page);
-  // A long name fits your tag on one line here.
+  // What's wild, in full, over the round, in the bar.
+  await expect(page.locator(`${VIEW} .ct-round-cell .ct-main`)).toHaveText('Kings are wild', { useInnerText: true });
+  await expect(page.locator(`${VIEW} .ct-round-cell .ct-sub`)).toHaveText('Round 11 of 11');
+  // A long name fits your tag on one line here, beside the bar.
   expect(await page.locator(`${VIEW} .ct-pos-0 .ct-nm`).evaluate((el) => el.scrollWidth <= el.clientWidth && !el.classList.contains('ct-two'))).toBe(true);
   // A laptop, as big as the design goes.
   await page.setViewportSize({ width: 1280, height: 800 });

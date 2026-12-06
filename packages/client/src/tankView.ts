@@ -520,10 +520,14 @@ export class TankView implements View {
     if (left > 20 && Math.abs(left - right) < 1 && angle === 90) view.style.setProperty('--strip-safe-r', '12px');
   }
 
-  /** Laid out as a phone held sideways: a phone, or a window as small as one (shell.ts, .compact). */
+  /**
+   * Laid out as a phone held sideways: a phone, or a window as small as one (shell.ts, .compact),
+   * that's short and wider than tall. A short window held upright isn't (user, 2026-12-03); the
+   * same test as table.css and tanks.css, so the notes and the slim row come and go together.
+   */
   private sideways() {
     const phoneLike = this.shell.device.small || !!document.getElementById('game')?.classList?.contains?.('compact');
-    return phoneLike && matchMedia('(max-height: 500px)').matches;
+    return phoneLike && matchMedia('(max-height: 500px) and (orientation: landscape)').matches;
   }
 
   showNote(html: string): boolean {

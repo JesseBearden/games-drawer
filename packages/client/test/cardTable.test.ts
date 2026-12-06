@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { CARD_DESIGNS, CARD_MAX_SCALE, CardStage, CardTable, cardDesignFor, cardTableHtml, designPoint, handSlot, handSpacing, moveCard, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
+const { barHtml, brokenHtml, CARD_DESIGNS, CARD_MAX_SCALE, CardStage, CardTable, cardDesignFor, cardTableHtml, designPoint, handSlot, handSpacing, lineHtml, moveCard, oneLineName, seatPos, stepCursor, tagSkeleton, TRICK_HTML } = await import('../src/cardTable');
 
 /**
- * The room a window gives the card table: the bar's 48 px come off the top, except in a window
- * under 500 px tall (a phone on its side), where the game runs to the top (table.css).
+ * The room a phone's window gives the card table: the bar's 48 px come off the top, except on its
+ * side (500 px tall or less, and wider than tall), where the game runs to the top (table.css). A
+ * short window held upright keeps the bar (user, 2026-12-03).
  */
-const room = (w: number, h: number) => [w, h < 500 ? h : h - 48] as const;
+const room = (w: number, h: number) => [w, h <= 500 && w > h ? h : h - 48] as const;
 
 /** Which fixed design the card table gets in a window `w` × `h`, and how big. */
 const pick = (w: number, h: number) => {
@@ -66,7 +67,9 @@ describe('the card table’s design for the screen', () => {
   });
 
   it('shrinks to fit a screen smaller than every design, as little as it can', () => {
-    expect(pick(320, 480)).toEqual({ name: 'small-upright', s: 0.889 });
+    // (Upright, so under the bar: 432 px of its 480.)
+    expect(pick(320, 480)).toEqual({ name: 'small-upright', s: 0.864 });
+    expect(pick(360, 500)).toEqual({ name: 'small-upright', s: 0.904 });
     expect(pick(568, 320)).toEqual({ name: 'small-sideways', s: 0.888 });
     expect(pick(300, 300)).toMatchObject({ name: 'small-upright' });
   });
@@ -110,6 +113,67 @@ describe('the table every card game shares', () => {
     expect(cardTableHtml({ middle: '', status: 'Shuffling…' })).toContain('>Shuffling…<');
   });
 
+  it('builds a table without the bar (Hearts, Dominoes) exactly as before the bar', () => {
+    const parts = { middle: TRICK_HTML, under: '<i class="mine"></i>', pieces: '<b class="own"></b>', status: 'Shuffling…' };
+    expect(cardTableHtml(parts)).toBe(`
+      <div class="ct-stage">
+        ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}<b class="own"></b>
+        <div class="ct-mid">
+          ${TRICK_HTML}
+          <div class="ct-status" aria-live="polite">Shuffling…</div>
+          <i class="mine"></i>
+        </div>
+        ${tagSkeleton(0)}
+        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
+        <div class="ct-hand"></div>
+      </div>
+      <div class="ht-overlay" hidden></div>
+      <div class="ct-safe" aria-hidden="true"></div>`);
+  });
+
+  it('gives a game with cells the bar, with the one Scores button at its right end, and marks its stage', () => {
+    const cells = '<div class="ct-cell ct-us"></div><div class="ct-cell ct-them"></div>';
+    const html = cardTableHtml({ middle: TRICK_HTML, bar: cells });
+    expect(html).toContain('<div class="ct-stage ct-has-bar">');
+    // One Scores button, and it's the bar's last piece, after the cells.
+    expect(html.match(/ct-scores/g)).toHaveLength(1);
+    expect(html).toContain(barHtml(cells));
+    expect(barHtml(cells)).toBe(`<div class="ct-bar ct-chip">${cells}<button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button></div>`);
+    // The bar lies after your tag and before your hand.
+    expect(html.indexOf('ct-pos-0')).toBeLessThan(html.indexOf('ct-bar'));
+    expect(html.indexOf('ct-bar')).toBeLessThan(html.indexOf('ct-hand'));
+    // An empty bar is still a bar.
+    expect(cardTableHtml({ middle: '', bar: '' })).toContain('ct-has-bar');
+    expect(cardTableHtml({ middle: '' })).not.toContain('ct-bar');
+  });
+
+  it('keeps a name to one line where it has what the line leaves, and fits it everywhere else', () => {
+    // A phone held upright: every name, bar or not.
+    for (const bar of [false, true]) for (const yours of [false, true]) expect(oneLineName('small-upright', bar, yours)).toBe(true);
+    // A phone on its side: only your own, and only at a table with the bar (it's a slim line there).
+    expect(oneLineName('small-sideways', true, true)).toBe(true);
+    expect(oneLineName('small-sideways', false, true)).toBe(false);
+    expect(oneLineName('small-sideways', true, false)).toBe(false);
+    // Tablets and computers fit every name, yours too at a table with the bar (Text, then Note,
+    // then two lines), as before the bar.
+    for (const d of ['large-upright', 'large-sideways'] as const) for (const bar of [false, true]) for (const yours of [false, true]) expect(oneLineName(d, bar, yours)).toBe(false);
+    expect(oneLineName(undefined, true, true)).toBe(false);
+  });
+
+  it('gives a mark about the hand a line of its own under the words, and leaves a line without one as it was', () => {
+    const mark = brokenHtml('H');
+    expect(mark).toMatch(/^<span class="ct-broken"><svg class="suit"[^>]*aria-hidden="true"[^>]*>.*<\/svg> broken<\/span>$/);
+    expect(brokenHtml('S')).not.toBe(mark);
+    // The words are wrapped so cardTable.css can keep them to one line; a screen reader still
+    // hears them, then "broken".
+    const line = lineHtml('<span class="pc-nw">Bartholomew Fox</span> takes the trick', mark);
+    expect(line).toBe(`<span class="ct-say"><span class="pc-nw">Bartholomew Fox</span> takes the trick</span> ${mark}`);
+    // Without a mark (Three Thirteen and Dominoes always, Hearts and Spades till a suit is
+    // broken): just the words, and nothing for nothing.
+    expect(lineHtml('Your turn')).toBe('Your turn');
+    expect(lineHtml('', '')).toBe('');
+  });
+
   it('moves a controller’s highlight through the hand, round the ends', () => {
     const cards = ['2C', '5D', 'KH', 'AS'];
     // Nothing highlighted yet: the first card you can play.
@@ -129,8 +193,9 @@ describe('your hand', () => {
   const hand = (width: number, cw: number) => ({ clientWidth: width, querySelector: () => ({ offsetWidth: cw }) }) as unknown as HTMLElement;
 
   it('holds a Three Thirteen hand of 13 and the card drawn in every design, each card showing a strip wide enough for its corner', () => {
-    // Each design's hand and card width, from cardTable.css.
-    const designs = { 'small-upright': [352, 70], 'small-sideways': [376, 60], 'large-sideways': [676, 80], 'large-upright': [576, 88] } as const;
+    // Each design's hand and card width, from cardTable.css. (Three Thirteen has the bar: on a phone
+    // held sideways that makes its hand 12 narrower, 364.)
+    const designs = { 'small-upright': [352, 70], 'small-sideways': [376, 60], 'small-sideways with the bar': [364, 60], 'large-sideways': [676, 80], 'large-upright': [576, 88] } as const;
     for (const [name, [width, cw]] of Object.entries(designs)) {
       const { step, left0 } = handSpacing(hand(width, cw), 14);
       expect(left0, name).toBeGreaterThanOrEqual(0);

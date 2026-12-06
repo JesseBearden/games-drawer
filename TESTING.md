@@ -4,7 +4,7 @@ A running list of changes that need a hands-on check. Claude adds to it whenever
 changes and removes items once you've tried them. Tell me what was wrong (or just "all good")
 and I'll update it.
 
-_Last updated: 2026-11-26 (counts in CloudWatch)_
+_Last updated: 2026-12-05 (the design system branch)_
 
 ## Getting set up
 
@@ -12,6 +12,62 @@ _Last updated: 2026-11-26 (counts in CloudWatch)_
 - For phones (and anything with voice): `npm run dev:https`, open the **https** Network URL it
   prints, and accept the certificate warning once.
 - Each browser tab is its own player, so two tabs (or a phone plus the PC) make a two-player table.
+
+## The design system branch (2026-12-05)
+
+On the `design-system` branch, not live yet. On the dev server, `/layouts.html` shows the site at
+all four layouts at once (phone upright, phone sideways, tablet, computer).
+
+- [ ] **Card tables are four fixed designs, scaled to fit** (Hearts, Spades, Three Thirteen,
+      Dominoes), as Mahjong is. On each of your devices: is anything blurry, cut off or crowded?
+      On a big screen the pieces get bigger.
+- [ ] **Name tags on a phone held upright:** the other players' tags are one thin line, all the
+      same length; a long name ends in "â€¦". Is there room to breathe now? Names are 15 px (13 on
+      the live site): big enough, or do the tags still take too much room?
+- [ ] **Long names** (try 15 letters) on a phone held sideways and on a computer: a second line
+      where the tag has room, never cut to two letters.
+- [ ] **Hearts, passing:** a yellow band sits on whoever still has to pass and comes off when
+      they have; no "Passed" word. On a computer: smaller name tags, bigger cards in the middle.
+- [ ] **"â™¥ broken" and "â™  broken"** have their own line under "Your turn". On a phone held
+      sideways the mark sits right of the cards played: is that all right there?
+- [ ] **Spades bidding on a phone held upright:** no "Biddingâ€¦" on the tags; Nil first, then 1 to
+      13, centred in the felt. Less crowded?
+- [ ] **The bar in Spades and Three Thirteen:** a strip of cream felt over your name holds the
+      game's news and Scores (Spades: Us | Them; Three Thirteen: what's wild and the round | left
+      over). On a computer it sits beside your name. Phones leave Spades' bags to the score
+      sheet, and an upright phone says "Qs are wild". Held sideways it's left of your cards, and
+      Three Thirteen keeps the round over the piles with only "Left over" in the bar: does that
+      read well? Your cards sit a touch closer together there than in Hearts, to make the bar
+      room: still easy to tap? Hearts and Dominoes have no bar and should look as they did.
+- [ ] **Three Thirteen's piles** sit level with the players at your sides (on a phone held
+      upright, in the middle of the felt), with Go out right under "you can go out!": centred
+      enough now?
+- [ ] **Card backs:** in Three Thirteen the pile is the same size as the face-up card beside it,
+      and centred, whichever back the table has (a new game picks a new back), with the same
+      soft shadow. When you can take from the pile, its yellow band looks like the one on the
+      discards, with no dark line inside it. Just after a go-live a phone can show the old backs
+      for about 10 minutes.
+- [ ] **Score sheets** (every card game and Mahjong): "Hand" or "Round" is written once, over the
+      names, and each column has just its number. Play Three Thirteen past round 8 on a computer
+      or tablet: every name whole, totals inside the sheet, nothing scrolling sideways. With a
+      screen reader, each column should still be read as "Round 3". On a small phone, with a
+      15-letter name at the table: the names stay full size, and only the long one ends in "â€¦".
+      Mahjong's sheet too: do its bold names sit well beside its smaller numbers?
+- [ ] **Scores on a phone held sideways:** the sheet runs up under the tabs. At game over a long
+      heading ("Jesse & Rusty Bolts win!") takes two lines between the tabs, not hiding under
+      the mic tab.
+- [ ] **Scroll bars on a computer:** wherever something scrolls (a score sheet, the menu in a
+      short window, Messages, Privacy, Your table) the bar is one raised strip of kraft felt, no
+      groove; drag it. On a Mac the strip shows all the time: does that bother you? Firefox
+      shows a plain strip. Phones and iPads show no bar.
+- [ ] **A short upright window** (under 500 px tall): the game stays below the tabs, so the mic
+      tab doesn't cover the top player's tag.
+- [ ] **Sentences on the way in** (home, Start a table, an invite page) are 16 px, the same as at
+      the table: comfortable on a real phone, or too small? Start a table says "A table is your
+      own private space to invite your friends to play games, hang out and chat." On a phone
+      held sideways these pages may scroll.
+- [ ] **The Talking ring** glides out and fades evenly, with no jerk at the end. The menu's
+      dividers are narrow cuts in the felt.
 
 ## Counts in CloudWatch (2026-11-26)
 
@@ -73,8 +129,6 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
       With two people talking, do both tags ripple (yours too)? With four or more on a phone, do
       the tags wrap neatly? Thin kraft strips between the parts; Game Rules at the bottom opens
       with the same header.
-- [ ] **On a computer:** when the menu is taller than the window, its scroll bar is a strip of
-      kraft felt in a groove; drag it.
 - [ ] **Your name:** tap your own tag in the menu (it has a pencil), change the name, Save or
       press Enter. Cancel leaves it as it was.
 - [ ] **Message filter** is now the funnel in Messages, beside Close: None / Hide / Block open
@@ -301,17 +355,14 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
       right sit up the sides on thin one-line tags, as in Dominoes; the player across is one line
       along the top. Is the trick (Hearts, Spades) or the piles (Three Thirteen) comfortable
       between them?
-- [ ] **Held sideways:** the side tags turn on their side, your name over Scores to the left of
-      your cards (Three Thirteen: "Left over" between them, all three fit beside your cards).
+- [ ] **Held sideways:** the side tags turn on their side; your name and Scores sit to the left
+      of your cards (in Spades and Three Thirteen, the bar and your name).
 - [ ] **A colour each** in every card game: each tag is its player's own felt, the same as on
       Your table; whose turn it is, a band of yellow. Spades' lilac team tags are gone: is it
       still clear who your partner is (always the one across)?
 - [ ] **Three Thirteen's end of a round, phone held upright:** everyone's cards are as big as
       when the phone is held sideways (the sheet scrolls a little more). Scrolling any score
       sheet, the paper moves with the words.
-- [ ] **Spades on a phone:** Us and Them sit just under the player across, left of the middle,
-      clear of the mic tab and the side tag; the bid buttons fit between the side tags on a small
-      phone.
 
 ## Dominoes on a phone (trials, 2026-11-22)
 
@@ -333,7 +384,7 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
 ## Your table
 
 - [ ] **Start a table** asks only for your name and the mic. From `/dominoes` (or another game's
-      page) it says "Your table opens with Dominoes picked".
+      page) its sentence names the game ("â€¦to play Dominoes, hang out and chat.").
 - [ ] **Your table**: who's here (with Invite under them), the mic strip if your mic is off, the
       games, and for Hearts, Spades and Dominoes four seats around a little green table. Tap a
       seat to sit, another to move. Someone else's seat says "Liz is sitting there." Spades:
@@ -437,8 +488,9 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
       under the pointer and sink when pressed, with no blue outlines. Scores, Menu and Invite dim
       the table under a warm shadow.
 - [ ] White felt (Join on home, the Ready strip, others' messages) is calm: still felt, not dirty?
-- [ ] **Names never wrap**, anywhere: name tags, score sheets, the mic list, Messages, Tanks
-      scores, and lines like "takes the trick" and "wins!". A long one shrinks a little, then "â€¦".
+- [ ] **Long names:** on a name tag a long name shrinks a little, then takes a second line
+      where the tag has room. Score sheets, the mic list, Messages, Tanks scores, and lines like
+      "takes the trick" and "wins!" keep a name whole on one line, then "â€¦".
 - [ ] **Reduce motion** (phone setting): cards and sheets don't slide, the nuke doesn't shake,
       talking still shows (a steady ring round the tag).
 - [ ] **Quicker second visits**: reload at a table and the felt and card backs are there at once;
@@ -449,8 +501,8 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
 
 ## Hearts and Spades
 
-- [ ] Phone upright: the other three along the top, big cards. Sideways: small name chips, yours
-      left of your hand, the middle cards don't overlap. Turning mid-hand keeps your hand centred.
+- [ ] Phone upright: everyone on their own side of the table, big cards. Sideways: yours left
+      of your hand, the middle cards don't overlap. Turning mid-hand keeps your hand centred.
 - [ ] One tap lifts a card, a second plays it. Play one from the middle: the rest glide together.
       The cards look like thin card stock; a picked card and the winning card lift.
 - [ ] Close the tab mid-hand: a computer plays your seat. Reopen and you get it back. Lock the
@@ -459,8 +511,8 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
 - [ ] Hearts: computers hold their passes until every person has passed; 100 ends the game with
       New game and Switch game; Menu â†’ Leave works.
 - [ ] Spades: the first two people are opponents, a third partners the first; bid buttons (Nil,
-      1â€“13); spades can't be led until broken (tapping says why); Us and Them sit top-left ("Us 0
-      Â· 2 of 5 tricks"); after a hand, bids, tricks, points, nils and bags.
+      1â€“13); spades can't be led until broken (tapping says why); Us and Them are in the bar ("Us
+      120", and under it "3 of 5 won"); after a hand, bids, tricks, points, nils and bags.
 - [ ] The computers feel fair (Spades bots make about 79% of bids; a game takes about 10 hands).
       Their robot names and small computer-screen mark: can your mom tell who's a person?
 - [ ] **Score sheets** (all four games): one row per player, you first, a narrow bold Total; on a
@@ -474,7 +526,7 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch â
 - [ ] Round 1 deals 3, "3s are wild". Take from the pile or the discards, tap a card to lift it,
       tap again to throw. The card you took from the discards says "Taken".
 - [ ] Drag cards into any order, phone and computer; a reload keeps it. Melds tint light green,
-      wilds wear a star every round, "Left over: 7 pts" or "All in melds".
+      wilds wear a star every round; the bar says "7 pts left over" or "All in melds".
 - [ ] **Go out** appears when you can; everyone else gets one last turn, then the hands and the
       score sheet. Still dragging a card when the round ends: the sheet appears when you let go.
 - [ ] A late round (10+ cards) on an upright phone fits in one row. Lowest after 11 rounds wins.

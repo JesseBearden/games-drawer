@@ -1,15 +1,15 @@
-/** What Spades says on its table: the tags, Us and Them, and the bid buttons. */
+/** What Spades says on its table: the tags, Us and Them in the bar, and the bid buttons. */
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { bidButtonsHtml, seatLine, teamChipHtml } = await import('../src/spadesView');
+const { bidButtonsHtml, seatLine, teamCellHtml } = await import('../src/spadesView');
 
 /** The words, without the markup. */
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 describe('a player’s tag in Spades', () => {
-  it('says Bidding… until they’ve bid, then their bid, bold', () => {
-    expect(seatLine({ bid: null, tricks: 0 }, 'bidding')).toBe('Bidding…');
+  it('says nothing until they’ve bid (the sunflower band shows whose turn it is), then their bid, bold', () => {
+    expect(seatLine({ bid: null, tricks: 0 }, 'bidding')).toBe('');
     expect(seatLine({ bid: 3, tricks: 0 }, 'bidding')).toBe('<span class="ct-badge">Bid 3</span>');
     expect(seatLine({ bid: 0, tricks: 0 }, 'bidding')).toBe('<span class="ct-badge">Nil</span>');
   });
@@ -23,30 +23,31 @@ describe('a player’s tag in Spades', () => {
   });
 });
 
-describe('Us and Them', () => {
+describe('Us and Them, a cell each in the bar', () => {
   const team = { score: 120, bags: 0, bid: 5, tricks: 3 };
 
-  it('show the team’s score, with a minus sign when it’s under nothing', () => {
-    expect(words(teamChipHtml('Us', team, 'bidding'))).toBe('Us 120');
-    expect(words(teamChipHtml('Them', { ...team, score: -120 }, 'bidding'))).toBe('Them −120');
+  it('show the team’s score, bold, with a minus sign when it’s under nothing', () => {
+    expect(teamCellHtml('Us', team, 'bidding')).toBe('<b class="ct-main">Us 120</b>');
+    expect(words(teamCellHtml('Them', { ...team, score: -120 }, 'bidding'))).toBe('Them −120');
   });
 
-  it('show bags once a team has any', () => {
-    expect(words(teamChipHtml('Us', { ...team, bags: 1 }, 'bidding'))).toBe('Us 120 1 bag');
-    expect(words(teamChipHtml('Us', { ...team, bags: 7 }, 'bidding'))).toBe('Us 120 7 bags');
+  it('follow the score with the bags once a team has any (tablets and computers show them, phones don’t: cardTable.css)', () => {
+    expect(teamCellHtml('Us', { ...team, bags: 1 }, 'bidding')).toBe('<b class="ct-main">Us 120<span class="ct-bags"> · 1 bag</span></b>');
+    expect(words(teamCellHtml('Us', { ...team, bags: 7 }, 'bidding'))).toBe('Us 120 · 7 bags');
   });
 
-  it('show the tricks won of the ones bid once play starts', () => {
-    expect(words(teamChipHtml('Us', team, 'playing'))).toBe('Us 120 3 of 5 won');
-    expect(words(teamChipHtml('Us', { ...team, bags: 2 }, 'handEnd'))).toBe('Us 120 2 bags 3 of 5 won');
+  it('are one line while you bid, then the score over the tricks won of the ones bid, until the scores are in', () => {
+    // Bidding: the score alone, the cell's one line.
+    expect(teamCellHtml('Us', team, 'bidding')).not.toContain('ct-sub');
+    // Playing, and the hand's end: a second line, in Note.
+    expect(teamCellHtml('Us', team, 'playing')).toBe('<b class="ct-main">Us 120</b> <span class="ct-sub">3 of 5 won</span>');
+    expect(teamCellHtml('Them', { score: -120, bags: 9, bid: 13, tricks: 10 }, 'handEnd')).toBe(
+      '<b class="ct-main">Them −120<span class="ct-bags"> · 9 bags</span></b> <span class="ct-sub">10 of 13 won</span>',
+    );
     // Both bid nil: there's no bid to count against.
-    expect(words(teamChipHtml('Us', { ...team, bid: 0, tricks: 1 }, 'playing'))).toBe('Us 120 1 won');
-    expect(words(teamChipHtml('Us', team, 'gameOver'))).toBe('Us 120');
-  });
-
-  it('keep each part in its own piece, for the designs to lay on two lines or three', () => {
-    const html = teamChipHtml('Us', { ...team, bags: 2 }, 'playing');
-    expect(html).toMatch(/^<b class="ct-team-score">Us 120<\/b><span class="ct-team-bags">2 bags<\/span><span class="ct-team-won">3 of 5 won<\/span>$/);
+    expect(words(teamCellHtml('Us', { ...team, bid: 0, tricks: 1 }, 'playing'))).toBe('Us 120 1 won');
+    // The game's over: the score alone again.
+    expect(teamCellHtml('Us', team, 'gameOver')).toBe('<b class="ct-main">Us 120</b>');
   });
 });
 

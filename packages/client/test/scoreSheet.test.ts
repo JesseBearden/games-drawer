@@ -2,9 +2,20 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CLOSE_SCORES_HTML, gameOverActions, joinNames, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from '../src/scoreSheet';
 
-/** The sheet's cells, read back from its HTML: each row's cells as [class, text]. */
+/**
+ * The sheet's cells, read back from its HTML: each row's cells as [class, what shows, what a
+ * screen reader says]. Words for screen readers only are in .ct-unseen; words kept from them are
+ * aria-hidden.
+ */
 function cells(html: string) {
-  return [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<t[hd] class="([^"]*)"[^>]*>(.*?)<\/t[hd]>/g)].map((c) => [c[1], c[2].replace(/<[^>]+>/g, '')]));
+  const text = (h: string) => h.replace(/<[^>]+>/g, '');
+  return [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map((r) =>
+    [...r[1].matchAll(/<t[hd] class="([^"]*)"[^>]*>(.*?)<\/t[hd]>/g)].map((c) => [
+      c[1],
+      text(c[2].replace(/<span class="ct-unseen">.*?<\/span>/g, '')),
+      text(c[2].replace(/<span aria-hidden="true">.*?<\/span>/g, '')),
+    ]),
+  );
 }
 
 describe('score sheets', () => {
@@ -17,7 +28,7 @@ describe('score sheets', () => {
       false,
     );
     const [head, jesse, r2] = cells(html);
-    expect(head.map((c) => c[1])).toEqual(['', 'Hand 1', 'Hand 2', 'Hand 3', 'Total']);
+    expect(head.map((c) => c[1])).toEqual(['Hand', '1', '2', '3', 'Total']);
     // History holds running totals; the sheet shows each hand's own points.
     expect(jesse.map((c) => c[1])).toEqual(['Jesse', '5', '10', '0', '20']);
     expect(r2.map((c) => c[1])).toEqual(['R2-D2', '0', '10', '30', '40']);
@@ -40,15 +51,26 @@ describe('score sheets', () => {
     expect(hands.slice(0, 9).some((c) => c.includes('ht-fresh'))).toBe(false);
   });
 
-  it('keep the word apart from its number, so phones can show the number alone', () => {
-    const html = scoreSheetHtml([{ label: 'Jesse', history: [4, 9], total: 9 }], false, 'Round');
-    expect(html).toContain('<span class="ht-unit">Round </span>2</th>');
+  it('write the word once, over the names, and head each column with its number alone', () => {
+    // With the word over every column, eight rounds left the names no room (user, 2026-12-05:
+    // "A fix for 3 13 would be great as that looks wrong").
+    const [head] = cells(scoreSheetHtml([{ label: 'Jesse', history: [4, 9], total: 9 }], false, 'Round'));
+    expect(head.map((c) => c[1])).toEqual(['Round', '1', '2', 'Total']);
+    // A screen reader still hears "Round 2" over a column, and no word over the names.
+    expect(head.map((c) => c[2])).toEqual(['', 'Round 1', 'Round 2', 'Total']);
+    // The same on every screen, all in Note.
     const css = fs.readFileSync(new URL('../src/cards.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/@media \(max-width: 600px\) \{[^@]*\.ht-unit \{\s*display: none;/);
+    expect(css).not.toContain('.ht-unit');
+    expect(css).toMatch(/#game \.ht-sheet thead th \{[^}]*font-size: var\(--type-note\);/);
+    expect(css).toMatch(/#game \.ht-sheet thead \.ht-who \{[^}]*font-size: var\(--type-note\);/);
+    // The word over each column is kept off the felt, not hidden from screen readers.
+    const unseen = fs.readFileSync(new URL('../src/cardTable.css', import.meta.url), 'utf8');
+    expect(unseen).toMatch(/#game \.ct-unseen \{[^}]*clip-path: inset\(50%\);/);
   });
 
   it('show just the names and totals before any hand is over', () => {
     const [head, row] = cells(scoreSheetHtml([{ label: 'Jesse', history: [], total: 0 }], false));
+    // (No hands, so no word over the names either.)
     expect(head.map((c) => c[1])).toEqual(['', 'Total']);
     expect(row.map((c) => c[1])).toEqual(['Jesse', '0']);
   });

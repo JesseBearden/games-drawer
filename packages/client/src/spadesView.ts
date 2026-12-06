@@ -4,11 +4,11 @@ import { suitOf, type Card, type GameServerMessage, type SpadesSeatView, type Sp
 import { patchHtml } from './dom';
 import { showHand, showTrick } from './heartsView';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
-import { suitSvg, SUIT_NAME, type Suit } from './paperArt';
+import { SUIT_NAME, type Suit } from './paperArt';
 import { nameHtml } from './html';
 import { focusForPad, type PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
-import { CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
+import { brokenHtml, CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,26 +20,31 @@ const counting = (phase: Phase) => phase === 'playing' || phase === 'handEnd';
 const num = (x: number) => (x < 0 ? `−${-x}` : String(x));
 
 /**
- * What a player's tag says after their name (safe HTML): "Bidding…" until they've bid, then their
- * bid ("Bid 3", or "Nil"), bold as soon as it's made, and once play starts the tricks they've won.
+ * What a player's tag says after their name (safe HTML): nothing until they've bid (whose turn it is
+ * shows as the sunflower band on their tag, and the line in the middle says so; user, 2026-12-05:
+ * "Bidding…" on every tag made bidding look very crowded on a phone), then their bid ("Bid 3", or
+ * "Nil"), bold as soon as it's made, and once play starts the tricks they've won.
  */
 export function seatLine(s: Pick<SpadesSeatView, 'bid' | 'tricks'>, phase: Phase): string {
-  if (s.bid === null) return phase === 'bidding' ? 'Bidding…' : '';
+  if (s.bid === null) return '';
   const bid = `<span class="ct-badge">${s.bid === 0 ? 'Nil' : `Bid ${s.bid}`}</span>`;
   return counting(phase) ? `${bid} · ${s.tricks} won` : bid;
 }
 
 /**
- * A team's chip (safe HTML): "Us 120", its bags once it has any ("2 bags"), and once play starts
- * the tricks it has won of the ones it bid ("3 of 5 won"; a team that bid nothing but nil just
- * counts them). Each design lays these on two lines or three (cardTable.css).
+ * A team's cell in the bar (safe HTML): "Us 120" on top, with its bags after it once it has any
+ * ("Us 120 · 2 bags": cardTable.css shows them on tablets and computers only, since on a phone
+ * they're on the score sheet), and once play starts, under it, the tricks it has won of the ones it
+ * bid ("3 of 5 won"; a team that bid nothing but nil just counts them). Until then it's one line.
  */
-export function teamChipHtml(label: string, t: SpadesTeamView, phase: Phase): string {
-  let html = `<b class="ct-team-score">${label} ${num(t.score)}</b>`;
-  if (t.bags) html += `<span class="ct-team-bags">${t.bags} ${t.bags === 1 ? 'bag' : 'bags'}</span>`;
-  if (counting(phase)) html += `<span class="ct-team-won">${t.bid ? `${t.tricks} of ${t.bid} won` : `${t.tricks} won`}</span>`;
-  return html;
+export function teamCellHtml(label: string, t: SpadesTeamView, phase: Phase): string {
+  const bags = t.bags ? `<span class="ct-bags"> · ${t.bags} ${t.bags === 1 ? 'bag' : 'bags'}</span>` : '';
+  const won = counting(phase) ? ` <span class="ct-sub">${t.bid ? `${t.tricks} of ${t.bid} won` : `${t.tricks} won`}</span>` : '';
+  return `<b class="ct-main">${label} ${num(t.score)}${bags}</b>${won}`;
 }
+
+/** The bar's cells (cardTable.ts TableParts.bar): Us, then Them, each said aloud when it changes. */
+const BAR_CELLS = '<div class="ct-cell ct-us" aria-live="polite"></div><div class="ct-cell ct-them" aria-live="polite"></div>';
 
 /** The bid buttons: Nil, then 1 to 13. */
 export function bidButtonsHtml(disabled: boolean): string {
@@ -53,7 +58,7 @@ export function bidButtonsHtml(disabled: boolean): string {
 /**
  * Spades on the fixed card table (cardTable.ts), as Hearts is: one of four designs, scaled to fit
  * the screen. You sit at the bottom and your partner across the top. Bidding happens in the middle
- * of the table, and each team's score is a chip on the table: Us and Them.
+ * of the table, and each team's score is a cell in the table's bar: Us and Them.
  */
 export class SpadesTable implements View {
   readonly landscape = false;
@@ -70,7 +75,7 @@ export class SpadesTable implements View {
   private cursor: Card | null = null;
   /**
    * The table every card game shares (cardTable.ts): the trick in the middle, the bid buttons
-   * under the line, and Us and Them on the table.
+   * under the line, and Us and Them in the bar.
    */
   private table: CardTable;
 
@@ -80,7 +85,7 @@ export class SpadesTable implements View {
       {
         middle: TRICK_HTML,
         under: '<div class="ct-bids" role="group" aria-label="Your bid" hidden></div>',
-        pieces: '<div class="ct-teams" aria-live="polite"><div class="ct-chip ct-team ct-us"></div><div class="ct-chip ct-team ct-them"></div></div>',
+        bar: BAR_CELLS,
       },
       () => this.layoutHand(),
     );
@@ -200,10 +205,10 @@ export class SpadesTable implements View {
     // Each player's own felt (the one their name has on Your table), name, bid and tricks won.
     this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat], v.phase));
 
-    // Us and Them.
+    // Us and Them, in the bar.
     const mine = this.myTeam();
-    patchHtml(this.q('.ct-us'), teamChipHtml('Us', v.teams[mine], v.phase));
-    patchHtml(this.q('.ct-them'), teamChipHtml('Them', v.teams[1 - mine], v.phase));
+    patchHtml(this.q('.ct-us'), teamCellHtml('Us', v.teams[mine], v.phase));
+    patchHtml(this.q('.ct-them'), teamCellHtml('Them', v.teams[1 - mine], v.phase));
 
     // Trick: each card sits toward the player who played it.
     showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
@@ -216,6 +221,7 @@ export class SpadesTable implements View {
     if (myBidTurn) patchHtml(bids, bidButtonsHtml(this.pending));
 
     let text = '';
+    let mark = '';
     if (v.seat === null) text = 'Watching. You’ll get a seat when one frees up.';
     else if (v.phase === 'bidding') {
       // (Your partner's bid is on their tag, across the table.)
@@ -225,9 +231,10 @@ export class SpadesTable implements View {
       if (v.trickWinner !== null) text = v.trickWinner === v.seat ? 'You take the trick' : `${nameHtml(this.name(v.trickWinner))} takes the trick`;
       else if (v.turn === v.seat) text = this.shell.device.touch ? (this.lifted ? 'Tap it again to play' : 'Your turn: tap a card') : 'Your turn';
       else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn`;
-      if (v.spadesBroken) text += ` <span class="ct-broken">${suitSvg('S')} broken</span>`;
+      // Once spades are broken, a mark under the line (cardTable.ts brokenHtml).
+      if (v.spadesBroken) mark = brokenHtml('S');
     } else if (v.phase === 'handEnd') text = 'Next hand coming up…';
-    this.table.status(text);
+    this.table.status(text, mark);
 
     this.renderHand();
     this.renderOverlay();

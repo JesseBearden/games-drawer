@@ -113,14 +113,20 @@
   display: grid;
   gap: 12px;
 }
+/* The sentence under a page's heading starts at the left, so each line runs full and only a
+   last word left on its own is avoided. (paper.css evens out .pc-lead's lines, which suits
+   centred words like home's welcome, but breaks a left-hand sentence early and leaves a ragged
+   edge.) */
 .entry-detail {
   margin: -4px 0 0;
+  text-wrap: pretty;
 }
 /* A table you can't join (closed, full, too many tries): just the message and Back to home,
-   centred like home's welcome. */
+   centred like home's welcome, with its lines evened out like it too. */
 #page-join.is-closed > h1,
 #page-join.is-closed > .entry-detail {
   text-align: center;
+  text-wrap: balance;
 }
 
 /* The name: a line with Change when we know it, a box (with a dice for a random one) when we
@@ -158,6 +164,7 @@
 .entry-error.retrying {
   opacity: 0.5;
 }
+/* The foot of every way-in page: Privacy · House rules, centred. */
 .entry-fine {
   margin: 28px auto 0;
   text-align: center;
@@ -264,8 +271,4 @@
   color: var(--cobalt);
   font-weight: 800;
   text-underline-offset: 3px;
-}
-/* Privacy and House rules sit after the fine print, kept together on one line. */
-.entry-legal {
-  white-space: nowrap;
 }

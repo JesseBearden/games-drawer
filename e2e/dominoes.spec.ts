@@ -185,16 +185,44 @@ const expectPiecesApart = (page: Page) => expectApart(page, `${VIEW} :is(.ct-sea
 /** The board, clear of everything round it: the tags, Scores, the chip, the line, Draw and your tiles. */
 const expectBoardClear = (page: Page) => expectClearOf(page, `${VIEW} .dm-board`, `${VIEW} :is(.ct-seat, .ct-scores, .dm-ends, .ct-status, .dm-draw, .ct-hand)`);
 
-/** Everything a design has to hold: pieces apart, the board clear of them, your tiles on screen and centred, no word under Note. */
+/**
+ * Everything a design has to hold: pieces apart, the board clear of them, your tiles on screen and
+ * centred, no word under Note, and every name tag's mark and points in full. A name ends in "…"
+ * only on a phone held upright, where it's one line of Note and has what the points leave (user,
+ * 2026-12-03: a long one is cut sooner there); elsewhere a 15-letter name takes two lines where
+ * it must.
+ */
 async function expectFits(page: Page) {
   await page.waitForTimeout(300);
   await expectPiecesApart(page);
   await expectBoardClear(page);
   await expectHandFits(page, '.dm-mine');
   expect(await smallestWords(page, VIEW)).toBeGreaterThanOrEqual(15);
-  // No name ends in "…" (a 15-letter name takes two lines where it must).
-  const cut = await page.locator(`${VIEW} .ct-seat:visible .ct-nm`).evaluateAll((els) => els.filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
-  expect(cut).toEqual([]);
+  const upright = (await page.locator(`${VIEW} .ct-stage`).getAttribute('data-design')) === 'small-upright';
+  const names = await page.locator(`${VIEW} .ct-seat:visible`).evaluateAll((tags) =>
+    tags.map((tag) => {
+      const nm = tag.querySelector<HTMLElement>('.ct-nm')!;
+      const cs = getComputedStyle(nm);
+      const t = tag.getBoundingClientRect();
+      const inTag = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return !r.width || (r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5);
+      };
+      return {
+        name: nm.textContent!,
+        cut: nm.scrollHeight > nm.clientHeight + 1 || nm.scrollWidth > nm.clientWidth + 1,
+        // (Up a tag turned on its side, a line's thickness is its width.)
+        oneLine: (cs.writingMode.startsWith('vertical') ? nm.offsetWidth : nm.offsetHeight) <= parseFloat(cs.fontSize) * 1.3,
+        size: parseFloat(cs.fontSize),
+        whole: Array.from(tag.querySelectorAll('.ct-mark, .ct-score')).every(inTag),
+      };
+    }),
+  );
+  for (const n of names) {
+    expect(n.whole, `${n.name}: the mark and points in full`).toBe(true);
+    if (upright) expect([n.oneLine, n.size], `${n.name}: one line of Note`).toEqual([true, 15]);
+    else expect(n.cut, `${n.name} ends in "…"`).toBe(false);
+  }
 }
 
 /**

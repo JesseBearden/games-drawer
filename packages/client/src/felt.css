@@ -271,6 +271,82 @@ body *::after {
   overscroll-behavior-y: none;
 }
 
+/* ------------------------------------------------------------------ scroll bars */
+
+/* One scroll bar for the whole site, written once (user, 2026-12-05: "make that the standard
+   everywhere that we need a scrollbar. If we decide to change it in the future, it should change
+   everywhere"): a raised strip of kraft felt to drag, lying on the felt under it, with no groove.
+   The user asked for it raised (2026-12-05: "can we make it raised this time?"), picked "Raised,
+   wide groove" from pictures of three looks, then changed to no groove after seeing it built
+   (2026-12-05: "Can you change it to no groove"). Every scroller takes it without naming it.
+   Chrome, Edge and Safari draw it; Firefox takes plain colours. Only where there's a pointer to
+   drag it with: a phone's browser would draw a styled bar too, as a strip that takes width from
+   what scrolls, and phones show no bar now.
+   Its numbers. The strip is 20 px across (the browser's plain bar was 15, the menu's 14). The
+   thumb's felt is 4 px in from the strip's sides and starts and ends where a sheet's round
+   corners do. Held, the thumb is pushed 1 px down into the felt, like a pressed button. */
+:root {
+  --scroll-w: 20px;
+  --scroll-gap: 4px;
+  --scroll-end: calc(var(--corner-l) - var(--scroll-gap));
+  --scroll-press: 1px;
+}
+/* Only the felt changes from place to place. The strip is see-through, so the bar lies on the felt
+   under it, unless the scroller names a strip of its own (--scroll-strip, below). The thumb is the
+   surface's line felt where it has one (--line: the menu's looks), kraft otherwise. */
+@media (hover: hover) {
+  ::-webkit-scrollbar {
+    width: var(--scroll-w);
+    height: var(--scroll-w);
+    border-radius: 0 var(--scroll-strip-round, 0) var(--scroll-strip-round, 0) 0;
+    background: var(--scroll-strip, none);
+  }
+  ::-webkit-scrollbar:horizontal {
+    border-radius: 0 0 var(--scroll-strip-round, 0) var(--scroll-strip-round, 0);
+  }
+  /* No groove: the track draws nothing. Its margin, with the thumb's clear border, is where the
+     thumb's felt starts and stops. */
+  ::-webkit-scrollbar-track {
+    margin: var(--scroll-end);
+    background: none;
+  }
+  /* A pill of felt, raised like a button: a lit top edge and a lower edge rolling into shade. (No
+     shadow on the felt under it: Chrome draws no filter on a scroll bar's parts, and a box-shadow
+     outside the thumb is cut off at its edge. So nothing changes under the pointer either.) */
+  ::-webkit-scrollbar-thumb {
+    border: var(--scroll-gap) solid transparent;
+    border-radius: var(--corner-round);
+    background: var(--line, var(--kraft)) var(--line-img, var(--kraft-img)) 0 0 / var(--paper-size) padding-box;
+    box-shadow: var(--felt-top);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    border-top-width: calc(var(--scroll-gap) + var(--scroll-press));
+    border-bottom-width: calc(var(--scroll-gap) - var(--scroll-press));
+  }
+  ::-webkit-scrollbar-corner {
+    background: none;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-color: var(--line, var(--kraft)) transparent;
+    }
+  }
+}
+/* Felt that moves with the words (background-attachment: local, above and in entry.css) isn't
+   painted under a styled bar in Chrome: the dimmed table, or the page's navy, showed through. So
+   the bar on these lies on a strip of their own felt (paper, on every one of them), cut to their
+   round corners. (Your table looked the same either way: the game screen behind it is paper too.) */
+#game .ht-panel,
+#game .sheet:not(.has-top),
+#game .lobby-view,
+.entry.pc-page {
+  --scroll-strip: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
+#game .ht-panel,
+#game .sheet:not(.has-top) {
+  --scroll-strip-round: var(--corner-l);
+}
+
 /* ------------------------------------------------------------------ dominoes: matte ceramic */
 
 /* Matte ceramic (the user's material studies, 2026-11-21): a clean warm-white face with no grain

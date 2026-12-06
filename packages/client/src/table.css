@@ -27,10 +27,21 @@
 
 #game .arena {
   --tabs-h: calc(48px + var(--safe-t));
+  /* How far in from the screen's edge the tabs reach, plus a gap of 6, for words that run up
+     level with them (the Scores sheet's heading on a phone on its side, below). Left: 10 from the
+     edge, then the mic tab at its widest, "Unmute mic": 159.5, so 160 ("Turn on mic" is 158.8,
+     "Mute mic" 138.8). Right: 10 from the edge, then Messages and the menu, 64 each with 8
+     between. Fixed numbers, not measured on the page: change them with the tabs. */
+  --tabs-l: calc(10px + 160px + 6px + var(--safe-l));
+  --tabs-r: calc(10px + 64px + 8px + 64px + 6px + var(--safe-r));
 }
 /* Phones on their side: height is precious, so the game runs to the top and each game keeps its
-   top corners clear for the tabs (below). */
-@media (max-height: 500px) {
+   top corners clear for the tabs (below). On its side means short and wider than tall: a short
+   window held upright keeps the bar, and the game shrinks to fit under it (user, 2026-12-03: in
+   a 360 x 500 window Hearts' top name tag sat under the mic tab). Every "on its side" test asks
+   the same two things: the three in this file, tanks.css, tankView.sideways and the cardTable
+   test's room. */
+@media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact) .arena {
     --tabs-h: 0px;
   }
@@ -848,32 +859,7 @@
   overscroll-behavior: contain;
   padding: 18px 20px 22px;
 }
-/* Its scroll bar, on computers: a strip of kraft felt you can drag, in a groove (Chrome, Edge and
-   Safari; Firefox takes only plain colours; phones and iPads show no bar to drag). */
-.sheet-body::-webkit-scrollbar {
-  width: 14px;
-}
-.sheet-body::-webkit-scrollbar-track {
-  margin: 6px 0;
-  border-radius: 7px;
-  background: rgb(var(--shade) / 0.08);
-  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.25);
-}
-.sheet-body::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 7px;
-  background: var(--line) var(--line-img) 0 0 / var(--paper-size) padding-box;
-  box-shadow: 0 1px 2px rgb(var(--shade) / 0.4);
-}
-.sheet-body::-webkit-scrollbar-thumb:active {
-  background-color: var(--line);
-  filter: brightness(0.92);
-}
-@supports not selector(::-webkit-scrollbar) {
-  .sheet-body {
-    scrollbar-color: var(--line) rgb(var(--shade) / 0.08);
-  }
-}
+/* (Its scroll bar is the site's one, felt.css, with its thumb in --line.) */
 /* Between the menu's parts: a narrow trench cut into the felt, in place of headings (user,
    2026-11-25: "Sound" seemed to head Full screen and Game Rules too). Cut the way the volume
    slider's groove is, a shadow along its top wall and light catching its bottom lip, so the
@@ -1089,21 +1075,33 @@
   }
 }
 
-/* Sideways phones: each game keeps its top corners clear for the tabs. */
-@media (max-height: 500px) {
+/* Sideways phones: each game keeps its top corners clear for the tabs. (Short and wider than
+   tall, as at the top of this file.) */
+@media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact) .lobby-view {
     padding-top: 56px;
   }
   #game:is(.phone, .compact) .pz-status {
     top: 54px;
   }
+  /* The card and tile games' Scores sheet runs up level with the tabs here (that height lets all
+     four players show above its button), so its heading keeps to the room between them and takes
+     a second line when it's too long for it (user, 2026-12-05: two winners' names ran under the
+     tabs). The sheet is centred on the screen, so the heading is too, with the same room either
+     side: what the tab reaching further in leaves. A name in it never wraps (cards.css). */
+  #game:is(.phone, .compact) .ht-panel h2 {
+    max-width: calc(100vw - 2 * max(var(--tabs-l), var(--tabs-r)));
+    margin-inline: auto;
+    text-wrap: balance;
+  }
 }
 
 /* Tanks on a sideways phone: one slim row across the top (user, 2026-11-23). The tabs are a
    fifth shorter; the lives tag (hearts, then level and knock-outs on the same line) sits beside
    the mic tab, and the wind beside Messages and the menu, over the controls it matters to. The
-   battlefield is framed below the row (tankView.stripInset). */
-@media (max-height: 500px) {
+   battlefield is framed below the row (tankView.stripInset). (Sideways: short and wider than
+   tall, as at the top of this file.) */
+@media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact)[data-view='tanks'] .toolbar.pc-toolbar #btn-mic {
     min-height: calc(37px + var(--safe-t));
   }

@@ -23,7 +23,7 @@ import {
 import { seatFelts } from './felts';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
 import { escapeHtml, nameHtml } from './html';
-import { fitScoreTable, fitSeatText, scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
+import { fitSeatText, scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
 import { tuckBars } from './tuckBars';
 import type { ShellApi, View } from './views';
 
@@ -1208,7 +1208,6 @@ export class MahjongTable implements View {
     else if (this.overlay && typeof this.overlay === 'object') html += this.setsHtml(this.overlay.seat);
     html += '</div>';
     patchHtml(box, html);
-    fitScoreTable(box);
   }
 
   private sheetHtml(fresh: boolean) {

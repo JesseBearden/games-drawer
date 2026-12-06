@@ -13,7 +13,7 @@ test('home: start a table or type a code; starting lists the games @smoke', asyn
   // Start a table: just your name and the mic (the game is picked together at the table).
   await page.locator('#home-start').click();
   await expect(page).toHaveURL(/\/start$/);
-  await expect(page.locator('#start-detail')).toContainText('pick a game together');
+  await expect(page.locator('#start-detail')).toContainText('to play games,');
   await expect(page.locator('#page-start .pc-choice')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Start with mic on' })).toBeVisible();
 
@@ -33,9 +33,9 @@ test('home: start a table or type a code; starting lists the games @smoke', asyn
 test('a game’s own address starts a table with that game picked; unknown ones go home', async ({ page }) => {
   await page.goto(at('/tankyouforbeingafriend'));
   await expect(page).toHaveURL(/\/tanks(\?|$)/);
-  await expect(page.locator('#start-detail')).toContainText('Tanks picked');
+  await expect(page.locator('#start-detail')).toContainText('to play Tanks,');
   await page.goto(at('/dominoes'));
-  await expect(page.locator('#start-detail')).toContainText('Dominoes picked');
+  await expect(page.locator('#start-detail')).toContainText('to play Dominoes,');
   await page.goto(at('/not-a-game'));
   await expect(page).toHaveURL(/\/(\?|$)/);
   await expect(page.locator('#page-home')).toBeVisible();

@@ -1,5 +1,6 @@
 import { patchHtml } from './dom';
 import { seatFelts } from './felts';
+import { suitSvg, type Suit } from './paperArt';
 
 /**
  * The card games' table, drawn at a fixed size and scaled to fit the screen, as Mahjong's is
@@ -131,16 +132,38 @@ export class CardStage {
 /*
  * Where the card and tile games overlap they're one thing, not a copy each (user, 2026-11-30):
  * the stage and its design, the four name tags round the table, the line saying what's happening,
- * your tag and Scores, your hand, and the score sheet's box (scoreSheet.ts). A game brings only
- * what's its own: what lies in the middle (the trick, the piles, the board), the control under the
- * line (its one main button, or Spades' bids), and any piece of its own on the stage (Spades' Us
- * and Them, Three Thirteen's Left over, Dominoes' Ends add up to: chips, .ct-chip in
- * cardTable.css). Hearts, Spades, Three Thirteen and Dominoes are all on it.
+ * your tag and Scores, your hand, the bar, and the score sheet's box (scoreSheet.ts). A game
+ * brings only what's its own: what lies in the middle (the trick, the piles, the board), the
+ * control under the line (its one main button, or Spades' bids), its news in the bar's cells if it
+ * has a bar (Spades' Us and Them; Three Thirteen's what's wild and Left over), and any piece of its
+ * own on the stage (Dominoes' Ends add up to: a chip, .ct-chip in cardTable.css). Hearts, Spades,
+ * Three Thirteen and Dominoes are all on it.
  */
 
 /** The cards played this trick, each in its player's slot (Hearts, Spades). */
 export const TRICK_HTML =
   '<div class="ct-trick"><div class="ct-slot ct-slot-0"></div><div class="ct-slot ct-slot-1"></div><div class="ct-slot ct-slot-2"></div><div class="ct-slot ct-slot-3"></div></div>';
+
+/**
+ * The mark once a suit is broken and can be led (Hearts' hearts, Spades' spades): the suit and
+ * "broken", a mark for CardTable.status. It's a fact about the hand, not part of the sentence, so
+ * it has a line of its own (user, 2026-12-03: "Your turn: tap a card ♥ broken" read as one).
+ */
+export function brokenHtml(suit: Suit) {
+  return `<span class="ct-broken">${suitSvg(suit)} broken</span>`;
+}
+
+/**
+ * What the line holds: its words (safe HTML), and a mark about the hand if there is one
+ * (brokenHtml), which cardTable.css puts on a line of its own under the words, or beside the cards
+ * played on a phone on its side. With a mark the words are wrapped (.ct-say), so cardTable.css can
+ * keep them to one line where the mark takes the second; without one the line is just its words,
+ * as Three Thirteen's and Dominoes' always are. (The space between keeps what a screen reader
+ * hears as it was: the words, then "broken". The suit is a picture it skips.)
+ */
+export function lineHtml(words: string, mark = '') {
+  return mark ? `<span class="ct-say">${words}</span> ${mark}` : words;
+}
 
 /** What a game puts on the shared table (all safe HTML). */
 export interface TableParts {
@@ -148,20 +171,39 @@ export interface TableParts {
   middle: string;
   /** Under that line: the game's one main button (Pass, Go out, Draw a tile), or Spades' bids. */
   under?: string;
-  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Spades' Us and Them, Three Thirteen's Left over, Dominoes' Ends add up to). */
+  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Dominoes' Ends add up to). */
   pieces?: string;
+  /**
+   * The bar's cells (Spades' Us and Them; Three Thirteen's what's wild and Left over): a game that
+   * gives them gets the bar (barHtml), and its stage is marked .ct-has-bar, which every rule in
+   * cardTable.css for the bar's places is scoped to. A cell is a .ct-cell: its news a .ct-main
+   * (Text, bold) and what that's about a .ct-sub (Note).
+   */
+  bar?: string;
   /** What the line says before the game's first word. */
   status?: string;
 }
 
+/** The one Scores button (DESIGN.md: there's only ever one): on the table beside your tag, or at the bar's right end. */
+const SCORES_HTML = '<button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>';
+
+/**
+ * The bar (user, 2026-12-05): a strip of cream felt, a chip's, holding a game's news in its cells
+ * and, at its right end, Scores. cardTable.css places it over your tag (beside it on a computer).
+ */
+export function barHtml(cells: string) {
+  return `<div class="ct-bar ct-chip">${cells}${SCORES_HTML}</div>`;
+}
+
 /**
  * The table's HTML: the stage with the three other players' tags, the game's own pieces, the
- * middle (the game's middle, the line, what goes under it), your tag, Scores and your hand; then
- * the score sheet's box (outside the stage, so never scaled) and the unseen safe-area reader.
+ * middle (the game's middle, the line, what goes under it), your tag, Scores (in the bar, if the
+ * game has one) and your hand; then the score sheet's box (outside the stage, so never scaled) and
+ * the unseen safe-area reader. A table without a bar is exactly as it was before there was one.
  */
 export function cardTableHtml(t: TableParts) {
   return `
-      <div class="ct-stage">
+      <div class="ct-stage${t.bar !== undefined ? ' ct-has-bar' : ''}">
         ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}${t.pieces ?? ''}
         <div class="ct-mid">
           ${t.middle}
@@ -169,7 +211,7 @@ export function cardTableHtml(t: TableParts) {
           ${t.under ?? ''}
         </div>
         ${tagSkeleton(0)}
-        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
+        ${t.bar !== undefined ? barHtml(t.bar) : SCORES_HTML}
         <div class="ct-hand"></div>
       </div>
       <div class="ht-overlay" hidden></div>
@@ -235,14 +277,16 @@ export class CardTable {
   /**
    * Everyone's tag: their name and mark, what `score` says after it (safe HTML), their own felt,
    * the sunflower band when it's their turn and the rings while they talk. An empty seat keeps its
-   * place but shows nothing.
+   * place but shows nothing. `turn`: whose turn it is, or for a turn everyone takes at once (Hearts'
+   * passing) which seats still have it, each of them banded.
    */
-  tags(seats: readonly TableSeat[], me: number | null, turn: number | null, score: (seat: number) => string) {
+  tags(seats: readonly TableSeat[], me: number | null, turn: number | null | ((seat: number) => boolean), score: (seat: number) => string) {
     const felts = seatFelts(seats);
+    const theirTurn = typeof turn === 'function' ? turn : (seat: number) => turn === seat;
     seats.forEach((s, seat) => {
       const tag = this.q(`.ct-pos-${seatPos(seat, me)}`);
       setTag(tag, { name: s.name, bot: s.bot, away: s.away, score: score(seat) });
-      markSeat(tag, { felt: felts[seat], turn: turn === seat, alias: s.alias }, this.speaking);
+      markSeat(tag, { felt: felts[seat], turn: theirTurn(seat), alias: s.alias }, this.speaking);
       if (s.playing !== undefined) tag.style.visibility = s.playing ? '' : 'hidden';
     });
   }
@@ -253,15 +297,16 @@ export class CardTable {
     markSpeaking(this.el, aliases);
   }
 
-  /** The line saying what's happening (safe HTML). */
-  status(html: string) {
-    patchHtml(this.q('.ct-status'), html);
+  /** The line saying what's happening (safe HTML), and any mark about the hand with it (lineHtml). */
+  status(html: string, mark = '') {
+    patchHtml(this.q('.ct-status'), lineHtml(html, mark));
   }
 
   /**
-   * The one Scores button beside your tag (DESIGN.md: there's only ever one). `back`: you're
-   * looking at the table with the sheet put away after a hand (Dominoes' See the board), so it's
-   * the cobalt Back to scores, on two lines where the button is too narrow for one.
+   * The one Scores button beside your tag, or at the bar's right end (DESIGN.md: there's only ever
+   * one). `back`: you're looking at the table with the sheet put away after a hand (Dominoes' See
+   * the board), so it's the cobalt Back to scores, on two lines where the button is too narrow for
+   * one. (Only Dominoes does that, and Dominoes has no bar.)
    */
   scoresButton(back: boolean) {
     const b = this.q('.ct-scores');
@@ -376,7 +421,8 @@ export const AWAY_SVG =
 /**
  * An empty name tag for the fixed table: its talking rings, then the name, a mark after it
  * (computer or away) and the points. cardTable.css lays it out for each design: on one line (the
- * name may take two), or the name over the points; along the table or up its side.
+ * name may take two, except on a phone held upright), or the name over the points; along the
+ * table or up its side.
  */
 export function tagSkeleton(pos: number) {
   return `<div class="ct-seat ct-pos-${pos}"><span class="pc-talk"></span><span class="ct-in"><span class="ct-nm"></span><span class="ct-mark"></span><span class="ct-score"></span></span></div>`;
@@ -385,7 +431,10 @@ export function tagSkeleton(pos: number) {
 /**
  * Fills in a name tag (made by tagSkeleton). `score` is safe HTML. Fits the name again when it or
  * its mark changed; the room left for the name doesn't depend on the points (each design keeps
- * room for the longest), so a name keeps its size all game.
+ * room for the longest), so a name keeps its size all game. On a phone held upright the name has
+ * whatever room the points leave, and there's nothing to fit: it keeps its size and ends in "…"
+ * sooner or later as the points change (cardTable.css). So does your own name on a phone held
+ * either way at a table with the bar (oneLineName).
  */
 export function setTag(tag: HTMLElement, t: { name: string; bot?: boolean; away?: boolean; score: string }) {
   const nm = tag.querySelector<HTMLElement>('.ct-nm')!;
@@ -411,15 +460,43 @@ export function fitTagNames(root: ParentNode) {
 }
 
 /**
+ * The designs whose other players' tags are one line thick, so a name there is always one line
+ * (the upright phone, user 2026-12-03).
+ */
+const ONE_LINE_NAMES: readonly CardDesignName[] = ['small-upright'];
+
+/**
+ * The designs where, at a table with the bar, your own tag is one slim line under it, so your name
+ * is always one line: a phone held either way (user, 2026-12-05).
+ */
+const ONE_LINE_YOURS_WITH_BAR: readonly CardDesignName[] = ['small-upright', 'small-sideways'];
+
+/**
+ * Whether a name keeps to one line, for a design (`bar`: the table has the bar; `yours`: it's your
+ * own tag). Such a name is Note and has whatever room the mark and the points leave, ending in "…"
+ * when that runs out (cardTable.css): there's nothing to fit.
+ */
+export function oneLineName(design: CardDesignName | undefined, bar: boolean, yours: boolean) {
+  if (!design) return false;
+  return ONE_LINE_NAMES.includes(design) || (bar && yours && ONE_LINE_YOURS_WITH_BAR.includes(design));
+}
+
+/**
  * A name on a name tag (user, 2026-11-28): Text on one line when it fits; a long one shrinks to
  * Note, and if it still doesn't fit it takes two lines. Only past two lines does it end in "…"
  * (cardTable.css). Each tag keeps room for two lines whatever the name, so the table never moves
- * when someone with a long name sits down.
+ * when someone with a long name sits down. On a phone (user, 2026-12-03) a name is Note to start
+ * with, so held sideways it's one line of Note, then two. Held upright it's always one line of
+ * Note: it takes whatever room the mark and the points leave and ends in "…" when that runs out,
+ * all done by cardTable.css, so there's nothing to fit. At a table with the bar, so is your own
+ * name on a phone held sideways, where your tag is the slim line under the bar (oneLineName). On a
+ * tablet or a computer your own tag there is 48 tall, as before the bar, and its name is fitted as
+ * every other tag's is.
  */
 export function fitTagName(nm: HTMLElement) {
   nm.classList.remove('ct-note', 'ct-two');
   nm.style.inlineSize = '';
-  if (!nm.textContent || oneLineFits(nm)) return;
+  if (!nm.textContent || oneLineOnly(nm) || oneLineFits(nm)) return;
   nm.classList.add('ct-note');
   if (oneLineFits(nm)) return;
   nm.classList.add('ct-two');
@@ -434,6 +511,12 @@ export function fitTagName(nm: HTMLElement) {
 }
 
 const isVertical = (el: HTMLElement) => getComputedStyle(el).writingMode.startsWith('vertical');
+
+/** Whether the name keeps to one line where it is (oneLineName). */
+const oneLineOnly = (nm: HTMLElement) => {
+  const stage = nm.closest<HTMLElement>('.ct-stage');
+  return oneLineName(stage?.dataset.design as CardDesignName | undefined, !!stage?.classList.contains('ct-has-bar'), !!nm.closest('.ct-pos-0'));
+};
 
 function textRange(el: HTMLElement) {
   const range = document.createRange();

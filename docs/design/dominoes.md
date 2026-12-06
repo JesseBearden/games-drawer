@@ -37,8 +37,10 @@ East and west mirror each other (never a pinwheel).
     a phone held sideways the middle is too short for one over the other, so they share a row.
     The lines bend from the shape of the whole middle, so the tiles only shrink when these come,
     never refold.
-  - **Ends add up to** is a chip (`.ct-chip`), 136 px wide as Three Thirteen's Left over is, in
-    Left over's places: held upright (phone or tablet) at the foot of the middle, over your tag,
+  - **Ends add up to** is a chip (`.ct-chip`), 136 px wide (the only chip left on the card
+    table: Spades' Us and Them and Three Thirteen's Left over moved into the bar on 2026-12-05,
+    and the bar was tried here and dropped, user: "I don't think the bar is working there"). Its
+    places: held upright (phone or tablet) at the foot of the middle, over your tag,
     with the board stopping short of it; on a computer, left of your tag and as tall as it. On a
     phone held sideways it sits right of your tiles, as tall as your tag (as before the fixed
     table: user, 2026-11-22), since the middle there is the board's alone. In a game with a

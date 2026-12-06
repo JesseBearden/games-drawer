@@ -57,7 +57,16 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   }
 
   // Pass three each, then play until both people have played a card (bots fill the other seats).
+  // While passing, the sunflower band is on everyone who still has to pass (the computers wait for
+  // the people) and comes off as each one passes; the word "Passed" is there for screen readers
+  // only (user, 2026-12-03).
+  await expect(friend.locator('#hearts-view .ct-seat.turn')).toHaveCount(4);
   await passThree(host);
+  await expect(friend.locator('#hearts-view .ct-seat.turn')).toHaveCount(3);
+  await expect(friend.locator('#hearts-view .ct-pos-2')).not.toHaveClass(/\bturn\b/);
+  const word = friend.locator('#hearts-view .ct-pos-2 .ct-unseen');
+  await expect(word).toHaveText('Passed');
+  expect(await word.evaluate((e) => (e as HTMLElement).offsetWidth <= 1 && getComputedStyle(e).clipPath !== 'none')).toBe(true);
   await passThree(friend);
   const played = new Set<string>();
   const deadline = Date.now() + 60_000;

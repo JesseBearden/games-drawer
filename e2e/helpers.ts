@@ -190,3 +190,24 @@ export async function expectHandFits(page: Page, piece = '.card') {
     )
     .toBe('ok');
 }
+
+/**
+ * The card table's bar (Spades, Three Thirteen): the table's one Scores button is at its right
+ * end, inside it, and the words in each of its cells (that are showing) stay inside the cell.
+ */
+export async function expectBarFits(page: Page, view: string) {
+  await expect(page.locator(`${view} .ct-scores`)).toHaveCount(1);
+  await expect(page.locator(`${view} .ct-bar > .ct-scores:last-child`)).toHaveCount(1);
+  const cells = await page.locator(`${view} .ct-bar .ct-cell`).evaluateAll((els) =>
+    els
+      .filter((c) => c.getBoundingClientRect().width)
+      .map((c) => {
+        const range = document.createRange();
+        range.selectNodeContents(c);
+        const words = range.getBoundingClientRect();
+        const cell = c.getBoundingClientRect();
+        return { text: c.textContent!.trim(), fits: !words.width || (words.left >= cell.left - 0.5 && words.right <= cell.right + 0.5 && words.top >= cell.top - 0.5 && words.bottom <= cell.bottom + 0.5) };
+      }),
+  );
+  for (const c of cells) expect(c.fits, `"${c.text}" runs out of its cell`).toBe(true);
+}

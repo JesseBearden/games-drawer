@@ -1,9 +1,9 @@
-/** What Three Thirteen says on its table: the round, the tags, Left over, the line, and the hands between rounds. */
+/** What Three Thirteen says on its table: the round and what's wild, the tags, Left over, the line, and the hands between rounds. */
 import { describe, expect, it, vi } from 'vitest';
 import type { ThreeThirteenView } from '@tank/shared';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { leftOver, revealHtml, roundLineHtml, seatLine, statusHtml, wildName } = await import('../src/threeThirteenView');
+const { leftOver, revealHtml, roundLineHtml, seatLine, statusHtml, wildCellHtml, wildName } = await import('../src/threeThirteenView');
 
 /** The words, without the markup (each piece apart). */
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -52,12 +52,23 @@ function view(more: Partial<ThreeThirteenView> = {}): ThreeThirteenView {
   };
 }
 
-describe('the round, over the piles', () => {
-  it('names the wild rank', () => {
-    expect([3, 10, 11, 12, 13].map(wildName)).toEqual(['3s', '10s', 'Jacks', 'Queens', 'Kings']);
+describe('the round and what’s wild', () => {
+  it('names the wild rank, a face rank in full or by its letter', () => {
+    expect([3, 10, 11, 12, 13].map((r) => wildName(r))).toEqual(['3s', '10s', 'Jacks', 'Queens', 'Kings']);
+    expect([3, 10, 11, 12, 13].map((r) => wildName(r, true))).toEqual(['3s', '10s', 'Js', 'Qs', 'Ks']);
   });
 
-  it('says which round and what’s wild, in two pieces a design lays on one line or two', () => {
+  it('is the bar’s first cell: what’s wild, bold, over the round', () => {
+    expect(wildCellHtml(5, 11, 7)).toBe('<b class="ct-main">7s are wild</b> <span class="ct-sub">Round 5 of 11</span>');
+    // A face rank comes both ways; cardTable.css shows its letter only on a phone held upright.
+    expect(wildCellHtml(10, 11, 12)).toBe(
+      '<b class="ct-main"><span class="ct-long">Queens</span><span class="ct-short">Qs</span> are wild</b> <span class="ct-sub">Round 10 of 11</span>',
+    );
+    expect(wildCellHtml(11, 11, 13)).toContain('<span class="ct-long">Kings</span><span class="ct-short">Ks</span> are wild');
+    expect(wildCellHtml(1, 11, 3)).not.toContain('ct-short');
+  });
+
+  it('says which round and what’s wild over the piles on a phone held sideways, in two pieces', () => {
     const html = roundLineHtml(10, 11, 12);
     expect(words(html)).toBe('Round 10 of 11 Queens are wild');
     expect(html).toBe('<span class="ct-round-n">Round 10 of 11</span><b class="ct-wild">Queens are wild</b>');
@@ -71,27 +82,27 @@ describe('a player’s tag in Three Thirteen', () => {
   });
 });
 
-describe('the Left over chip', () => {
-  it('says what’s still loose in your hand', () => {
-    expect(words(leftOver(view())!.html)).toBe('Left over: 18 pts');
-    expect(leftOver(view())!.done).toBe(false);
-    expect(words(leftOver(view({ plan: { melds: [], loose: ['AS0'], points: 1 } }))!.html)).toBe('Left over: 1 pt');
+describe('Left over, the bar’s second cell', () => {
+  it('says the points still loose in your hand, bold, with its label both ways: under them, or before them on one line', () => {
+    const cell = leftOver(view())!;
+    expect(cell.html).toBe(
+      '<span class="ct-sub ct-left-side">Left over:</span> <b class="ct-main">18 pts</b> <span class="ct-sub ct-left-under">left over</span>',
+    );
+    expect(cell.done).toBe(false);
+    expect(words(leftOver(view({ plan: { melds: [], loose: ['AS0'], points: 1 } }))!.html)).toBe('Left over: 1 pt left over');
+    expect(leftOver(view({ plan: { melds: [], loose: ['KH0', 'XR0'], points: 125 } }))!.html).toContain('<b class="ct-main">125 pts</b>');
   });
 
-  it('says All in melds once nothing’s loose (the chip turns mint)', () => {
-    const chip = leftOver(view({ plan: { melds: [['4H0', '5H0', '3C0']], loose: [], points: 0 } }))!;
-    expect(words(chip.html)).toBe('All in melds');
-    expect(chip.done).toBe(true);
+  it('says All in melds, bold on one line, once nothing’s loose (the cell turns mint)', () => {
+    const cell = leftOver(view({ plan: { melds: [['4H0', '5H0', '3C0']], loose: [], points: 0 } }))!;
+    expect(cell.html).toBe('<b class="ct-main">All in melds</b>');
+    expect(cell.done).toBe(true);
   });
 
-  it('isn’t there when you’re watching, between rounds, or holding nothing', () => {
+  it('has nothing to say when you’re watching, between rounds, or holding nothing (the cell stays, empty)', () => {
     expect(leftOver(view({ plan: null }))).toBe(null);
     expect(leftOver(view({ phase: 'roundEnd' }))).toBe(null);
     expect(leftOver(view({ cards: [] }))).toBe(null);
-  });
-
-  it('keeps its words in one piece, so the space after the colon stays (the chip lays out its insides)', () => {
-    expect(leftOver(view())!.html).toMatch(/^<span>[^<]*<b>[^<]*<\/b><\/span>$/);
   });
 });
 

@@ -153,11 +153,14 @@ window.addEventListener('popstate', () => {
 
 // ------------------------------------------------------------------ starting: what happens next
 
-/** The game is picked at the table, together; a game's own page (/dominoes) picks it to begin with. */
+/**
+ * The game is picked at the table, together; a game's own page (/dominoes) picks it to begin with
+ * and names it here. "hang&nbsp;out" is joined so a line never ends on "hang".
+ */
 function renderStartDetail(game: GameId | null) {
   $('start-detail').innerHTML = game
-    ? `Your table opens with <b class="pc-nw">${escapeHtml(gameInfo(game).name)}</b> picked. Invite people, take your seats, and start when everyone’s ready.`
-    : 'Your table opens first: invite people, pick a game together, and start when everyone’s ready.';
+    ? `A table is your own private space to invite your friends to play <b class="pc-nw">${escapeHtml(gameInfo(game).name)}</b>, hang&nbsp;out and chat.`
+    : 'A table is your own private space to invite your friends to play games, hang&nbsp;out and chat.';
 }
 
 // ------------------------------------------------------------------ your name
