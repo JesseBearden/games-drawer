@@ -4,6 +4,7 @@ import { DOMINOES_RULES, Rng, type GameId } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { DominoesGame } from '../src/games/dominoes';
+import { RiverGame } from '../src/games/river';
 import { ThreeThirteenGame } from '../src/games/threeThirteen';
 import { BOT_TAKEOVER_MS } from '../src/games/types';
 import { RoomManager } from '../src/manager';
@@ -28,8 +29,10 @@ function table() {
   if (!made.ok) throw new Error(made.code);
   const { room } = made;
   const conns = new Map<string, Conn>();
-  const join = (who: string) => {
+  const join = (who: string, opts: { onStaging?: boolean } = {}) => {
     const c = conn();
+    // (River Game is offered on the staging site only, for now.)
+    if (opts.onStaging) c.onStaging = true;
     const r = room.join(c, who, who, 'phone');
     if (!r.ok) throw new Error(r.code);
     room.sendWelcome(who, r);
@@ -268,5 +271,40 @@ describe('a watcher takes a seat the computer is playing (user, 2026-11-26)', ()
     t.room.housekeeping();
     expect(g.seatOf('sam')).toBe(momSeat);
     expect(g.seatOf('mom')).toBeNull();
+  });
+});
+
+describe('River Game: the table picks 1 to 4, computers make up the rest (user, 2026-12-06)', () => {
+  it('starts at just the people here, and goes from 1 to 4', () => {
+    const t = table();
+    t.join('jesse', { onStaging: true });
+    t.room.handle('jesse', { t: 'pick', game: 'river' });
+    expect(t.room.tableSetup().players).toBe(1);
+    t.room.handle('jesse', { t: 'players', n: 3 });
+    expect(t.room.tableSetup().players).toBe(3);
+    t.room.handle('jesse', { t: 'players', n: 1 });
+    expect(t.room.tableSetup().players).toBe(1);
+    // (Other games still start at 2.)
+    t.room.handle('jesse', { t: 'pick', game: 'dominoes' });
+    t.room.handle('jesse', { t: 'players', n: 1 });
+    expect(t.room.tableSetup().players).toBe(4);
+  });
+
+  it('three picked by one person: a race against two computers', () => {
+    const t = table();
+    t.join('jesse', { onStaging: true });
+    t.start('river', () => t.room.handle('jesse', { t: 'players', n: 3 }));
+    const game = t.room.game as RiverGame;
+    expect(game.world.boats.size).toBe(3);
+    expect(game.round().mode).toBe('round');
+  });
+
+  it('nothing picked: on your own, as before', () => {
+    const t = table();
+    t.join('jesse', { onStaging: true });
+    t.start('river');
+    const game = t.room.game as RiverGame;
+    expect(game.world.boats.size).toBe(1);
+    expect(game.round().mode).toBe('solo');
   });
 });

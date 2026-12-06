@@ -684,8 +684,8 @@ for (const ev of ['gesturestart', 'gesturechange'] as const) document.addEventLi
  * message box sits clear of a keyboard's hovering bar instead: table.css "#game.tablet".)
  */
 function unscrollPage() {
-  // Tanks and Mahjong in a phone's browser scroll on purpose, to tuck the browser's bars away
-  // (tuckBars.ts, which also puts the scroll back when it should).
+  // Tanks, Mahjong and River Game in a phone's browser scroll on purpose, to tuck the browser's
+  // bars away (tuckBars.ts, which also puts the scroll back when it should).
   if (document.documentElement.classList.contains('tuck-bars') && matchMedia('(orientation: landscape)').matches) return;
   const a = document.activeElement;
   if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) return;

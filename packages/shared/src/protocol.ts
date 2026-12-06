@@ -374,7 +374,7 @@ export type PuzzleServerMessage =
 /** Messages from River Game. */
 export type RiverServerMessage =
   /** Everything needed to draw the river: on starting, joining or coming back. boat -1: watching. */
-  | { t: 'rv-init'; boat: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound }
+  | { t: 'rv-init'; tick: number; boat: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound }
   /** Where everything is now (20 a second), everyone's scoreboard, and what just happened. */
   | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound; events: RiverEvent[] };
 
@@ -387,7 +387,10 @@ export interface TableSetup {
   pick: GameId | null;
   seats: (string | null)[];
   ready: string[];
-  /** How many play the picked game (games in CHOOSE_PLAYERS; SEAT_COUNT for the rest). */
+  /**
+   * How many play the picked game (games in CHOOSE_PLAYERS; SEAT_COUNT for the rest). Everyone
+   * here plays even if it's fewer: River Game starts at 1, so it's just them until someone picks more.
+   */
   players: number;
   /** Mahjong's choices: points or not, and with points, one round or a full game. */
   mahjong: MjRules;
@@ -561,7 +564,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case 'pick':
       return isGameId(o.game) ? { t: 'pick', game: o.game } : null;
     case 'players':
-      return Number.isInteger(o.n) && (o.n as number) >= 2 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
+      return Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
     case 'mj-rules':
       if (typeof o.points !== 'boolean' || typeof o.full !== 'boolean' || (o.learning !== undefined && typeof o.learning !== 'boolean')) return null;
       return { t: 'mj-rules', points: o.points, full: o.full, learning: o.learning === true };

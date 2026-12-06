@@ -233,6 +233,8 @@ describe('input from players', () => {
     expect(parseGameInput({ t: 'tt-arrange', cards: ['QS0', 'QS0'] })).toBeNull();
     expect(parseGameInput({ t: 'tt-arrange', cards: Array.from({ length: 15 }, () => 'QS0') })).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'players', n: 2 }))).toEqual({ t: 'players', n: 2 });
-    for (const n of [1, 5, 2.5, '3']) expect(parseClientMessage(JSON.stringify({ t: 'players', n }))).toBeNull();
+    // (1 for River Game, which can be played alone: the room checks each game's own range.)
+    expect(parseClientMessage(JSON.stringify({ t: 'players', n: 1 }))).toEqual({ t: 'players', n: 1 });
+    for (const n of [0, 5, 2.5, '3']) expect(parseClientMessage(JSON.stringify({ t: 'players', n }))).toBeNull();
   });
 });

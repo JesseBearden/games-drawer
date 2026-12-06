@@ -53,9 +53,10 @@ body {
   }
 }
 
-/* Tanks and Mahjong in a phone's browser, held sideways (tuckBars.ts adds "tuck-bars"): the page
-   scrolls a little, so a swipe up tucks the browser's tabs and address bar away (user,
-   2026-11-23). The game stays pinned to the screen and grows into the room they leave. */
+/* Tanks, Mahjong and River Game in a phone's browser, held sideways (tuckBars.ts adds
+   "tuck-bars"): the page scrolls a little, so a swipe up tucks the browser's tabs and address bar
+   away (user, 2026-11-23). The game stays pinned to the screen and grows into the room they
+   leave. */
 @media (orientation: landscape) {
   html.tuck-bars,
   html.tuck-bars body {

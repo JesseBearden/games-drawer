@@ -47,6 +47,11 @@
   /* The lighter, calmer table under Jigsaw. */
   --dove: #b4b7bc;
   --dove-img: url('/art/felt/dove.webp');
+  /* River Game's water: the shallows, and the deep channel down the middle. */
+  --river: #4a8fc9;
+  --river-img: url('/art/felt/river.webp');
+  --deep: #3d7db5;
+  --deep-img: url('/art/felt/deep.webp');
   /* Words written straight on a table, green or grey (DESIGN.md section 1): a near-white, 4.6:1 on
      the green, where --white (4.2:1) and --card (4.3:1) fall short. */
   --table-words: #fffdf7;

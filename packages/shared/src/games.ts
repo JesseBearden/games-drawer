@@ -202,9 +202,9 @@ export const GAMES: GameInfo[] = [
       'Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours. If it shares its kind or its colour with the last piece you picked up, your score goes back to zero.',
       'Decide quickly for more points: tap your next piece within 1.5 seconds of your last pickup and it’s worth double (1, 1, 2, 4, 8… up to 256). Take longer and the points climb slower, then drop back.',
       'On your own: go 10 seconds without scoring and your points start draining away, faster and faster. Play for the best score, the longest run on the clock, or both.',
-      'With two to four people: race for 2, 3 or 5 minutes (picked at the table). Highest score at the end wins, and everyone compares their longest run on the clock. Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.',
+      'With two to four players (pick how many at the table, and computer players fill in): race for 2, 3 or 5 minutes. Highest score at the end wins, and everyone compares their longest run on the clock. Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.',
     ],
-    players: '1–4 players',
+    players: '1–4 players · computer players fill in',
     offered: 'staging',
     underConstruction: true,
     landscape: true,
@@ -230,11 +230,16 @@ export const maxPeople = (id: GameId): number => GAMES.find((g) => g.id === id)!
 export const CARD_BACK_COUNT = 30;
 
 /**
- * Games where the table chooses how many play, 2 up to SEAT_COUNT (user, 2026-11-20): computers
- * fill only that many seats, so two people can play without a computer going out on them.
+ * Games where the table chooses how many play, up to SEAT_COUNT (user, 2026-11-20): computers
+ * fill only that many seats, so two people can play without a computer going out on them. River
+ * Game (user, 2026-12-06) from 1, for a race against the computer on your own; the rest from 2.
  */
-export const CHOOSE_PLAYERS: readonly GameId[] = ['threethirteen', 'dominoes'];
+export const CHOOSE_PLAYERS: readonly GameId[] = ['threethirteen', 'dominoes', 'river'];
 export const choosesPlayers = (g: GameId | null): boolean => !!g && CHOOSE_PLAYERS.includes(g);
+/** The fewest the table can choose for a game in CHOOSE_PLAYERS. */
+export const fewestPlayers = (g: GameId | null): number => (g === 'river' ? 1 : 2);
+/** How many play when the game is first picked: River Game just the people here, the rest a full table. */
+export const defaultPlayers = (g: GameId | null): number => (g === 'river' ? 1 : SEAT_COUNT);
 /**
  * The seats in play when `count` play: the ones people picked, then free ones, across from the
  * first picked seat first (so two face each other whichever seat was picked), then its sides.

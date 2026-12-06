@@ -12,6 +12,8 @@ import {
   INVITE_TOKEN_LENGTH,
   isSeated,
   choosesPlayers,
+  defaultPlayers,
+  fewestPlayers,
   photoImageId,
   PHOTOS_PER_TABLE,
   photoUrl,
@@ -318,7 +320,7 @@ export class Room {
     if (id === 'dominoes') return new DominoesGame(this.host, table);
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });
-    if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes });
+    if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players });
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)));
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
   }
@@ -762,12 +764,13 @@ export class Room {
   }
 
   private setPick(id: GameId | null) {
-    this.setup = { pick: id, seats: isSeated(id) ? Array<string | null>(SEAT_COUNT).fill(null) : [], ready: new Set(), players: SEAT_COUNT };
+    this.setup = { pick: id, seats: isSeated(id) ? Array<string | null>(SEAT_COUNT).fill(null) : [], ready: new Set(), players: defaultPlayers(id) };
   }
 
-  /** How many play the picked game (2 to 4), for games that let the table choose. */
+  /** How many play the picked game (2 to 4, River Game 1 to 4), for games that let the table choose. */
   private setPlayers(n: number) {
-    if (this.game || !choosesPlayers(this.setup.pick) || n < 2 || n > SEAT_COUNT || n === this.setup.players) return;
+    const pick = this.setup.pick;
+    if (this.game || !choosesPlayers(pick) || n < fewestPlayers(pick) || n > SEAT_COUNT || n === this.setup.players) return;
     this.setup.players = n;
     this.broadcastTable();
   }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { RIVER, Rng, type GameServerMessage, type RiverScore, type RiverServerMessage } from '@tank/shared';
+import { RIVER, Rng, ROBOT_NAMES, riverClash, type GameServerMessage, type RiverEvent, type RiverScore, type RiverServerMessage } from '@tank/shared';
 import { RiverGame } from '../src/games/river';
+import { chooseBotPiece, RIVER_BOT } from '../src/games/riverBots';
 import type { GameHost, Member } from '../src/games/types';
 
 /** A table with these people, a clock the test moves, and every message kept. */
-function table(names: string[]) {
+function table(names: string[], opts: { players?: number; seed?: number } = {}) {
   let now = 1_000_000;
-  const rng = new Rng(3);
+  const rng = new Rng(opts.seed ?? 3);
   const members: Member[] = names.map((name, i) => ({
     session: `session-${i}`,
     pid: `pid-${i}`,
@@ -34,7 +35,7 @@ function table(names: string[]) {
     mayStartPuzzle: () => false,
     puzzleStarted: () => {},
   };
-  const game = new RiverGame(host);
+  const game = new RiverGame(host, { players: opts.players });
   for (const m of members) game.addPlayer(m);
   const step = (n = 1) => {
     for (let i = 0; i < n; i++) {
@@ -138,5 +139,129 @@ describe('River Game on the server', () => {
     t.game.removePlayer(t.members[0]);
     t.game.seatWatchers();
     expect((t.sent.at(-1)!.msg as Extract<RiverServerMessage, { t: 'rv-init' }>).boat).toBe(0);
+  });
+});
+
+describe('River Game against the computer (user, 2026-12-06)', () => {
+  const events = (t: ReturnType<typeof table>) => t.broadcasts.flatMap((b) => (b.t === 'rv-state' ? b.events : []));
+  const pickups = (t: ReturnType<typeof table>, boat: number) => events(t).filter((e): e is Extract<RiverEvent, { type: 'pickup' }> => e.type === 'pickup' && e.boat === boat);
+
+  it('makes up the number the table picked with computers, so one person races', () => {
+    const t = table(['Liz'], { players: 3 });
+    t.step(RIVER.stateEvery);
+    const players = t.lastState().players;
+    expect(players.map((p) => p.name)).toEqual(['Liz', expect.any(String), expect.any(String)]);
+    const computers = players.filter((p) => p.bot);
+    expect(computers).toHaveLength(2);
+    for (const c of computers) expect(ROBOT_NAMES).toContain(c.name);
+    expect(new Set(players.map((p) => p.color)).size).toBe(3);
+    expect(new Set(players.map((p) => p.craft)).size).toBe(3);
+    expect(t.game.round()).toMatchObject({ mode: 'round', minutes: 3, over: false });
+  });
+
+  it('one picked, or as many as there are people: no computers', () => {
+    expect(table(['Liz'], { players: 1 }).game.round().mode).toBe('solo');
+    const t = table(['Liz', 'Sam'], { players: 1 });
+    t.step(RIVER.stateEvery);
+    expect(t.lastState().players.some((p) => p.bot)).toBe(false);
+  });
+
+  it('the computers go after litter on their own and score it', () => {
+    const t = table(['Liz'], { players: 2 });
+    t.step(60 * 60);
+    const got = pickups(t, 0);
+    // About one piece every 3 to 4 seconds: a minute is plenty for 10.
+    expect(got.length).toBeGreaterThan(10);
+    expect(got.some((e) => e.points > 0)).toBe(true);
+  });
+
+  it('isn’t too good: someone choosing within a second beats every computer, round after round', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const t = table(['Liz'], { players: 4, seed });
+      // (The computers took boats 0 to 2 as the game started.)
+      const liz = 3;
+      let wantAt = 0;
+      let now = 0;
+      while (!t.game.round().over) {
+        t.step();
+        now += 1000 / RIVER.stepsPerSecond;
+        const b = t.game.world.boats.get(liz)!;
+        if (b.target !== null) {
+          wantAt = Infinity;
+          continue;
+        }
+        if (wantAt === Infinity) wantAt = now + 800;
+        if (now < wantAt) continue;
+        // The nearest piece she may take.
+        const last = (t.game as unknown as { scores: Map<number, RiverScore> }).scores.get(liz)!.last;
+        const near = t.game.world.objects
+          .filter((o) => o.rise >= RIVER.pickableRise && o.x > 0 && o.x < RIVER.width - 70 && !riverClash(last, o.kind))
+          .sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0];
+        if (near) t.game.handle(t.members[0], { t: 'rv-go', x: near.x, y: near.y, obj: near.id });
+      }
+      t.step(RIVER.stateEvery);
+      const [her, ...computers] = t.lastState().players;
+      expect(her.name).toBe('Liz');
+      for (const c of computers) expect(her.score).toBeGreaterThan(c.score);
+    }
+  });
+
+  it('a computer slips now and then: about one piece in sixteen ends its run', () => {
+    const t = table(['Liz'], { players: 4 });
+    t.step(60 * 60 * 3);
+    const got = [0, 1, 2].flatMap((b) => pickups(t, b));
+    const slips = got.filter((e) => e.clash).length;
+    expect(got.length).toBeGreaterThan(90);
+    expect(slips).toBeGreaterThan(0);
+    expect(slips / got.length).toBeLessThan(RIVER_BOT.slip * 2);
+  });
+
+  it('chooses a piece it may take, leaving one another boat is closer to and after', () => {
+    const t = table(['Liz'], { players: 2 });
+    const w = t.game.world;
+    const me = w.boats.get(0)!;
+    const liz = w.boats.get(1)!;
+    w.objects = [];
+    me.x = 400;
+    me.y = 450;
+    liz.x = 640;
+    liz.y = 450;
+    const piece = (id: number, kind: number, x: number) => ({ id, kind, x, y: 450, vx: 0, vy: 0, rise: 1 });
+    // Its last piece was a red can (0): a yellow can (1) clashes; Liz is after the near shoe.
+    w.objects.push(piece(1, 1, 450), piece(2, 7, 600), piece(3, 13, 900));
+    liz.target = 2;
+    for (let i = 0; i < 20; i++) expect(chooseBotPiece(w, 0, 0, () => 0.99)?.id).toBe(3);
+    // With nothing it may take, it waits.
+    w.objects = [piece(1, 1, 450)];
+    expect(chooseBotPiece(w, 0, 0, () => 0.5)).toBeNull();
+  });
+
+  it('someone arriving takes over a computer’s boat where it is, with their own scoreboard', () => {
+    const t = table(['Liz'], { players: 4 });
+    t.step(60 * 30);
+    const before = t.game.world.boats.size;
+    const sam: Member = { session: 'session-x', pid: 'pid-x', alias: 'ax', name: 'Sam', color: 7, device: 'phone', conn: { send() {}, close() {} }, awaySince: null };
+    t.members.push(sam);
+    t.game.addPlayer(sam);
+    t.game.sendInit(sam);
+    const init = t.sent.at(-1)!.msg as Extract<RiverServerMessage, { t: 'rv-init' }>;
+    expect(init.boat).toBe(2);
+    expect(t.game.world.boats.size).toBe(before);
+    const mine = init.players.find((p) => p.boat === 2)!;
+    expect(mine).toMatchObject({ name: 'Sam', score: 0, best: 0 });
+    expect(mine.bot).toBeUndefined();
+    expect(init.players.filter((p) => p.bot)).toHaveLength(2);
+  });
+
+  it('a computer with someone’s name, or colour, takes another', () => {
+    const t = table(['Liz'], { players: 2 });
+    t.step(RIVER.stateEvery);
+    const computer = t.lastState().players.find((p) => p.bot)!;
+    t.members[0] = { ...t.members[0], name: computer.name };
+    t.game.renamed(t.members[0]);
+    t.step(RIVER.stateEvery);
+    const now = t.lastState().players.find((p) => p.bot)!;
+    expect(now.name).not.toBe(computer.name);
+    expect(ROBOT_NAMES).toContain(now.name);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  freshBotName,
   newRiverScore,
   RIVER,
   riverBoatDyn,
@@ -16,6 +17,14 @@ import {
   type RiverScore,
 } from '@tank/shared';
 import { leftLongAgo, type GameHost, type Member, type ServerGame } from './types';
+import { botPickedUp, chooseBotPiece, between, newBotMind, RIVER_BOT, type RiverBotMind } from './riverBots';
+
+/** A computer player's boat: its name and colour, and its mind (riverBots.ts). */
+interface RiverBot {
+  name: string;
+  color: number;
+  mind: RiverBotMind;
+}
 
 /**
  * River Game. Everyone at the table floats on the same river, each in their own boat with their
@@ -24,7 +33,9 @@ import { leftLongAgo, type GameHost, type Member, type ServerGame } from './type
  *   scoring.
  * - Two to four: a timed round (2, 3 or 5 minutes, picked at the table). No drain; highest score
  *   at the end wins, and everyone compares their longest run on the clock too. Then Play again.
- * Which it is is settled when the game starts, by how many people are at the table.
+ * The table picks how many play (user, 2026-12-06): computer players (riverBots.ts) make up the
+ * number past the people here. Which it is is settled when the game starts. Someone arriving
+ * later takes over a computer's boat, if there is one, with their own scoreboard from zero.
  */
 export class RiverGame implements ServerGame {
   readonly id = 'river' as const;
@@ -34,6 +45,8 @@ export class RiverGame implements ServerGame {
   readonly minutes: number;
   /** session -> boat id. Held while they're away (their boat waits on the river). */
   private boats = new Map<string, number>();
+  /** Boat id -> the computer paddling it. */
+  private bots = new Map<number, RiverBot>();
   private scores = new Map<number, RiverScore>();
   private pending: RiverEvent[] = [];
   private lastStep: number;
@@ -44,13 +57,46 @@ export class RiverGame implements ServerGame {
 
   constructor(
     private host: GameHost,
-    opts: { minutes?: number; mode?: RiverMode } = {},
+    /** `players`: how many the table picked (computers make up the number past the people). */
+    opts: { minutes?: number; mode?: RiverMode; players?: number } = {},
   ) {
     this.world = new RiverWorld((n) => host.randomInt(n));
     this.lastStep = host.now();
     this.minutes = opts.minutes ?? RIVER.defaultRoundMinutes;
-    this.mode = opts.mode ?? (host.members().filter((m) => m.conn).length >= 2 ? 'round' : 'solo');
+    // The people who'll get a boat as it starts (the room gives one to everyone who hasn't gone).
+    const now = host.now();
+    const people = host.members().filter((m) => !leftLongAgo(m, now)).length;
+    const computers = Math.max(0, Math.min(this.capacity - people, (opts.players ?? 0) - people));
+    for (let i = 0; i < computers; i++) this.addBot();
+    this.mode = opts.mode ?? (host.members().filter((m) => m.conn).length + computers >= 2 ? 'round' : 'solo');
     if (this.mode === 'round') this.startRound();
+  }
+
+  private random() {
+    return this.host.randomInt(1_000_000) / 1_000_000;
+  }
+
+  /** A computer takes a boat: a robot name and a colour nobody here has. */
+  private addBot() {
+    const taken = new Set([...this.host.members().map((m) => m.name.toLowerCase()), ...[...this.bots.values()].map((b) => b.name.toLowerCase())]);
+    const name = freshBotName(taken, { int: (min, max) => min + this.host.randomInt(max - min + 1) });
+    const id = this.world.freeBoatId();
+    this.world.addBoat(id);
+    this.bots.set(id, { name, color: this.freeColor(), mind: newBotMind(this.host.now(), () => this.random()) });
+    this.scores.set(id, newRiverScore());
+  }
+
+  /** The first colour number nobody here (person or computer) has. */
+  private freeColor(): number {
+    const used = new Set([...this.host.members().map((m) => m.color), ...[...this.bots.values()].map((b) => b.color)]);
+    let c = 0;
+    while (used.has(c)) c++;
+    return c;
+  }
+
+  /** The computer whose boat someone arriving takes over (the last to join the river). */
+  private botToReplace(): number | undefined {
+    return [...this.bots.keys()].at(-1);
   }
 
   private startRound() {
@@ -58,7 +104,8 @@ export class RiverGame implements ServerGame {
     this.over = false;
     this.rounds++;
     for (const id of this.scores.keys()) this.scores.set(id, newRiverScore());
-    this.host.log('river_round_start', { minutes: this.minutes, boats: this.boats.size, round: this.rounds });
+    for (const b of this.bots.values()) b.mind.wantAt = this.host.now() + between(RIVER_BOT.startMs, () => this.random());
+    this.host.log('river_round_start', { minutes: this.minutes, boats: this.boats.size, computers: this.bots.size, round: this.rounds });
   }
 
   private endRound() {
@@ -73,20 +120,48 @@ export class RiverGame implements ServerGame {
       const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} tied` : `${top.name} won`;
       this.host.systemChat(`River Game: ${who} with ${top.score} ${top.score === 1 ? 'point' : 'points'}.`);
     }
-    this.host.log('river_round_end', { minutes: this.minutes, boats: this.boats.size, top: top?.score ?? 0 });
+    this.host.log('river_round_end', { minutes: this.minutes, boats: this.boats.size, computers: this.bots.size, top: top?.score ?? 0 });
   }
 
   // ------------------------------------------------------------------ people
 
-  /** Everyone gets a boat while there's one free; anyone else watches until one frees up. */
+  /**
+   * Everyone gets a boat while there's one free. With none free, they take over a computer's
+   * boat where it is (their own scoreboard from zero); with no computers, they watch until a
+   * boat frees up.
+   */
   addPlayer(m: Member): boolean {
     if (this.boats.has(m.session)) return true;
-    if (this.boats.size >= this.capacity) return true;
+    if (this.boats.size + this.bots.size >= this.capacity) {
+      const id = this.botToReplace();
+      if (id === undefined) return true;
+      this.bots.delete(id);
+      this.world.letGo(id);
+      this.boats.set(m.session, id);
+      this.scores.set(id, newRiverScore());
+      this.recolourBots();
+      return true;
+    }
     const id = this.world.freeBoatId();
     this.world.addBoat(id);
     this.boats.set(m.session, id);
     this.scores.set(id, newRiverScore());
+    this.recolourBots();
     return true;
+  }
+
+  /** A person arrived with a computer's colour or name: the computer takes another. */
+  private recolourBots() {
+    const people = this.host.members();
+    for (const b of this.bots.values()) {
+      if (people.some((m) => m.color === b.color)) b.color = this.freeColor();
+      if (people.some((m) => m.name.toLowerCase() === b.name.toLowerCase())) this.renameBot(b);
+    }
+  }
+
+  private renameBot(bot: RiverBot) {
+    const taken = new Set([...this.host.members().map((m) => m.name.toLowerCase()), ...[...this.bots.values()].map((b) => b.name.toLowerCase())]);
+    bot.name = freshBotName(taken, { int: (min, max) => min + this.host.randomInt(max - min + 1) });
   }
 
   reconnect(m: Member): boolean {
@@ -110,12 +185,12 @@ export class RiverGame implements ServerGame {
     this.scores.delete(id);
   }
 
-  /** Someone watching takes the boat of someone who left, or has been gone a while. */
+  /** Someone watching takes a computer's boat, or the boat of someone who left or has been gone a while. */
   seatWatchers() {
     const now = this.host.now();
     for (const m of this.host.members()) {
       if (!m.conn || this.boats.has(m.session)) continue;
-      if (this.boats.size >= this.capacity) {
+      if (this.boats.size + this.bots.size >= this.capacity && this.botToReplace() === undefined) {
         const gone = [...this.boats.keys()].find((s) => {
           const o = this.host.member(s);
           return !o || leftLongAgo(o, now);
@@ -135,7 +210,10 @@ export class RiverGame implements ServerGame {
     }
   }
 
-  renamed() {}
+  /** Someone took a computer's name: the computer finds another. */
+  renamed(m: Member) {
+    for (const b of this.bots.values()) if (b.name.toLowerCase() === m.name.toLowerCase()) this.renameBot(b);
+  }
 
   // ------------------------------------------------------------------ what everyone sees
 
@@ -163,6 +241,27 @@ export class RiverGame implements ServerGame {
         away: !m.conn,
       });
     }
+    for (const [id, bot] of this.bots) {
+      const b = this.world.boats.get(id);
+      const s = this.scores.get(id);
+      if (!b || !s) continue;
+      out.push({
+        alias: `computer-${id}`,
+        name: bot.name,
+        color: bot.color,
+        boat: id,
+        craft: b.craft,
+        score: s.score,
+        best: s.best,
+        clockMs: s.clockMs,
+        bestClockMs: s.bestClockMs,
+        streak: s.streak,
+        last: s.last ?? -1,
+        draining: false,
+        away: false,
+        bot: true,
+      });
+    }
     return out;
   }
 
@@ -175,6 +274,7 @@ export class RiverGame implements ServerGame {
     const w = this.world;
     this.host.send(m, {
       t: 'rv-init',
+      tick: w.tick,
       boat: this.boats.get(m.session) ?? -1,
       objs: w.objects.map(riverObjDyn),
       boats: [...w.boats.values()].map(riverBoatDyn),
@@ -214,6 +314,8 @@ export class RiverGame implements ServerGame {
       }
       const s = this.scores.get(e.boat);
       if (!s || this.over) continue;
+      const bot = this.bots.get(e.boat);
+      if (bot) botPickedUp(bot.mind, now, () => this.random());
       // When they tapped it: that many steps ago.
       const chosenAt = now - ((this.world.tick - e.chosen) * 1000) / RIVER.stepsPerSecond;
       const r = riverPickUp(s, e.kind, now, chosenAt);
@@ -224,6 +326,7 @@ export class RiverGame implements ServerGame {
         this.pending.push({ type: 'pickup', boat: e.boat, kind: e.kind, x: e.x, y: e.y, points: r.points, clash: null, pace: r.pace });
       }
     }
+    if (!this.over) this.botsChoose(now);
     // Clocks stop when a round is over (the scores are the results).
     if (!this.over) {
       for (const [boat, s] of this.scores) {
@@ -235,6 +338,25 @@ export class RiverGame implements ServerGame {
       }
     }
     if (this.world.tick % RIVER.stateEvery === 0) this.flush();
+  }
+
+  /** Each computer not after a piece, once it has thought long enough, chooses one. */
+  private botsChoose(now: number) {
+    for (const [id, bot] of this.bots) {
+      const b = this.world.boats.get(id);
+      if (!b) continue;
+      const mind = bot.mind;
+      if (b.target !== null) {
+        mind.wantAt = null;
+        continue;
+      }
+      // What it was after went (taken, or floated off): a moment to look again.
+      mind.wantAt ??= now + between(RIVER_BOT.rethinkMs, () => this.random());
+      if (now < mind.wantAt) continue;
+      const o = chooseBotPiece(this.world, id, this.scores.get(id)?.last ?? null, () => this.random());
+      if (o) this.world.steer(id, o.x, o.y, o.id);
+      else mind.wantAt = now + between(RIVER_BOT.rethinkMs, () => this.random());
+    }
   }
 
   private flush() {
@@ -253,11 +375,12 @@ export class RiverGame implements ServerGame {
 
   dispose() {
     this.boats.clear();
+    this.bots.clear();
     this.scores.clear();
   }
 
   stats() {
     const best = Math.max(0, ...[...this.scores.values()].map((s) => s.best));
-    return { mode: this.mode, boats: this.boats.size, objects: this.world.objects.length, best, rounds: this.rounds };
+    return { mode: this.mode, boats: this.boats.size, computers: this.bots.size, objects: this.world.objects.length, best, rounds: this.rounds };
   }
 }

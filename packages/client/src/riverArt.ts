@@ -3,7 +3,8 @@
  * in its red, yellow or green. Each is drawn once into a small picture, with a matching shadow
  * picture, and the river stamps those every frame.
  *
- * Placeholders until the felt art: the shapes are drawn by code, in felt colours.
+ * The pictures are the user's felt art once cut (scripts/river-sprites.cjs, LITTER_PICTURES); the
+ * shapes drawn here stand in until they've loaded, and wherever the art hasn't been cut.
  */
 
 import { LITTER_PICTURES } from './riverSprites';
@@ -18,9 +19,25 @@ const YELLOW = ['#f2bf2a', '#b8871a'];
 const GREEN = ['#4f9a45', '#326a2c'];
 const CREAM = '#fffaf0';
 const INK = '#1b1b28';
-const SHADE = 'rgba(58, 36, 18, 0.32)';
 
 type G = CanvasRenderingContext2D;
+
+const namedColours = new Map<string, string>();
+/** A colour from felt.css by its name (DESIGN.md: a colour is used by its name), read once. */
+export function named(name: string): string {
+  let c = namedColours.get(name);
+  if (c === undefined) {
+    c = typeof document === 'undefined' ? '' : getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+    if (c) namedColours.set(name, c);
+  }
+  return c;
+}
+
+/** The one shadow colour (felt.css --shade) at a strength, for drawing on a canvas. */
+export function shade(alpha: number): string {
+  const rgb = named('shade').split(/\s+/).filter(Boolean);
+  return rgb.length === 3 ? `rgba(${rgb.join(', ')}, ${alpha})` : `rgba(0, 0, 0, ${alpha})`;
+}
 
 /** Fill a path in a colour with a darker edge. */
 function piece(g: G, [fill, edge]: string[], path: () => void, width = 2.5) {
@@ -634,10 +651,10 @@ export function feltify(art: HTMLCanvasElement, px: number, edges = true) {
   }
   // Lit along the top, shaded along the bottom.
   const lit = band(art, shifted(art, 0, Math.round(px * 1.5)), 'rgba(255, 255, 255, 0.42)');
-  const shade = band(art, shifted(art, 0, -Math.round(px * 2.5)), 'rgba(34, 26, 18, 0.28)');
+  const dark = band(art, shifted(art, 0, -Math.round(px * 2.5)), shade(0.28));
   g.globalCompositeOperation = 'source-atop';
   g.drawImage(lit, 0, 0);
-  g.drawImage(shade, 0, 0);
+  g.drawImage(dark, 0, 0);
   g.restore();
 }
 
@@ -689,7 +706,7 @@ function picture(kind: number) {
     const s = shadow.getContext('2d')!;
     s.drawImage(art, 0, 0);
     s.globalCompositeOperation = 'source-in';
-    s.fillStyle = SHADE;
+    s.fillStyle = shade(0.32);
     s.fillRect(0, 0, size, size);
     p = { art, shadow };
     pictures.set(kind, p);

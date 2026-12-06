@@ -6,8 +6,8 @@
  * This file holds the rules (scoring, the clock, the slow-down penalty) and the river itself (the
  * current, the floating litter, the boats). The server runs it; the page reuses the constants.
  *
- * First version (2026-12-05): everyone at the table plays the single-player rules on one shared
- * river. Timed rounds and bumper boats for two to four players come next.
+ * One person plays on their own (points drain if they stop scoring); two to four, people or
+ * computers (the table picks how many), race for a timed round, bumping each other's boats.
  */
 
 // ------------------------------------------------------------------ the litter
@@ -757,6 +757,8 @@ export interface RiverPlayerView {
   draining: boolean;
   /** Dropped out for now (their boat waits for them). */
   away: boolean;
+  /** A computer player (the table picked more players than there are people). */
+  bot?: boolean;
 }
 
 /** Something to show as it happens: a piece picked up (points, or the run it ended), or a run drained away. */
