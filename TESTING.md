@@ -4,7 +4,7 @@ A running list of changes that need a hands-on check. Claude adds to it whenever
 changes and removes items once you've tried them. Tell me what was wrong (or just "all good")
 and I'll update it.
 
-_Last updated: 2026-12-05 (Game Choice work: straight to the table, video on iPhones)_
+_Last updated: 2026-12-05 (Game Choice and Game Setup, with the countdown)_
 
 ## Getting set up
 
@@ -17,13 +17,42 @@ _Last updated: 2026-12-05 (Game Choice work: straight to the table, video on iPh
 
 - [ ] **Straight to the table**: on a phone that already knows your name, tap Start a table on
       home. You should land on Your table with the mic off, without seeing the Start a table page.
-      The same from a game's own page (`/dominoes`), with that game picked.
+      From a game's own page (`/dominoes`) you land on that game's Game Setup instead.
 - [ ] **First visit**: in a private window (no saved name), Start a table still asks for your name.
 - [ ] **Change your name** from your own tag in the menu at the table, leave, then Start a table
       again: the new name is used.
 - [ ] **An invite link** still shows the invite page (who's at the table) even with a saved name.
 - [ ] **No internet**: turn on airplane mode, tap Start a table. Start a table should show with
       "Couldn't reach Games Drawer", and work once you're back online.
+- [ ] **Game Choice on your phone:** who's here, the games three across, a flat white card (its
+      clip, its line, who plays it, Game Rules), and a strip at the bottom with the game's name
+      and Play. Tap a few games: only the card and strip change. Does the strip covering the last
+      row of games feel OK, and is it obvious the clip card is below?
+- [ ] **The clips on an iPhone:** all eight games' clips play by themselves, silent, and loop with
+      a soft fade. Do they read at that size (the card games' small writing, River's "You" label)?
+      In Low Power Mode a still picture shows instead. Jigsaw's clip (1.5 MB) loads as soon as you
+      reach Your table: fine on mobile data?
+- [ ] **Switching games on a computer:** tap from game to game, quickly too. The card should cut
+      straight from one clip to the next, with no white flash between them, and on arrival fade
+      in once from white (no picture first).
+- [ ] **Two phones (or tabs):** a game one person taps doesn't change the other's screen. Play
+      takes both to Game Setup; Change game takes both back.
+- [ ] **Game Setup:** the game's name, everyone's name tags with the + to invite, its choices and
+      seats, then Change game at the very end (full width), and I'm ready in the strip. Is Change
+      game easy enough to find when you've picked the wrong game? Tap I'm ready with someone else
+      there who doesn't:
+      "Starting in 15 seconds" counts down in both strips, then the game starts with them seated.
+      Changing Mahjong's game type (or how many play) starts the count again; Change game stops
+      it.
+- [ ] **Play Tanks** starts Tanks straight away, for everyone at the table.
+- [ ] **Play Jigsaw** takes everyone to the puzzle picker (Jigsaw's Game Setup): no I'm ready.
+      Each person browses on their own; whoever taps Start puzzle starts it for everyone. Your
+      own photo and Continue a puzzle still work from there.
+- [ ] **Game Rules** on the card shows that game's rules, for any game you tap.
+- [ ] **iPad and computer:** both pages are the phone's column in the middle. Too small on an
+      iPad, or fine?
+- [ ] **Phone held sideways:** both pages scroll; the strip at the bottom is one line now but
+      still covers the first row of games when you arrive. Workable?
 
 ## River Game, on staging only (2026-12-05)
 
@@ -35,6 +64,35 @@ only (`offered: 'staging'` in `packages/shared/src/games.ts`; change it to `true
 - [ ] On gamesdrawer.com (once this has gone live): no River Game tile, and gamesdrawer.com/river
       goes to the home page.
 - [ ] Play it on a phone held sideways, alone and with someone else (2, 3 or 5 minute rounds).
+- [ ] **On the design lists** (not committed yet): green felt under the tabs instead of grey; the
+      scoreboard's labels are bigger (nothing under 15 px), so on a phone held sideways the river
+      is a little smaller. Does it still feel roomy enough? Everyone else's tag in the corner is in
+      their own felt; the tags over the boats stay cream.
+- [ ] **Smoother with two** (not committed yet): play 2p with one player on a phone over Wi-Fi.
+      Boats and litter should glide without hitches. Taps should still feel quick: the river is
+      now drawn a tenth of a second behind the server, to ride out late updates.
+- [ ] **Felt litter** (not committed yet): the floating pieces are your Raised Felt art. Do they
+      read at a glance on a phone held sideways, and in the "Last piece" box? (To try Flat Cut
+      instead, it's one command: ask me.)
+- [ ] **No flashing on resize**: drag a computer window's edge around while playing. The river
+      should resize without blinking.
+- [ ] **Swipe up for fullscreen** (not committed yet): on a phone held sideways in Safari (and
+      Chrome on Android), with the browser's bars showing, swipe up on the river: the bars tuck
+      away and your boat doesn't move. Before that, a tap still sends your boat (when you lift your
+      finger); after, taps feel as quick as ever. On an iPhone "Swipe up for fullscreen" shows
+      across the river for about 3 seconds first.
+- [ ] **Computer players** (not committed yet): on Game Setup, "How many players?" 1 to 4 (it
+      starts at just the people here). Pick 4 on your own: three computers with robot names and a
+      small computer screen on their tags race you. Are they fun to race, and beatable? Mom
+      playing at her own pace should have a race on, and sometimes win. With a friend joining
+      partway, they take over a computer's boat. With three others on a phone held sideways (or
+      a computer with Messages open), their tags fit beside your scoreboard instead of running
+      over it: a long name ends in "…".
+- [ ] **Felt boats** (not committed yet): every boat is your layered felt art, with a rider
+      (no hat) whose clothes are in their own felt, the colour of their tag in the corner. With
+      two or more on a phone held sideways: can you tell whose boat is whose at a glance? Peach
+      sits close to the skin tone. Play a few games to see other boats (everyone gets a
+      different one at random).
 
 ## The design system branch (2026-12-05)
 
@@ -362,7 +420,7 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch �
 
 - [ ] **Flat felt:** anything you can't tap lies flat on the table or page (a thin shadow, no
       rounded lit edge): name tags in every card game, the people and taken seats on Your table,
-      the red "Your mic is off" strip, messages in Messages, Jigsaw's "how far along" chip and
+      messages in Messages, Jigsaw's "how far along" chip and
       tools strip, Tanks' score panels, Three Thirteen's counters. Buttons still stand up. Does
       anything that IS a button now look flat, or the other way round?
 - [ ] **Whose turn** no longer lifts the tag in Hearts, Spades and Three Thirteen (it just turns
@@ -409,14 +467,11 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch �
 - [ ] **Start a table** (first visit only) asks only for your name and the mic. From `/dominoes`
       (or another game's page) its sentence names the game ("…to play Dominoes, hang out and
       chat.").
-- [ ] **Your table**: who's here (with Invite under them), the mic strip if your mic is off, the
-      games, and for Hearts, Spades and Dominoes four seats around a little green table. Tap a
-      seat to sit, another to move. Someone else's seat says "Liz is sitting there." Spades:
-      "Partners sit across from each other…"
-- [ ] **The Ready strip** stays on screen as you scroll: the game, who we're waiting for, I'm
-      ready / Not ready. When the last person is ready everyone goes in where they sat, and
-      Messages says "Everyone's ready: Spades is starting." A new pick starts Ready over; Menu →
-      Switch game brings everyone back with nothing picked.
+- [ ] **Seats on Game Setup**: tap a seat to sit, another to move. Someone else's seat says "Liz
+      is sitting there." Spades: "Partners sit across from each other…"
+- [ ] **The Ready strip** stays on screen as you scroll. When the last person is ready everyone
+      goes in where they sat, and Messages says "Everyone's ready: Spades is starting." Menu →
+      Switch game ends a game and brings everyone back to Game Choice.
 - [ ] **Someone whose phone drops** doesn't hold up the start. Leave table gives up the seat for
       good. Four at the table and one just closes the tab: a fifth person is turned away for 10
       seconds ("full"), then gets in, taking that seat. Leaving and coming back over and over

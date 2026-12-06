@@ -44,12 +44,12 @@ test('"with mic off" leaves it off, with an easy way to turn it on', async ({ pa
   const btn = page.locator('#btn-mic');
   await expect(btn).toHaveText('Turn on mic');
   await expect(btn).toHaveClass(/pc-btn-alert/);
-  // Between games the picker says so too.
+  // Between games it's the bar's button that says so (Game Choice has no mic strip of its own).
   await toLobby(page);
-  await expect(page.locator('.lobby-view .pc-alert')).toContainText('Your mic is off');
-  await page.locator('.lobby-view [data-act="voice"]').click();
-  await expect(btn).toHaveText('Mute mic');
   await expect(page.locator('.lobby-view .pc-alert')).toHaveCount(0);
+  await expect(btn).toHaveText('Turn on mic');
+  await btn.click();
+  await expect(btn).toHaveText('Mute mic');
 });
 
 test('a reload comes back muted if you were muted, and off if you turned the mic off', async ({ page }) => {
@@ -83,15 +83,13 @@ test('a microphone the browser blocks explains how to allow it', async ({ page }
   await expect(help).toBeVisible();
   await expect(help).toContainText('Your mic is blocked');
   await page.locator('#mic-help-close').click();
-  // The table's own big button says the same, however often it's tapped.
+  // It says the same between games, however often it's tapped.
   await toLobby(page);
   for (let i = 0; i < 2; i++) {
-    await page.locator('.lobby-view [data-act="voice"]').click();
+    await btn.click();
     await expect(help).toBeVisible();
-    await page.locator('#mic-help-close').click();
+    if (i === 0) await page.locator('#mic-help-close').click();
   }
-  await btn.click();
-  await expect(help).toBeVisible();
   // Allowed now: Try again turns it on.
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = (c) => MediaDevices.prototype.getUserMedia.call(navigator.mediaDevices, c);

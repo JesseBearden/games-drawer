@@ -8,6 +8,7 @@ import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
 import { AWAY_SVG, brokenHtml, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
+import { GAME_RULES } from './gameRules';
 // (Mahjong still takes these from here.)
 export { scoreSheetHtml, seatRows };
 
@@ -128,8 +129,7 @@ export function seatNameHtml(name: string, opts: { bot?: boolean; away?: boolean
  */
 export class HeartsTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    '<p>Pass 3 cards, then follow suit if you can. Hearts are 1 point each, the queen of spades 13. Take them all to shoot the moon. Lowest score when someone reaches 100 wins.</p><p>On a phone, tap a card once to lift it and again to play it.</p>';
+  readonly helpHtml = GAME_RULES.hearts;
   private el = $('hearts-view');
   private view: TableView | null = null;
   private selected = new Set<Card>();

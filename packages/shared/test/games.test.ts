@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAMES, gameForPath, gameInfo, isOffered, isStagingHost } from '../src/games';
+import { GAMES, gameForPath, gameInfo, hasSetup, isOffered, isStagingHost, setupInGame } from '../src/games';
 
 describe('games offered on staging only', () => {
   it('the staging site and your own computer count as staging; the live site does not', () => {
@@ -33,5 +33,18 @@ describe('games offered on staging only', () => {
   it('every game on the live site today is switched on for everyone', () => {
     const live = GAMES.filter((g) => isOffered(g.id, false)).map((g) => g.id);
     expect(live).toEqual(['tanks', 'hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'jigsaw']);
+  });
+});
+
+describe('how playing a game starts', () => {
+  it('Jigsaw’s Game Setup is its own puzzle picker, Tanks has none, and the rest have one at the table', () => {
+    expect(hasSetup('jigsaw')).toBe(false);
+    expect(setupInGame('jigsaw')).toBe(true);
+    expect(hasSetup('tanks')).toBe(false);
+    expect(setupInGame('tanks')).toBe(false);
+    for (const g of GAMES.filter((x) => x.id !== 'jigsaw' && x.id !== 'tanks')) {
+      expect(hasSetup(g.id), g.id).toBe(true);
+      expect(setupInGame(g.id), g.id).toBe(false);
+    }
   });
 });

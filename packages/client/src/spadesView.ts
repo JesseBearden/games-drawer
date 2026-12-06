@@ -9,6 +9,7 @@ import { nameHtml } from './html';
 import { focusForPad, type PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { brokenHtml, CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
+import { GAME_RULES } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -62,8 +63,7 @@ export function bidButtonsHtml(disabled: boolean): string {
  */
 export class SpadesTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    '<p>You and the player across are a team. Each of you bids how many tricks you’ll take (Nil means none). Follow suit if you can; spades beat everything but can’t be led until one has been played.</p><p>Make your team’s bid for 10 points a trick. Extra tricks are bags: 10 bags cost 100. First team to 500 wins.</p><p>On a phone, tap a card once to lift it and again to play it.</p>';
+  readonly helpHtml = GAME_RULES.spades;
   private el = $('spades-view');
   private view: SpadesView | null = null;
   /** Touch: the card lifted by the first tap. */

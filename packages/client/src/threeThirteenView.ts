@@ -7,6 +7,7 @@ import { escapeHtml, nameHtml } from './html';
 import type { ShellApi, View } from './views';
 import { CardTable, handSlot, handSpacing, moveCard, spreadHand } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, waitingHtml, winTitle } from './scoreSheet';
+import { GAME_RULES } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -133,11 +134,7 @@ const MIDDLE_HTML = `
  */
 export class ThreeThirteenTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    '<p>Round 1 deals 3 cards, round 2 deals 4, up to 13. Jokers are always wild, and so is the card matching the number dealt (3s in round 1, Kings in round 11). Wild cards wear a small star.</p>' +
-    '<p>On your turn, tap the pile or the discards to take a card. Then tap a card to lift it, and tap it again to throw it away (not the card you just took from the discards).</p>' +
-    '<p>Make sets (three or more of a kind) and runs (three or more in a row in one suit, Ace low). Cards already in a meld are tinted green, and Left over, beside Scores, shows the points left over (what you’d score if the round ended now). When everything but one card fits, <b>Go out</b> lights up; everyone else then gets one last turn.</p>' +
-    '<p>Drag your cards to arrange them however you like. Leftover cards count against you: Aces 1, number cards their number, J/Q/K 10, jokers 20. Lowest total after 11 rounds wins.</p>';
+  readonly helpHtml = GAME_RULES.threethirteen;
   private el = $('threethirteen-view');
   private view: ThreeThirteenView | null = null;
   private lifted: TTCard | null = null;

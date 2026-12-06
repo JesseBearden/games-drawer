@@ -76,6 +76,9 @@ function patchNode(node: ChildNode, want: ChildNode) {
   if (node.isEqualNode(want)) return;
   for (const { name } of [...node.attributes]) if (name !== 'style' && !want.hasAttribute(name)) node.removeAttribute(name);
   for (const { name, value } of [...want.attributes]) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  // What's inside an element marked data-own is its view's to change (Game Choice's clips): the
+  // html only fills it the first time, and after that only the element's own attributes follow it.
+  if (node.hasAttribute('data-own')) return;
   patchChildren(node, want);
 }
 

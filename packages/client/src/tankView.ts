@@ -11,6 +11,7 @@ import { tuckBars } from './tuckBars';
 import type { ShellApi, View } from './views';
 import type { PadButton, PadPress } from './gamepad';
 import type { Action } from './input';
+import { GAME_RULES } from './gameRules';
 
 const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
   a: 'fire',
@@ -32,8 +33,7 @@ const EMPTY_HEART = '<img src="/sprites/heart-empty.png" alt="" />';
 /** The artillery game: battlefield canvas, HUD and controls. */
 export class TankView implements View {
   readonly landscape = true;
-  readonly helpHtml =
-    '<p>Aim, set your power and fire. The wind bends every shot, so watch the windsock. Each knock-out levels you up; level 10 wins.</p><p><b>Phone or tablet:</b> the buttons on screen aim, set power and fire.</p><p><b>Computer:</b> ←/→ aim, ↑/↓ power, Space fire, A/D move (from level 4), Tab scores.</p><p><b>Controller:</b> left stick or d-pad aims and sets power, A fires, bumpers or triggers drive, View shows scores.</p><p><b>Drop:</b> any game key or button releases you from the helicopter.</p>';
+  readonly helpHtml = GAME_RULES.tanks;
   state: GameState | null = null;
   private renderer: Renderer | null = null;
   camera: Camera | null = null;

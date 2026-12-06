@@ -28,6 +28,7 @@ export interface GameInfo {
   /** A sentence for the home page card and the lobby. */
   blurb: string;
   howTo: string[];
+  /** Who plays: a small note on Game Choice's card, under the game's tagline. */
   players: string;
   /** Offered at the table and on its own page. False hides it everywhere without removing
    *  the code (a new game can ship hidden and be switched on later). 'staging' offers it only
@@ -43,6 +44,20 @@ export interface GameInfo {
   /** Most people at the table for it: more than this and it can't be picked, and nobody new can
    *  join while it's being played (user, 2026-11-25: six for Jigsaw, four for the rest so far). */
   maxPeople: number;
+  /**
+   * How playing it starts. 'table': with Game Setup at the table (lobby.ts), where the table sets
+   * its choices, picks seats and gets ready. 'game': its Game Setup is the game's own first screen,
+   * Jigsaw's puzzle picker (user, 2026-12-06: "The puzzle doesn't need everyone to say ready as it
+   * kind of just flows"): Play starts the game for everyone and it opens there, and so does the
+   * game's own page. false: none, only Tanks (user, 2026-11-27): it's an ongoing game, fine to jump
+   * into, so Play Tanks starts it for everyone at once, and its page opens on Game Choice.
+   */
+  setup: 'table' | 'game' | false;
+  /** Its short clip is on the server: /clips/<id>.mp4, with a still of it at /clips/<id>.webp.
+   *  Game Choice shows the clip on the game's card; without one, the card shows the game's felt
+   *  and icon in the same rectangle, so it never changes height. Clips are filmed by
+   *  `npm run clips -- <id>` (scripts/clips). */
+  clip: boolean;
 }
 
 export const GAMES: GameInfo[] = [
@@ -60,11 +75,13 @@ export const GAMES: GameInfo[] = [
       'Each kill levels you up: faster shells, driving, triple shots. Level 10 wins.',
       'On a computer: arrow keys aim, Space fires, A and D drive. On a phone, use the buttons on screen.',
     ],
-    players: '1–4 players · bots fill in',
+    players: '1–4 players · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: true,
     maxPeople: 4,
+    setup: false,
+    clip: true,
   },
   {
     id: 'hearts',
@@ -80,11 +97,13 @@ export const GAMES: GameInfo[] = [
       'Each heart is a point and the queen of spades is 13. Lowest score wins.',
       'Take every heart and the queen to shoot the moon.',
     ],
-    players: '4 seats · bots fill in',
+    players: '4 seats · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: false,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
   {
     id: 'spades',
@@ -100,11 +119,13 @@ export const GAMES: GameInfo[] = [
       'Follow suit if you can. Spades beat everything, but can’t be led until one is played.',
       'Make your team’s bid for 10 a trick; every 10 extra tricks costs 100. First to 500 wins.',
     ],
-    players: '2 teams of 2 · bots fill in',
+    players: '2 teams of 2 · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: false,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
   {
     id: 'dominoes',
@@ -120,11 +141,13 @@ export const GAMES: GameInfo[] = [
       'After you play, if the open ends add up to 5, 10, 15… you score that many.',
       `Go out first to score everyone’s leftover pips. First to ${DOMINOES_RULES.target} wins.`,
     ],
-    players: '2 to 4 players · computers fill in',
+    players: '2 to 4 players · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: false,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
   {
     id: 'threethirteen',
@@ -141,11 +164,13 @@ export const GAMES: GameInfo[] = [
       'Make sets (three or more of a kind) and runs (three or more in a row, one suit, Ace low). When everything but your last card fits, you go out, and everyone else gets one more turn.',
       'Cards left over count against you: Aces 1, number cards their number, J/Q/K 10, jokers 20. Lowest total after 11 rounds wins.',
     ],
-    players: '4 seats · computers fill in',
+    players: '2 to 4 players · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: false,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
   {
     id: 'mahjong',
@@ -161,11 +186,13 @@ export const GAMES: GameInfo[] = [
       'Take someone’s discard for a Pung (three alike) or Kong (four alike), or the player before you’s for a Chow (three in a row in one suit).',
       'Four sets and a pair is Mahjong. With points on, the hand needs at least 3 points (faan) to win.',
     ],
-    players: '4 seats · computers fill in',
+    players: '4 seats · computer players fill in',
     offered: true,
     underConstruction: false,
     landscape: false,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
   {
     id: 'jigsaw',
@@ -187,6 +214,8 @@ export const GAMES: GameInfo[] = [
     underConstruction: false,
     landscape: false,
     maxPeople: 6,
+    setup: 'game',
+    clip: true,
   },
   {
     id: 'river',
@@ -209,6 +238,8 @@ export const GAMES: GameInfo[] = [
     underConstruction: true,
     landscape: true,
     maxPeople: 4,
+    setup: 'table',
+    clip: true,
   },
 ];
 
@@ -217,6 +248,17 @@ export const GAME_IDS: GameId[] = GAMES.map((g) => g.id);
 export const SEATED_GAMES: readonly GameId[] = ['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong'];
 export const isSeated = (g: GameId | null): boolean => !!g && SEATED_GAMES.includes(g);
 export const SEAT_COUNT = 4;
+/** Does Play take the table to Game Setup at the table, with I'm ready (see GameInfo.setup)? */
+export const hasSetup = (g: GameId): boolean => gameInfo(g).setup === 'table';
+/** Is this game's Game Setup its own first screen, so Play starts it (Jigsaw; see GameInfo.setup)? */
+export const setupInGame = (g: GameId): boolean => gameInfo(g).setup === 'game';
+/**
+ * Game Setup's countdown (user, 2026-11-27: "I've had a few people drift off at that point"): the
+ * first I'm ready starts it, and when it runs out the game starts with whoever is here. Everyone
+ * ready sooner starts it at once. The server can be given a shorter one for tests
+ * (READY_COUNTDOWN_MS).
+ */
+export const READY_COUNTDOWN_MS = 15_000;
 /** Most people a table holds, picking a game or playing one that takes that many (Jigsaw: 6). */
 export const TABLE_MAX_PEOPLE = Math.max(...GAMES.map((g) => g.maxPeople));
 /** Most people at the table for this game. */

@@ -585,6 +585,7 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
     resumed: !!opts.resumed,
     micStream: opts.mic && !opts.resumed ? requestMic() : null,
     audioCtx: opts.mic ? tapAudioContext() : null,
+    game: room.kind === 'create-private' ? (room.game ?? null) : null,
   };
   errorAnchor = from ?? null;
   showPending(room.kind === 'private' ? 'Joining the table…' : 'Setting up your table…');

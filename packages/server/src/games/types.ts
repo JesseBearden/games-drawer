@@ -162,4 +162,6 @@ export interface ServerGame {
   photosChanged?(): void;
   /** Whether this photo (its picture id, `photo-…`) is in use, so it isn't let go. */
   usesPhoto?(image: string): boolean;
+  /** It's on its own Game Setup (Jigsaw's puzzle picker), with nothing being played yet. */
+  atSetup?(): boolean;
 }

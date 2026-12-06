@@ -60,6 +60,9 @@ export default defineConfig({
           // Many tests open tables at once; production keeps its 50-table cap.
           MAX_PRIVATE_ROOMS: '200',
           EMPTY_ROOM_MS: '5000',
+          // Game Setup's countdown, 8 seconds rather than 15, so a test of it running out is quick.
+          // (Two people saying they're ready one after the other still make it in time.)
+          READY_COUNTDOWN_MS: '8000',
           // Every test comes from this one machine.
           LIMITS: JSON.stringify({ privateRoomsPer10Min: 1000, maxConnectionsPerIp: 500, connectsPerMinute: 5000 }),
         },

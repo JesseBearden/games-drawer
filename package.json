@@ -19,6 +19,7 @@
     "stats": "tsx scripts/stats.ts",
     "admin-password": "tsx scripts/admin-password.ts",
     "sprites": "node scripts/felt-sprites.cjs",
+    "clips": "node scripts/clips/clips.cjs",
     "dev:https": "cross-env HTTPS=1 npm run dev",
     "release": "tsx scripts/release.ts",
     "e2e": "npm run release && playwright test",

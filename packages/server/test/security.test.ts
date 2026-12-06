@@ -35,7 +35,7 @@ function setup() {
   return { clock, log, mgr };
 }
 
-/** Join the Tanks table: the first to join starts it, and everyone after drops in by its code. */
+/** Join the Tanks table: the first to join starts it (Play Tanks), and everyone after drops in by its code. */
 function join(mgr: RoomManager, session: string, name = session) {
   const first = mgr.rooms.values().next().value;
   const lookup = mgr.resolve(first ? { kind: 'private', code: first.code } : { kind: 'create-private', game: 'tanks' }, session);
@@ -44,7 +44,7 @@ function join(mgr: RoomManager, session: string, name = session) {
   const r = lookup.room.join(conn, session, name, 'desktop');
   if (!r.ok) throw new Error(r.code);
   lookup.room.sendWelcome(session, r);
-  if (!lookup.room.game) lookup.room.handle(session, { t: 'ready', ready: true });
+  if (!lookup.room.game) lookup.room.handle(session, { t: 'pick', game: 'tanks' });
   return { room: lookup.room, conn, tankId: lookup.room.tanks!.tankIdOf(session)!, name: r.name };
 }
 

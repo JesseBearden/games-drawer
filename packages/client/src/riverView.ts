@@ -20,6 +20,7 @@ import {
 import { escapeHtml } from './html';
 import { drawLitter, freeLitterArt, litterArtVersion, loadLitterArt, named, shade } from './riverArt';
 import type { ShellApi, View } from './views';
+import { GAME_RULES } from './gameRules';
 import { seatFelts, type PersonFelt } from './felts';
 import { COMPUTER_SVG } from './cardTable';
 import { tuckBars } from './tuckBars';
@@ -70,12 +71,7 @@ const $el = <T extends HTMLElement>(root: HTMLElement, sel: string) => root.quer
 /** River Game: the river on a canvas, your scoreboard, and everyone else's score. */
 export class RiverTable implements View {
   readonly landscape = true;
-  readonly helpHtml =
-    '<p>Tap the water to paddle there, or tap a piece of litter to go and pick it up.</p>' +
-    '<p>Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours: red, yellow or green. <b>Never pick up two in a row that share a kind or a colour</b>, or your score goes back to zero.</p>' +
-    '<p><b>Quick decisions score more.</b> What counts is how soon after your last pickup you tap the next piece (paddling there doesn’t count). Within 1.5 seconds, your next piece is worth double: 1, 1, 2, 4, 8, up to 256. Within 3 seconds it climbs half as fast; within 5 it drops back a step; any slower and it’s back to 1. “Next piece” on your scoreboard shows what it’s worth right now.</p>' +
-    '<p><b>On your own:</b> go 10 seconds without scoring and your points drain away, faster and faster. The clock shows how long your score has stayed above zero. Play for the best score, the longest time, or both.</p>' +
-    '<p><b>With two or more people:</b> everyone races on one river for the time picked at the table, with no draining. Highest score at the end wins. Everyone’s clock still goes back to zero with their points, so you can compare longest runs too. Bump into other boats to knock them off course: the further you’ve paddled, the harder you hit.</p>';
+  readonly helpHtml = GAME_RULES.river;
 
   private el = document.getElementById('river-view') as HTMLElement;
   private canvas: HTMLCanvasElement;

@@ -90,6 +90,8 @@ export interface ServerOptions {
   emptyRoomMs: number;
   /** Close a table after this long with nobody playing or talking (default 10 minutes). */
   idleRoomMs?: number;
+  /** Game Setup's countdown (default READY_COUNTDOWN_MS; the browser tests shorten it). */
+  readyCountdownMs?: number;
   maxPrivateRooms: number;
   /** Signs session credentials. Random per boot if unset (rooms reset on restart anyway). */
   sessionSecret?: string;
@@ -162,6 +164,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     moderator: new ChatModerator(o.blocklistPath),
     emptyRoomMs: o.emptyRoomMs,
     idleRoomMs: o.idleRoomMs,
+    readyCountdownMs: o.readyCountdownMs,
     maxPrivateRooms: o.maxPrivateRooms,
     slot: o.slot,
     chatHistorySize: CHAT_HISTORY_SIZE,

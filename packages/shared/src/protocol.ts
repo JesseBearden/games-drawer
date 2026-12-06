@@ -172,8 +172,13 @@ export type ClientMessage =
   | { t: 'voice'; join: boolean }
   /** WebRTC set-up for one other voice member, relayed by the server. */
   | { t: 'rtc'; to: string; data: RtcSignal }
-  /** At the table between games: pick the game to play next (it starts once everyone is ready). */
-  | { t: 'pick'; game: GameId }
+  /**
+   * At the table between games: Play <game> on Game Choice picks it for the whole table, and
+   * everyone moves to its Game Setup (a game without one, Tanks, starts at once). Null is Change
+   * game: no game picked, everyone back on Game Choice. (Pages from before Change game never
+   * send null.)
+   */
+  | { t: 'pick'; game: GameId | null }
   /** At the table: sit at a seat (0-3) for the picked game (Hearts, Spades, Dominoes). */
   | { t: 'sit'; seat: number }
   /** At the table: you're ready to start the picked game (or not, any more). */
@@ -379,9 +384,11 @@ export type RiverServerMessage =
   | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound; events: RiverEvent[] };
 
 /**
- * At the table between games: the game picked to play next, who sits where (seated games only:
- * an alias or null per seat; empty otherwise) and who is ready. The game starts once everyone at
- * the table is ready; empty seats are played by the computer.
+ * At the table between games: the game picked to play next (null on Game Choice; Game Setup
+ * once it's picked), who sits where (seated games only: an alias or null per seat; empty
+ * otherwise) and who is ready. The first one ready starts a countdown (READY_COUNTDOWN_MS); the
+ * game starts when it runs out, or sooner once everyone here is ready. Empty seats are played by
+ * the computer.
  */
 export interface TableSetup {
   pick: GameId | null;
@@ -396,6 +403,11 @@ export interface TableSetup {
   mahjong: MjRules;
   /** River Game's round length (only while River Game is picked). */
   river?: { minutes: number };
+  /**
+   * While the countdown runs: how long it had left when this was sent, in ms. Pages count down
+   * from when it arrives, on their own clock, so a phone's clock being off doesn't matter.
+   */
+  startsInMs?: number;
 }
 
 export type GameServerMessage =
@@ -562,7 +574,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return str(o.to, 32) && data ? { t: 'rtc', to: o.to, data } : null;
     }
     case 'pick':
-      return isGameId(o.game) ? { t: 'pick', game: o.game } : null;
+      return o.game === null ? { t: 'pick', game: null } : isGameId(o.game) ? { t: 'pick', game: o.game } : null;
     case 'players':
       return Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
     case 'mj-rules':

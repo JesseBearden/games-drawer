@@ -1,7 +1,7 @@
 /** The cheaper ways of updating the screen, as a browser sees them. */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { at, createRoom, createTable, joinByInvite, newPlayer, passThree, toLobby, watchErrors } from './helpers';
+import { at, createRoom, createTable, joinByInvite, newPlayer, passThree, pickGame, ready, toLobby, watchErrors } from './helpers';
 
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
 test.skip(() => !!process.env.E2E_BASE_URL, 'local only');
@@ -138,22 +138,28 @@ test('a hand keeps its cards as it changes, rather than being rebuilt', async ({
   expect(same).toBe(10);
 });
 
-test('the lobby changes around a button you’re about to tap, without replacing it', async ({ page, browser }) => {
+test('the table changes around a button you’re about to tap, without replacing it', async ({ page, browser }) => {
+  const mark = (el: Element) => ((el as HTMLElement & { same?: boolean }).same = true);
+  const same = (el: Element) => (el as HTMLElement & { same?: boolean }).same;
   const code = await createTable(page, 'Lou', 'hearts');
   const button = page.locator('.tb-go [data-act="ready"]');
-  await button.evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
+  await button.evaluate(mark);
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Max');
-  await expect(page.locator('#lobby-view .lobby-people')).toContainText('Max');
-  expect(await button.evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true);
+  await expect(page.locator('#lobby-view .lobby-people li[data-alias]')).toHaveCount(2);
+  expect(await button.evaluate(same)).toBe(true);
 
-  // The "Your mic is off" strip going doesn't rebuild the games under it either.
+  // On Game Choice, looking at another game changes its card and the strip, not the tiles or Play.
+  await page.locator('[data-act="change"]').click();
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
   const game = page.locator('.lobby-games [data-game="spades"]');
-  await game.evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true));
-  await page.locator('.lobby-view [data-act="voice"]').click();
-  await expect(page.locator('.lobby-view .pc-alert')).toHaveCount(0);
-  expect(await game.evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true);
-  expect(await button.evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true);
+  const play = page.locator('.tb-go [data-act="play"]');
+  await game.evaluate(mark);
+  await play.evaluate(mark);
+  await game.click();
+  await expect(play).toHaveText('Play Spades');
+  expect(await game.evaluate(same)).toBe(true);
+  expect(await play.evaluate(same)).toBe(true);
   await friend.context().close();
 });
 
@@ -181,8 +187,8 @@ test('each game’s screen downloads when it’s picked, and works again after s
   await expect(page.locator('.ct-hand .card')).toHaveCount(13);
   expect(scripts.filter((s) => /tankView|jigsawView|dominoesView|spadesView/.test(s))).toEqual([]);
   await toLobby(page);
-  await page.locator('.lobby-games [data-game="dominoes"]').click();
-  await page.locator('.tb-go [data-act="ready"]').click();
+  await pickGame(page, 'dominoes');
+  await ready(page);
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'dominoes');
   await expect(page.locator('.dm-mine').first()).toBeVisible();
   await expect.poll(() => scripts.some((s) => s.includes('dominoesView'))).toBe(true);

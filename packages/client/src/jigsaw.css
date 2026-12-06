@@ -1,5 +1,5 @@
 /*
- * Jigsaw's controls in the Cut Paper look: the setup sheet, the picture tiles, the tool bar,
+ * Jigsaw's controls in the Cut Paper look: the puzzle picker, the picture tiles, the tool bar,
  * the progress tag and the "Finished!" note. The puzzle pictures stay as they are; the board
  * itself is the blue mat (jigsawView draws the frame as cream paper). Rules start with #game
  * so they win over room.css.
@@ -13,33 +13,23 @@
   font-family: var(--font);
 }
 
-/* ------------------------------------------------------------------ setup */
+/* ------------------------------------------------------------------ the puzzle picker */
 
-#game .pz-setup-card {
-  padding: 22px 20px 20px;
-  border: 0;
-  border-radius: 18px;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-  color: var(--ink);
+/* Jigsaw's Game Setup (user, 2026-12-06), laid out like every Game Setup (lobby.ts, table.css):
+   the same column, heading, name tags, Change game and strip. Each of its parts is a heading at
+   Game Setup's size ("Pick your seat"'s) over its choices. */
+#game .pz-here,
+#game .pz-saves-box {
+  display: contents;
 }
-#game .pz-setup-card h2,
-#game .pz-setup-card h3,
-#game .pz-setup-card h4 {
-  font-family: var(--font);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--ink);
+#game .pz-part {
+  display: grid;
+  gap: 12px;
 }
-#game .pz-setup-card h2 {
-  font-size: 1.9rem;
-}
-#game .pz-setup-card h3 {
-  font-size: 1.25rem;
-}
-#game .pz-setup-card h4 {
-  font-size: 1.05rem;
+/* What you'd get ("Toy shop: 6 pieces, 3 across and 2 down."), then whose picture it is. */
+#game .pz-about {
+  display: grid;
+  gap: 4px;
 }
 
 /* Choices (piece counts, tools): small white paper pills; the chosen one cobalt. */
@@ -122,7 +112,7 @@
 
 /* What happens to your photo, shown before you choose one. */
 #game .pz-photo-note {
-  margin: 0 0 12px;
+  margin: 0;
   padding: 12px 14px;
   border-radius: 12px;
   --fc: var(--white);
@@ -211,21 +201,6 @@
 #game .pz-photo-bar[data-step='check'] span {
   transition-duration: 4s;
   transition-timing-function: ease-out;
-}
-
-/* Start stays in reach: a strip of paper along the bottom of the sheet. */
-#game .pz-start-bar {
-  border-top: 1.5px solid var(--rule);
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: 0 -6px 12px rgb(17 40 117 / 0.06);
-}
-#game .pz-start-bar .pc-small {
-  margin: 8px 0 0;
-}
-#game .pz-start-bar .pz-grid {
-  margin: 0 0 10px;
-  color: var(--ink);
 }
 
 /* Puzzles to continue: pieces of white felt lying on the sheet (the grey read too dark for the

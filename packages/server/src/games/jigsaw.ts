@@ -208,6 +208,11 @@ export class JigsawGame implements ServerGame {
     return this.state?.image === image;
   }
 
+  /** The puzzle picker, Jigsaw's Game Setup: no puzzle out. */
+  atSetup() {
+    return this.phase === 'setup';
+  }
+
   private broadcastState() {
     this.host.broadcast(this.stateMessage());
   }

@@ -82,10 +82,12 @@ async function joined(port: number, room: RoomRequest = { kind: 'create-private'
   await c.opened;
   hello(c, room, session);
   const w = (await c.waitFor('welcome')) as Welcome;
-  // A new Tanks table starts once its one person is ready; the tank game's start-up message follows.
-  if (!w.game && w.table.pick === 'tanks') c.send({ t: 'ready', ready: true });
+  // A new Tanks table opens on Game Choice and Play Tanks starts it (Tanks has no Game Setup); the
+  // tank game's start-up message follows.
+  const tanks = w.game === 'tanks' || (room.kind === 'create-private' && room.game === 'tanks');
+  if (!w.game && tanks) c.send({ t: 'pick', game: 'tanks' });
   let tankId = -1;
-  if (w.game === 'tanks' || w.table.pick === 'tanks') {
+  if (tanks) {
     const start = Date.now();
     while (Date.now() - start < 3000) {
       const init = c.messages.find((m) => m.t === 'g' && m.m.t === 'init');

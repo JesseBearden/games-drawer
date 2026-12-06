@@ -31,7 +31,7 @@ import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
-import { inviteTagHtml, memberTagHtml } from './lobby';
+import { gameCardHtml, gameTileHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
 import { colorCss, escapeHtml } from './html';
 
 const isFrame = new URLSearchParams(location.search).get('frame') === 'phone';
@@ -307,9 +307,6 @@ function fitTags(stage: HTMLElement) {
   for (const el of stage.querySelectorAll<HTMLElement>('.ht-nm, .ht-score')) fitOneLine(el, least);
 }
 
-const gameTile = (id: string, name: string, felt: string, state: '' | 'picked' | 'locked' = '') =>
-  `<button class="pc-choice paper-${felt}${state === 'picked' ? ' is-picked' : ''}${state === 'locked' ? ' is-locked' : ''}" data-game="${id}" type="button" aria-pressed="${state === 'picked'}"${state === 'locked' ? ' aria-disabled="true"' : ''}><img src="/art/games/${id}.webp" alt="" width="52" height="52" /><span>${name}${state === 'locked' ? '<small>Up to 4</small>' : ''}</span></button>`;
-
 const time = (h: number, m: number) => new Date(2026, 10, 27, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const note = (from: string, color: number, at: string, text: string, cls = '') =>
   `<li${cls ? ` class="${cls}"` : ''}><span class="msg-head"><span class="who" style="color:${colorCss(color)}">${escapeHtml(from)}</span><span class="time">${at}</span></span><span class="msg-text">${escapeHtml(text)}</span></li>`;
@@ -484,8 +481,8 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    title: 'Name tags on Your table',
-    intro: 'Each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic.',
+    title: 'Name tags at the table',
+    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic.',
     specs: [
       {
         title: 'Each person’s felt',
@@ -513,7 +510,7 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Ready',
-        about: 'A cobalt tick on the tag’s corner.',
+        about: 'On Game Setup, a cobalt tick on the tag’s corner.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[2], ['Ready'], false, { mic: 'on', extraClass: ' is-ready' })),
@@ -542,19 +539,6 @@ const GROUPS: Group[] = [
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on' }) + inviteTagHtml()),
         parts: [{ label: 'Invite tag', sel: '.pc-tag-add', corner: '' }],
-      },
-      {
-        title: 'Your mic is off',
-        about: 'The tomato strip on Your table, laid flat, with a button.',
-        from: copiedFrom('lobby.ts (LobbyView)'),
-        copied: true,
-        stage: 'paper-paper',
-        wide: true,
-        html: '<div class="ds-col"><div class="pc-alert"><span style="flex: 1">Your mic is off. Your friends won’t be able to hear you.</span><button class="pc-btn pc-btn-plain" type="button">Turn on mic</button></div></div>',
-        parts: [
-          { label: 'Strip', sel: '.pc-alert', text: [['Words', 'span']], corner: '' },
-          { label: 'Its button', sel: '.pc-alert .pc-btn', text: [['Words', '']], corner: '' },
-        ],
       },
     ],
   },
@@ -689,22 +673,47 @@ GROUPS.push(
     ],
   },
   {
-    title: 'Game tiles',
-    intro: 'On Your table: each game in its own colour.',
+    title: 'Game Choice',
+    intro: 'Your table before a game is picked: the games three across, each in its own colour, then a card for the one you’re looking at, and Play in a strip held at the bottom of the screen.',
     specs: [
       {
-        title: 'Plain, picked and not available',
-        about: 'Picked is lifted, with a cobalt tick. With more people here than a game takes, its tile lies flat and faded, with “Up to 4”.',
-        from: copiedFrom('lobby.ts (LobbyView)'),
-        copied: true,
+        title: 'Game tiles: plain, shown and not available',
+        about: 'The icon over the name, centred. The one you’re looking at is lifted, with a cobalt tick (yours alone: nobody else’s screen changes). With more people here than a game takes, its tile lies flat and faded, with “Up to 4”. A game still being built says so.',
+        from: 'Built by gameTileHtml() in lobby.ts.',
         stage: 'paper-paper',
         wide: true,
-        html: `<div class="lobby-paper"><div class="pc-choices lobby-games">${gameTile('jigsaw', 'Jigsaw', 'sky')}${gameTile('dominoes', 'Dominoes', 'mint', 'picked')}${gameTile('hearts', 'Hearts', 'butter', 'locked')}${gameTile('mahjong', 'Mahjong', 'kraft')}</div></div>`,
+        html: `<div class="lobby-paper"><div class="pc-choices lobby-games">${gameTileHtml('jigsaw', false, false)}${gameTileHtml('dominoes', true, false)}${gameTileHtml('hearts', false, true)}${gameTileHtml('threethirteen', false, false)}${gameTileHtml('mahjong', false, false)}${gameTileHtml('river', false, false)}</div></div>`,
         parts: [
           { label: 'Plain', sel: '.pc-choice:not(.is-picked):not(.is-locked)', text: [['Name', 'span']], corner: '' },
-          { label: 'Picked', sel: '.pc-choice.is-picked', text: [['Name', 'span']], corner: '' },
+          { label: 'Shown', sel: '.pc-choice.is-picked', text: [['Name', 'span']], corner: '' },
           { label: 'The tick', sel: '.pc-choice.is-picked', corner: '::after' },
           { label: 'Not available', sel: '.pc-choice.is-locked', text: [['Name', 'span'], ['Up to 4', 'small']], corner: '' },
+          { label: 'Work in Progress', sel: '.pc-choice[data-game="river"]', text: [['Name', 'span'], ['Note', 'small']], corner: '' },
+        ],
+      },
+      {
+        title: 'The game’s card',
+        about: 'White felt, laid down. The clip (a game without one yet shows its felt and icon in the same rectangle), the icon and name, a line on the game, who plays it as a small note, and Game Rules for it.',
+        from: 'Built by gameCardHtml() and clipHtml() in lobby.ts.',
+        stage: 'paper-paper',
+        wide: true,
+        html: `<div class="lobby-paper">${gameCardHtml('hearts')}</div>`,
+        parts: [
+          { label: 'Card', sel: '.gc-card', text: [['Name', '.gc-name span'], ['Line', '.gc-line'], ['Who plays', '.gc-players']], corner: '' },
+          { label: 'The clip', sel: '.gc-clip', corner: '' },
+          { label: 'Game Rules', sel: '.gc-card .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'The Play strip',
+        about: 'Held at the bottom of the screen: just the game you’re looking at and Play, which takes everyone at the table to its Game Setup.',
+        from: 'Built by playStripHtml() in lobby.ts.',
+        stage: 'paper-paper',
+        wide: true,
+        html: `<div class="ds-col">${playStripHtml('threethirteen')}</div>`,
+        parts: [
+          { label: 'Strip', sel: '.tb-go', text: [['Game', '.tb-next']], corner: '' },
+          { label: 'Its button', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
         ],
       },
     ],
@@ -778,12 +787,12 @@ GROUPS.push(
       },
       {
         title: 'The I’m ready strip',
-        about: 'It stays at the bottom of Your table: what’s next, who we’re waiting for, and the button.',
+        about: 'It stays at the bottom of Game Setup: the game and the button. Once someone is ready, a second line says who and counts down (shown here); before that there’s none.',
         from: copiedFrom('lobby.ts (LobbyView)'),
         copied: true,
         stage: 'paper-paper',
         wide: true,
-        html: '<div class="ds-col"><div class="tb-go"><p><span class="tb-next">Hearts</span><span class="tb-status"><b class="pc-nw">Mom</b> and <b class="pc-nw">Sam</b> are ready.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>',
+        html: '<div class="ds-col"><div class="tb-go"><p><span class="tb-next">Hearts</span><span class="tb-status"><b class="pc-nw">Mom</b> and <b class="pc-nw">Sam</b> are ready. Starting in 12 seconds.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>',
         parts: [
           { label: 'Strip', sel: '.tb-go', text: [['Game', '.tb-next'], ['Who’s ready', '.tb-status']], corner: '' },
           { label: 'Its button', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },

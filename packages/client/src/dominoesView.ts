@@ -1,6 +1,6 @@
 import './cardTable.css';
 import { DOMINO_SOUNDS, type SoundName } from './audio';
-import { DOMINOES_RULES, type DominoesSeatView, type DominoesView, type GameServerMessage, type Move, type TileId } from '@tank/shared';
+import { type DominoesSeatView, type DominoesView, type GameServerMessage, type Move, type TileId } from '@tank/shared';
 import { bounds, clampCamera, feltOffset, fitBoard, ghostSpot, layoutSpots, limitsFor, pinchTo, tileSvg, zoomAround, type Camera, type TileSpot } from './dominoLayout';
 import { focusForPad, type PadPress } from './gamepad';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
@@ -8,6 +8,7 @@ import { nameHtml } from './html';
 import { CardTable, stepCursor } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from './scoreSheet';
 import type { SafariGesture, ShellApi, View } from './views';
+import { GAME_RULES } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -95,8 +96,7 @@ const SEE_BOARD_HTML = '<button class="pc-btn pc-btn-plain" data-act="board" typ
  */
 export class DominoesTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    `<p>All Fives: play a tile that matches an open end. After you play, if the open ends add up to a multiple of 5, you score that many. Nothing fits? You pass (or draw from the boneyard, when there is one).</p><p>Go out first to score everyone’s leftover pips, rounded to the nearest 5. First to ${DOMINOES_RULES.target} wins.</p><p>Board hard to read? Pinch it to zoom (on a computer, use the mouse wheel), then drag to look around.</p><p><b>Controller:</b> left/right picks a tile, A plays it (left/right then chooses where), B cancels. The shoulder buttons zoom.</p>`;
+  readonly helpHtml = GAME_RULES.dominoes;
   private el = $('dominoes-view');
   private view: DominoesView | null = null;
   private selected: TileId | null = null;

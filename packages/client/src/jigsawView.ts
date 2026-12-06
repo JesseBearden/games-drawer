@@ -29,6 +29,9 @@ import { loupeZoom } from './loupe';
 import { getSession } from './net';
 import { colorCss, escapeHtml } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
+import { GAME_RULES } from './gameRules';
+import { patchHtml } from './dom';
+import { CHANGE_GAME_HTML, gameTitleHtml, hereHtml } from './lobby';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const SAVES_KEY = 'gd.puzzles';
@@ -290,8 +293,7 @@ const CURSOR_SEND_PX = 4;
 
 export class JigsawTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    '<p>Drag pieces around the table; when two fit together they snap and move as one. A group dropped where it belongs locks into the frame.</p><p>Scroll or pinch to zoom, drag the empty table to look around. <b>Edges</b> hides the middle pieces (just for you), <b>Tidy</b> spreads loose pieces back around the edges.</p><p>On a touch screen, a magnifier above your finger shows the piece you’re dragging. The magnifier button turns it off.</p><p>The puzzle saves as you go: pick it again under “Continue a puzzle”. A puzzle nobody plays for 30 days is cleared away.</p><p><b>Your photo</b> makes a puzzle of your own picture. Only the people at this table see it, and it’s deleted when the table closes, so that puzzle isn’t saved.</p>';
+  readonly helpHtml = GAME_RULES.jigsaw;
   private el = $('jigsaw-view');
   private phase: PuzzlePhase = 'setup';
   private state: PuzzleState | null = null;
@@ -299,10 +301,10 @@ export class JigsawTable implements View {
   private saves: PuzzleSummary[] = [];
   private pickImage = PUZZLE_IMAGES[0].id;
   private pickCount: number = 100;
-  /** The pictures to choose from, in a new order each time the setup screen opens. */
+  /** The pictures to choose from, in a new order each time the puzzle picker opens. */
   private pictures: PuzzleImage[] = [];
   /**
-   * The setup screen is built once each time it opens; after that, picking only moves the
+   * The puzzle picker is built once each time it opens; after that, picking only moves the
    * "picked" marks. Rebuilding it redrew every picture, which flashed on iPhones (Safari blanks
    * and reloads each image; Chrome doesn't).
    */
@@ -405,7 +407,7 @@ export class JigsawTable implements View {
   constructor(private shell: ShellApi) {
     this.el.hidden = false;
     this.el.innerHTML = `
-      <div class="pz-setup" hidden></div>
+      <div class="pz-setup lobby-view" hidden></div>
       <div class="pz-play" hidden>
         <canvas class="pz-canvas"></canvas>
         <div class="pz-cursors" aria-hidden="true"></div>
@@ -542,6 +544,7 @@ export class JigsawTable implements View {
   }
 
   onMembers() {
+    if (this.setupBuilt) this.renderHere();
     // Pointers are page elements; the table itself only shows people in held pieces' outlines.
     const members = this.shell.members();
     const colors = [...this.held.values()].map((by) => members.find((m) => m.id === by)?.color ?? 0).join();
@@ -560,6 +563,13 @@ export class JigsawTable implements View {
     }
     this.speaking = aliases;
     this.scheduleCursors();
+    // The picker's name tags ripple while their people talk, as on every Game Setup.
+    for (const li of this.el.querySelectorAll<HTMLElement>('.pz-here [data-alias]')) li.classList.toggle('is-talking', aliases.has(li.dataset.alias!));
+  }
+
+  /** Your mic went on or off: the mark on your name tag says so. */
+  onVoiceChanged() {
+    if (this.setupBuilt) this.renderHere();
   }
 
   resize() {
@@ -576,7 +586,7 @@ export class JigsawTable implements View {
     this.boxes = null;
     this.el.dataset.phase = this.phase;
     if (this.phase === 'setup') {
-      // Opening the setup screen deals the pictures out in a new order (see setupBuilt).
+      // Opening the puzzle picker deals the pictures out in a new order (see setupBuilt).
       if (!this.setupBuilt) this.renderSetup(true);
       const ids = loadSaved().map((s) => s.id);
       if (ids.length) this.shell.sendGame({ t: 'pz-saves', ids });
@@ -588,13 +598,20 @@ export class JigsawTable implements View {
     this.renderDone();
   }
 
-  /** Build the setup screen; `shuffle` deals the pictures out in a new order. */
+  /**
+   * Build the puzzle picker, Jigsaw's Game Setup (user, 2026-12-06: "The 'Game Setup' page should
+   * be the page where you pick the puzzle"), laid out like every Game Setup (lobby.ts): the game's
+   * heading, who's here with Invite, Continue a puzzle, how many pieces, the pictures, what you'd
+   * get, Change game, and the strip with Start puzzle, which starts it for everyone. No I'm ready:
+   * "The puzzle doesn't need everyone to say ready as it kind of just flows". Browsing is yours
+   * alone, as on Game Choice. `shuffle` deals the pictures out in a new order.
+   */
   private renderSetup(shuffle = false) {
     if (shuffle || !this.pictures.length) this.shuffleImages();
-    let html = '<div class="pz-setup-card"><h2>Jigsaw puzzle</h2><div class="pz-saves-box"></div>';
-    html += '<h4>How many pieces?</h4><div class="pz-counts">';
+    let html = `<div class="lobby-paper pz-setup-paper">${gameTitleHtml('jigsaw')}<div class="pz-here"></div><div class="pz-saves-box"></div>`;
+    html += '<section class="pz-part"><h2 class="pc-h3">How many pieces?</h2><div class="pz-counts">';
     for (const n of PIECE_COUNTS) html += `<button type="button" class="pz-btn" data-count="${n}">${n}</button>`;
-    html += '</div><h4>Choose a puzzle</h4>';
+    html += '</div></section><section class="pz-part"><h2 class="pc-h3">Choose a puzzle</h2>';
     // What happens to your own photo, before you pick one (the tile opens it); then how adding it
     // is going, or why it wasn't added (renderPhotoNote).
     html +=
@@ -611,12 +628,17 @@ export class JigsawTable implements View {
     for (const i of this.pictures) {
       html += `<button type="button" class="pz-image" data-image="${i.id}"><img src="${i.thumb}" alt="" loading="lazy" /><span>${escapeHtml(i.title)}</span></button>`;
     }
-    html += '</div><div class="pz-start-bar"><p class="pc-small pz-grid"></p>';
-    html += '<button type="button" class="pc-btn pc-btn-main pc-btn-big pz-start" data-pz="start">Start puzzle</button>';
-    html += '<p class="pc-small pz-credit"></p></div></div>';
-    (this.el.querySelector('.pz-setup') as HTMLElement).innerHTML = html;
+    html += '</div></section><div class="pz-about"><p class="pz-grid"></p><p class="pc-small pz-credit"></p></div>';
+    html += CHANGE_GAME_HTML;
+    // The same strip as every Game Setup's, held at the bottom: the game, and Start puzzle.
+    html += '<div class="tb-go"><p><span class="tb-next">Jigsaw</span></p><button type="button" class="pc-btn pc-btn-main pc-btn-big pz-start" data-pz="start">Start puzzle</button></div></div>';
+    const setup = this.el.querySelector('.pz-setup') as HTMLElement;
+    setup.innerHTML = html;
+    // (Opened again after a puzzle: from its top, as a page.)
+    setup.scrollTop = 0;
     this.setupBuilt = true;
     this.savesHtml = '';
+    this.renderHere();
     this.renderSaves();
     this.renderPhotos();
     this.renderPhotoNote();
@@ -712,20 +734,28 @@ export class JigsawTable implements View {
     this.pickImage = list[0].id;
   }
 
+  /** Who's here on the picker: the same name tags and Invite as on every Game Setup. */
+  private renderHere() {
+    const here = this.el.querySelector<HTMLElement>('.pz-here');
+    if (!here) return;
+    const s = this.shell;
+    patchHtml(here, hereHtml(s.members(), s.alias, this.speaking, (alias) => s.voice.micOf(alias)));
+  }
+
   /** "Continue a puzzle", above the rest: people coming back want their puzzle first. */
   private renderSaves() {
     const box = this.el.querySelector<HTMLElement>('.pz-saves-box');
     if (!box) return;
     let html = '';
     if (this.saves.length) {
-      html += '<h3>Continue a puzzle</h3><ul class="pz-saves">';
+      html += '<section class="pz-part"><h2 class="pc-h3">Continue a puzzle</h2><ul class="pz-saves">';
       for (const s of [...this.saves].sort((a, b) => b.updatedAt - a.updatedAt)) {
         const when = new Date(s.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' });
         // Each part kept together (no-break spaces), so a narrow row breaks only between them.
         const about = [`${s.pieces} pieces`, `${Math.round(s.progress * 100)}% done`, when].map((p) => p.replace(/ /g, ' ')).join(' · ');
         html += `<li><img src="${escapeHtml(puzzleImage(s.image)?.thumb ?? s.imageFile)}" alt="" loading="lazy" /><span><b>${escapeHtml(puzzleImage(s.image)?.title ?? s.title)}</b><small>${escapeHtml(about)}</small></span><button type="button" class="pc-btn pc-btn-plain" data-resume="${s.id}">Continue</button><button type="button" class="pc-btn pc-btn-alert pz-forget" data-forget="${s.id}" aria-label="Remove ${escapeHtml(s.title)} from your list" title="Remove from your list">${TRASH_ICON}</button></li>`;
       }
-      html += '</ul><h3>Or start a new one</h3>';
+      html += '</ul></section>';
     }
     // Redrawn only when the list really changed (the same flash as above).
     if (html === this.savesHtml) return;
@@ -741,7 +771,7 @@ export class JigsawTable implements View {
 
   /** Mark the picked picture and size, and say what you'd get, without rebuilding anything. */
   private renderPicks() {
-    const card = this.el.querySelector<HTMLElement>('.pz-setup-card');
+    const card = this.el.querySelector<HTMLElement>('.pz-setup-paper');
     if (!card) return;
     const img = this.picked();
     for (const b of card.querySelectorAll<HTMLElement>('[data-image]')) b.classList.toggle('picked', b.dataset.image === img.id);
@@ -1888,6 +1918,10 @@ export class JigsawTable implements View {
     }
     const resume = t.closest<HTMLElement>('[data-resume]')?.dataset.resume;
     if (resume) return this.shell.sendGame({ t: 'pz-resume', id: resume });
+    // Invite and Change game, as on every Game Setup (Change game: everyone back to Game Choice).
+    const tableAct = t.closest<HTMLElement>('.pz-setup [data-act]')?.dataset.act;
+    if (tableAct === 'invite') return this.shell.share();
+    if (tableAct === 'change') return this.shell.toLobby();
     const drop = t.closest<HTMLElement>('[data-forget]')?.dataset.forget;
     if (drop) return this.forgetSave(drop);
     const act = t.closest<HTMLElement>('[data-pz]')?.dataset.pz;

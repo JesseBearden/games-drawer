@@ -140,9 +140,6 @@
 #game .ht {
   padding-top: 10px;
 }
-#game .jigsaw-view .pz-setup {
-  padding-top: 16px;
-}
 #game .pz-done {
   top: 12px;
 }
@@ -460,9 +457,9 @@
   padding-bottom: calc(130px + var(--safe-b));
 }
 
-/* ------------------------------------------------------------------ the game picker (Switch game) */
+/* ------------------------------------------------------------------ Game Choice and Game Setup */
 
-/* The picker sits on the table's mat (the games keep their old backgrounds until restyled). */
+/* Between games (lobby.ts): the table's paper. */
 #game[data-view='lobby'] .arena {
   background: none;
 }
@@ -471,28 +468,139 @@
   padding-left: 16px;
   padding-right: 16px;
 }
+/* Both pages are one column: a phone's, held upright, which is the design. A tablet or a
+   computer shows the same column, centred, no wider than 480 (user, 2026-12-05: "That keeps
+   things consistent and easy"), so the tiles stay three across there too. */
 .lobby-paper {
   display: grid;
   gap: 16px;
-  width: min(100%, 640px);
+  width: min(100%, 480px);
   margin: 0 auto;
   padding-bottom: 32px;
 }
 .lobby-paper p {
   margin: 0;
 }
+
+/* The games, three across: each its own felt, standing up like the button it is, its icon over
+   its name (Strong; a long name takes two lines, evened out), and any note under that. */
+.lobby-games.pc-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
 .lobby-games button.pc-choice {
   appearance: none;
+  display: grid;
+  grid-auto-rows: min-content;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
   width: 100%;
+  min-height: 0;
+  padding: 10px 6px 12px;
   border: 0;
-  text-align: left;
-  font: 800 1.125rem/1.2 var(--font);
+  border-radius: var(--corner-m);
+  text-align: center;
+  font: 800 var(--type-strong)/1.2 var(--font);
+  letter-spacing: 0;
+}
+.lobby-games .pc-choice img {
+  width: 44px;
+  height: 44px;
+}
+.lobby-games .pc-choice > span {
+  font-size: var(--type-strong);
+  text-wrap: balance;
+}
+.lobby-games .pc-choice small {
+  font-size: var(--type-note);
 }
 @media (hover: hover) {
-  .lobby-games button.pc-choice:hover {
+  .lobby-games button.pc-choice:not(.is-locked):hover {
     transform: translateY(-2px);
     box-shadow: var(--lift-2);
   }
+}
+
+/* The card for the game you're looking at: white felt lying flat (it isn't a button), with the
+   large corner like a strip. Its clip, the game's icon and name, a line on it, who plays it, and
+   Game Rules. */
+.gc-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--corner-l);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+}
+/* The clip (DESIGN.md: a game's clip): a 16:9 rectangle with the medium corner, lying flat in its
+   card, with no frame or shadow of its own. Clips are made 16:9, so the whole clip shows. Without
+   one yet, the game's own felt and its icon at 88 (the biggest of a game icon's three sizes)
+   fill the same rectangle. */
+.gc-clip {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--corner-m);
+  box-shadow: none;
+  object-fit: contain;
+}
+.gc-clip img {
+  width: 88px;
+  height: 88px;
+}
+/* The clip's place in the card. Switching games puts the next clip under the one showing, in the
+   same spot, until it's playing; then the one on top goes. A clip slow to play has its still over
+   it, in the same spot, until it plays (lobby.ts, ClipSwitch). */
+.gc-clips {
+  display: grid;
+}
+.gc-clips > .gc-clip {
+  grid-area: 1 / 1;
+}
+.gc-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* (Over .lobby-paper h2's.) */
+  margin: 2px 0 0;
+  font-size: var(--type-sub);
+  font-weight: 800;
+  line-height: 1.15;
+}
+.gc-name img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.gc-line {
+  font-size: var(--type-text);
+}
+/* Who plays it ("2 to 4 players · computer players fill in"): a small note, Note in soft ink
+   (pc-small), kept close under the line it belongs to. */
+.lobby-paper .gc-players {
+  margin-top: -6px;
+  text-wrap: pretty;
+}
+
+/* Each page's heading ("Your table"; Game Setup's game) is Heading, 28, as on a phone: the
+   column is a phone's on every screen. (pc-h2 grows with the window, through sizes between 28
+   and 40 that aren't on the list.) */
+.lobby-paper > h1 {
+  font-size: var(--type-head);
+}
+/* Game Setup's heading: the game's icon and name. */
+.gs-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gs-title img {
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 .lobby-people {
   display: flex;
@@ -710,8 +818,9 @@
   }
 }
 
-/* Ready: a strip that stays at the bottom of the screen while you look around, with what's next,
-   who we're waiting for, and the button. */
+/* The strip held up at the bottom of the screen while you look around: the game's name and the
+   page's button (Play on Game Choice, I'm ready on Game Setup), one line (user, 2026-12-05). While
+   Game Setup's countdown runs, a second line under the name says so. */
 .tb-go {
   position: sticky;
   bottom: calc(10px + var(--safe-b));
@@ -739,10 +848,16 @@
 }
 .tb-status {
   color: var(--ink-soft);
+  /* (No word left on a line of its own when the countdown's line wraps.) */
+  text-wrap: pretty;
 }
 .tb-go .pc-btn {
   flex: none;
   min-width: 150px;
+  /* "Play Three Thirteen" takes two lines on a phone, rather than squeezing the words beside it. */
+  max-width: 55%;
+  text-align: center;
+  text-wrap: balance;
 }
 @media (max-width: 420px) {
   .tb-go {

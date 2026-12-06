@@ -1,6 +1,6 @@
 /** Who gets a seat when a game starts, and what a game's last tile scores. */
 import { describe, expect, it } from 'vitest';
-import { DOMINOES_RULES, Rng, type GameId } from '@tank/shared';
+import { DOMINOES_RULES, hasSetup, Rng, type GameId } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { DominoesGame } from '../src/games/dominoes';
@@ -40,6 +40,12 @@ function table() {
   };
   const drop = (who: string) => room.disconnect(who, conns.get(who)!, 'disconnect');
   const start = (game: GameId, before = () => {}) => {
+    // (A game with no Game Setup, Tanks, starts on the pick itself.)
+    if (!hasSetup(game)) {
+      before();
+      room.handle('jesse', { t: 'pick', game });
+      return;
+    }
     room.handle('jesse', { t: 'pick', game });
     before();
     for (const p of [...room.players.values()]) if (p.conn) room.handle(p.session, { t: 'ready', ready: true });
@@ -224,7 +230,6 @@ describe('Tanks with more people than tanks (user, 2026-11-26: they watch)', () 
     t.room.disconnect('bob', conns.get('bob')!, 'disconnect');
     t.clock.now += 3000;
     t.room.handle('jesse', { t: 'pick', game: 'tanks' });
-    for (const p of ['jesse', 'cat', 'dan', 'eve']) t.room.handle(p, { t: 'ready', ready: true });
     const tanks = t.room.tanks!;
     expect(t.room.game?.id).toBe('tanks');
     for (const p of ['jesse', 'cat', 'dan', 'eve']) expect(tanks.tankIdOf(p)).not.toBeNull();

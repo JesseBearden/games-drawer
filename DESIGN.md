@@ -34,8 +34,8 @@ was until its own fixes.
   felt mock) at whatever strength it needs; no other shadow colour is typed in by hand (user,
   2026-11-27: one type of shadow). A piece sits at one of five heights:
   - **Laid down** (`--laid`): felt that isn't a button (user, 2026-11-22): name tags, taken
-    seats, the red "mic is off" strip, messages, status and score chips, the strips that hold
-    buttons, the little green table on Your table. A thin piece of felt lying on what's under it:
+    seats, messages, status and score chips, the strips that hold buttons, the clip card on Game
+    Choice, the little green table on Game Setup. A thin piece of felt lying on what's under it:
     no rounded, lit edge, just a fine dark line where it meets the felt below. **Only buttons
     stand up** off the table (an open seat is a button: tap it to sit), so you can tell what to
     tap. Whose turn it is shows by colour, not by lifting the tag. Things that pop up over
@@ -59,7 +59,17 @@ was until its own fixes.
 - **A game's clip is the one rectangle:** a short video of a game can't be cut out, so it's a plain
   rectangle with the medium corner (12 px), lying flat in its card with no frame or shadow of its
   own. The card is laid down (it isn't a button), with the large corner like a strip (user,
-  2026-12-05: "We'll see how it looks in real life").
+  2026-12-05: "We'll see how it looks in real life"). A clip fades through the card's white only
+  where it loops and when the page first shows it. Tapping another game cuts straight to that
+  game's clip once it's playing, starting just past its opening fade, with the old clip left up
+  until then: no white between them and no fading one into the other (section 5). Once any
+  picture is up there (the game's still or its clip), white never follows it: the still shows only
+  when the clip won't play or is slow to start, and a clip that starts after it cuts in the same
+  way. (The user saw the old white dip as "a subtle flash" on a computer, 2026-12-05.)
+- **Game icons come in three sizes** (user, 2026-12-05): 44 px on a game tile and beside the game's
+  name heading Game Setup, 36 px beside a game's name in its card on Game Choice, and 88 px in the
+  middle of a clip's place until that game's clip exists. The one on the little green table under
+  the seats is a share of that piece, like a card's corner.
 - **Home and the join page fit one screen:** their main button shows without scrolling on every
   device, so sizes there follow the screen's height as well as its width. The one exception is a
   phone held sideways, where a way-in page may need a scroll (user, 2026-12-03).
@@ -91,7 +101,8 @@ exactly one thing, so nobody has to guess.
 | Tomato | Something is off: mic muted, unread messages, mic blocked, leaving |
 
 The rest: paper (cream, the page), white, mat (grey), the green card table (`--baize`), dove
-(the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass. The exact
+(the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass, and River
+Game's two waters, river (the shallows) and deep (the channel). The exact
 colours are the user's swatch sheet, in `felt.css`; `/felt-swatches.html` on the dev server lays
 ours out like it. Add a colour when something needs it; each one needs its own felt sheet (see
 "Where things live").
@@ -109,8 +120,8 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 - **Each person's own felt** (a trial, user 2026-11-22; `felts.ts`): a light felt that stays with
   the name. Their name tag on Your table, the seat they pick there, and their name tag in
   every card and tile game (Dominoes first; Hearts, Spades and Three Thirteen since 2026-11-25)
-  are all in it; the computers take the colours nobody has. They're sky, lilac, peach and
-  mint first, then blush, kraft, white and dove. Never sunflower or butter (whose turn it is),
+  are all in it, and so are River Game's riders' clothes and the tags in its corner (2026-12-06);
+  the computers take the colours nobody has. They're sky, lilac, peach and mint first, then blush, kraft, white and dove. Never sunflower or butter (whose turn it is),
   tomato (something's off), cobalt (a button) or grass (it vanishes into the green table). In
   a game whose turn it is shows as a band of sunflower round that person's tag. While Hearts
   passes cards it's everyone's turn at once, so the band is on everyone who still has to pass and
@@ -170,7 +181,7 @@ Use one word for each thing, everywhere.
 | Work in Progress | under construction, beta, still being built |
 
 Game names are exactly as in the catalog: Tanks, Hearts, Spades, Dominoes, Jigsaw, Three Thirteen,
-Mahjong.
+Mahjong, River Game.
 
 **How to write:**
 - **Buttons say what will happen, starting with a verb:** "Start with mic on", not "OK",
@@ -258,28 +269,49 @@ Mahjong.
 
 ## At the table
 
-- **The table comes before the game** (user, 2026-11-20). Starting a table asks only for a name
-  and the mic; everyone gathers at **Your table** first: who's here (with Invite), the mic, the
-  games (anyone picks or changes the pick), and for Hearts, Spades and Dominoes four seats round
-  a small piece of green table (tap to sit; nearest you at the bottom, then round the way play
-  goes). A strip that stays at the bottom says who we're waiting for, with **I'm ready**. The
-  game starts when everyone here is ready: someone away doesn't hold it up, and the computer
-  plays the empty seats. A game's own page (`/dominoes`) opens the table with that game picked.
-  Switch game brings everyone back here with nothing picked.
+- **The table comes before the game** (user, 2026-11-20; reworked 2026-12-05). Between games a
+  table has two pages, called **Game Choice** and **Game Setup** in notes and code (on screen,
+  Game Choice is still headed "Your table"). Decisions and pictures: `docs/design/table-setup/`.
+  - **Game Choice** (no game picked): who's here (with the + to invite), then "Games", the tiles
+    three across, then one card lying flat with the game's clip, its name, its one line and Game
+    Rules, and at the bottom a strip held up over the page with the game's name, its players line
+    and **Play <game>**, the page's main button. Tapping a tile changes only your own card and
+    strip: browsing is yours alone. Jigsaw is shown first; after a game, the game just played.
+  - **Play** picks the game for the whole table, and everyone moves to Game Setup together (anyone
+    who joins lands there too). **Tanks has no Game Setup**: Play Tanks starts it at once.
+  - **Game Setup** (a game picked): the game's name as the heading, who's here (with the +), its
+    choices, and for Hearts, Spades, Dominoes, Three Thirteen and Mahjong four seats round a small
+    piece of green table (tap to sit; nearest you at the bottom, then round the way play goes).
+    Last on the page, **Change game** (everyone goes back to Game Choice), a plain button the full
+    width: at the end so it doesn't read as the next step (user, 2026-12-06, after trying it beside
+    the name, which didn't fit the longer names on a phone: "put it at the bottom, but make it the
+    full width like it was before"). The ready strip at the bottom says who's ready, with
+    **I'm ready**. No clip on this page.
+  - **Jigsaw's Game Setup is its puzzle picker** (user, 2026-12-06: "The 'Game Setup' page should
+    be the page where you pick the puzzle"): Continue a puzzle, how many pieces and the pictures
+    (your own photo too), laid out like every Game Setup. No I'm ready and no countdown ("The
+    puzzle doesn't need everyone to say ready as it kind of just flows"): anyone can pick, and
+    **Start puzzle** in the strip starts it for everyone.
+  - **The countdown** (user, 2026-11-27: "I've had a few people drift off at that point"): the
+    first I'm ready starts 15 seconds; at the end the game starts, anyone without a seat gets a
+    free one and the computer plays the rest. Everyone ready sooner starts it at once. Change game
+    cancels it; nobody ready stops it; changing a choice the whole table shares starts it again.
+  - On tablets and computers both pages are the phone's column, centred, at most 480 px wide; on
+    a phone held sideways they scroll. A game's own page (`/dominoes`) opens the table on Game
+    Setup with that game picked (`/tanks` on Game Choice, showing Tanks). Switch game in the menu
+    ends a game and brings everyone back to Game Choice.
 - **A known name goes straight to the table** (user, 2026-11-27, built 2026-12-05). Start a table
   is shown only when this device doesn't know your name yet. With a saved name, Start a table (or
-  a game's own page) opens the table at once with the mic off, and you land on Your table. If
-  that fails (the server is full, no internet), Start a table shows after all, with the reason.
-  An invite page always shows, because it names who's at the table before you join. You change
-  your name from your own tag in the menu. This replaces "Home → Start a table → Your table stays
-  three pages" (2026-11-20). Your table and the page after it are being reworked as Game Choice
-  and Game Setup: `docs/design/table-setup/`.
+  a game's own page) opens the table at once with the mic off. If that fails (the server is full,
+  no internet), Start a table shows after all, with the reason. An invite page always shows,
+  because it names who's at the table before you join. You change your name from your own tag in
+  the menu. This replaces "Home → Start a table → Your table stays three pages" (2026-11-20).
 - **Six at a table, for Jigsaw** (user, 2026-11-25). A table holds as many as the game being
   played takes (`maxPeople` in shared/games.ts: Jigsaw 6, the rest 4 so far), and six while it's
   picking a game. So a fifth or sixth person can only come in while the table is picking or doing
   a puzzle; mid-game the join page says the table is playing that game, which is for up to 4, and
   lets them in by itself once there's room. With more here than a game takes, its tile is laid
-  flat and faded with "Up to 4" on it, and the line under Pick a game says which games fit. A
+  flat and faded with "Up to 4" on it and can't be shown or played. A
   fifth person arriving lets go of a four-person game the table had picked (a line in chat says
   so). Voice is a mesh, so six people means five streams each way per phone; the relay holds 60
   slots, 20 per household (deploy/turnserver.conf).
@@ -379,8 +411,8 @@ Mahjong.
 
 Each game's own decisions are in its own file, so this one stays about what the games share:
 [Dominoes](docs/design/dominoes.md), [Three Thirteen](docs/design/three-thirteen.md),
-[Mahjong](docs/design/mahjong.md), [Jigsaw](docs/design/jigsaw.md) and
-[Tanks](docs/design/tanks.md). Hearts and Spades have nothing of their own beyond the card table
+[Mahjong](docs/design/mahjong.md), [Jigsaw](docs/design/jigsaw.md),
+[Tanks](docs/design/tanks.md) and [River Game](docs/design/river.md). Hearts and Spades have nothing of their own beyond the card table
 below. A rule two or more games share belongs here; a rule only one game has belongs in that
 game's file, and so does anything where a game departs from these rules on purpose.
 
@@ -552,11 +584,14 @@ game's file, and so does anything where a game departs from these rules on purpo
 - **`packages/client/public/art/`:** the card royals and backs, the hero picture, game icons, app
   icons and the link-preview card.
   - The hero picture is cut out of its background (transparent WebP).
-  - **River Game** draws its litter and boats in code for now (`riverArt.ts`), with felt grain
-    from the neutral `grain` felt sheet laid over them; its river is the `river` and `deep` felt
-    sheets. Felt sheets of its pieces and boats, once made, go in `scripts/art/river-litter.webp`
-    and `scripts/art/river-boats.webp`, and `scripts/river-sprites.cjs` cuts them into
-    `public/art/river/` and switches the game over to them (the sheets' layout is in the script).
+  - **River Game's** litter and boats are the user's felt art: the litter the "Raised Felt"
+    sheet (2026-12-05, kept whole at `scripts/art/river-litter.webp`), the boats three matching
+    layered sheets (2026-12-06: empty boats, riders without hats, and where the riders' clothes
+    are, at `scripts/art/river-boats.webp`, `river-riders.webp` and `river-rider-tint.webp`). Its
+    river is the `river` and `deep` felt sheets. `scripts/river-sprites.cjs` cuts the sheets into
+    `public/art/river/`; the sheets' layout is in the script. The game dyes each rider's clothes
+    in the player's own felt as it puts a boat together. There are no drawn stand-ins: a piece or
+    boat shows once its picture has arrived (a moment, as the river opens).
   - The game icons (`art/games/<id>.webp`, 176 px) come from the user's felt icon sheet,
     `scripts/art/game-icons.webp`. Icons for games not built yet are in
     `scripts/art/future-icons/`; copy one to `art/games/<id>.webp` when its game is built.

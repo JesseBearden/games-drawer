@@ -642,48 +642,11 @@
 
 /* ------------------------------------------------------------------ jigsaw */
 
+/* The puzzle picker, Jigsaw's Game Setup: a page over the puzzle table, scrolling like Game Setup
+   (it's a .lobby-view too, which gives it the rest). */
 .jigsaw-view .pz-setup {
   position: absolute;
   inset: 0;
-  overflow-y: auto;
-  touch-action: pan-y;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  /* No bottom padding here: the sticky Start bar would stop short of the screen's edge. */
-  padding: calc(64px + var(--safe-t)) 16px 0;
-}
-
-.pz-setup-card {
-  width: min(640px, 100%);
-  margin-bottom: calc(16px + var(--safe-b));
-  background: var(--panel);
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-radius: 22px;
-  padding: 20px;
-  box-shadow: 0 20px 60px rgba(10, 10, 40, 0.5);
-}
-
-.pz-setup-card h2,
-.pz-setup-card h3,
-.pz-setup-card h4 {
-  font-weight: 400;
-  margin: 0;
-}
-
-.pz-setup-card h4 {
-  font-size: 17px;
-  margin: 14px 0 8px;
-  color: var(--muted);
-}
-
-.pz-setup-card h2 {
-  font-size: 30px;
-}
-
-.pz-setup-card h3 {
-  font-size: 20px;
-  margin: 18px 0 10px;
 }
 
 .pz-images {
@@ -748,31 +711,6 @@
   background: var(--accent);
   border-color: var(--accent);
   color: var(--navy);
-}
-
-/* Start stays in reach while you scroll through the pictures. */
-.pz-start-bar {
-  position: sticky;
-  bottom: 0;
-  margin: 12px -20px -20px;
-  padding: 10px 20px 14px;
-  background: #161c50;
-  border-top: 2px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0 0 20px 20px;
-}
-
-.pz-start-bar .pz-grid {
-  margin: 0 0 8px;
-}
-
-.pz-start {
-  width: 100%;
-}
-
-.pz-setup-card .hint {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 10px 0 0;
 }
 
 .pz-saves {

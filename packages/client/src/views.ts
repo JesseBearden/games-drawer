@@ -21,7 +21,15 @@ export interface ShellApi {
   sendGame(input: GameInput): void;
   /** At the table between games: the game picked to play next, the seats, and who's ready. */
   table(): TableSetup;
-  pickGame(game: GameId): void;
+  /** Pick the game for the whole table (Play <game>), or null: Change game, back to Game Choice. */
+  pickGame(game: GameId | null): void;
+  /**
+   * The game you're looking at on Game Choice: yours alone, never sent. The shell keeps it while
+   * the page is drawn again (a reconnect), and sets it to the game just played when one ends.
+   */
+  shownGame: GameId;
+  /** Open Game Rules (the help sheet), as the view says it (helpTitle, helpHtml) right now. */
+  openRules(): void;
   sit(seat: number): void;
   /** How many play the picked game (2 to 4), for games that let the table choose. */
   setPlayers(n: number): void;
@@ -65,6 +73,8 @@ export interface View {
   readonly landscape: boolean;
   /** Shown in the menu. */
   readonly helpHtml: string;
+  /** The help sheet's title, if not "How to play" the game on screen (Game Choice's follows the game you look at). */
+  readonly helpTitle?: string;
   onGameMessage?(m: GameServerMessage): void;
   onMembers?(members: MemberInfo[]): void;
   /** Your own mic went on or off, or couldn't. */

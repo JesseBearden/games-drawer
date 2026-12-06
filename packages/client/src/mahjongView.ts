@@ -26,6 +26,7 @@ import { escapeHtml, nameHtml } from './html';
 import { fitSeatText, scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
 import { tuckBars } from './tuckBars';
 import type { ShellApi, View } from './views';
+import { GAME_RULES } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -186,8 +187,7 @@ function joinNames(names: string[]): string {
  */
 export class MahjongTable implements View {
   readonly landscape = false;
-  readonly helpHtml =
-    '<p>Make four sets and a pair before anyone else. A set is a <b>Pung</b> (three alike), a <b>Kong</b> (four alike) or a <b>Chow</b> (three in a row, one suit). Winds and dragons only make Pungs and Kongs.</p><p>On your turn you draw a tile (it says <b>New</b>), then tap the tile you want to throw away and tap <b>Discard</b> (or tap it twice).</p><p>When someone throws away a tile you can use, buttons appear: <b>Pung</b> or <b>Kong</b> from anyone, <b>Chow</b> only from the player on your left, and <b>Mahjong</b> when it finishes your hand. You have 15 seconds (a minute when you’re the only person at the table); <b>Pass</b> moves things along.</p><p><b>Learning Mode:</b> every tile thrown away asks what you’d do with it, with no timer. Choose something that can’t be done and it explains why, lighting up the tiles in your hand it’s about.</p><p>Every Pung, Chow and Kong also shows in <b>Messages</b>, so you can see what the others did.</p><p>Flowers and seasons are set aside and replaced. Drag your tiles to put them in any order. Tap anyone’s tiles to see their sets up close.</p><p><b>With points:</b> a hand needs at least 3 points (faan) to win. The end of each hand lists what it was worth and why.</p>';
+  readonly helpHtml = GAME_RULES.mahjong;
   private el = $('mahjong-view');
   private view: MahjongView | null = null;
   /** Your concealed tiles in the order you see them (you can drag them about). */

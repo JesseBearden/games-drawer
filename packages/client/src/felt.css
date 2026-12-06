@@ -576,6 +576,12 @@ body {
   --pz-frame: #e9dac4;
   --pz-frame-img: url('/art/felt/paper.webp');
 }
+/* While the puzzle picker (Jigsaw's Game Setup) is up, the screen is Game Setup's cream felt,
+   under the bar too, as between games. */
+#game[data-view='jigsaw']:has(.pz-setup:not([hidden])) {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
 
 /* ------------------------------------------------------------------ hover */
 

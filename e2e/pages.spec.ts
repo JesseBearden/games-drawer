@@ -336,18 +336,34 @@ test('once this device knows your name, Start a table goes straight to Your tabl
   expect(errors).toEqual([]);
 });
 
-test('a game’s own address with a known name opens the table with that game picked, mic off', async ({ page }) => {
+test('a game’s own address with a known name opens the table on that game’s Game Setup, mic off', async ({ page }) => {
   await page.goto(at('/'));
   await page.evaluate(() => localStorage.setItem('tank.name', 'Ivy'));
   await page.goto(at('/dominoes'));
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  await expect(page.locator('.lobby-games [data-game="dominoes"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
+  await expect(page.locator('.gs-title')).toHaveText('Dominoes');
   await expect(page.locator('#btn-mic')).toHaveText('Turn on mic');
   // A reload goes back to the same table, as from any table.
   const url = page.url();
   await page.reload();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
   expect(page.url()).toBe(url);
+});
+
+test('Jigsaw’s own address with a known name opens the table on its puzzle picker, its Game Setup', async ({ page }) => {
+  await page.goto(at('/'));
+  await page.evaluate(() => localStorage.setItem('tank.name', 'Ivy'));
+  await page.goto(at('/jigsaw'));
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
+  const picker = page.locator('#jigsaw-view .pz-setup');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('.gs-title')).toHaveText('Jigsaw');
+  await expect(picker.locator('.lobby-people li[data-alias]')).toHaveText(['IvyYou']);
+  // No I'm ready: Start puzzle in the strip, and Change game last on the page.
+  await expect(picker.locator('.tb-go [data-act="ready"]')).toHaveCount(0);
+  await expect(picker.locator('.tb-go .pz-start')).toHaveText('Start puzzle');
+  await expect(picker.locator('.lobby-paper > :nth-last-child(2)')).toHaveAttribute('data-act', 'change');
 });
 
 test('if starting straight away fails, the Start a table page shows with the reason, to try again', async ({ page }) => {

@@ -14,6 +14,9 @@ import {
   choosesPlayers,
   defaultPlayers,
   fewestPlayers,
+  hasSetup,
+  setupInGame,
+  READY_COUNTDOWN_MS,
   photoImageId,
   PHOTOS_PER_TABLE,
   photoUrl,
@@ -76,6 +79,8 @@ export interface RoomDeps {
    * (someone who left a game open and walked away). Everyone gets IDLE_WARNING_MS of warning.
    */
   idleRoomMs?: number;
+  /** Game Setup's countdown after the first I'm ready (READY_COUNTDOWN_MS unless a test shortens it). */
+  readyCountdownMs?: number;
   cfg?: Partial<GameConfig>;
   seed?: number;
   chatHistorySize: number;
@@ -236,10 +241,17 @@ export class Room {
   /** When puzzles started here, over the last hour. Kept by the table, so it outlives each game. */
   private puzzleStarts: number[] = [];
   /**
-   * Between games: the game picked to play next, who picked which seat
-   * (sessions; seated games only) and who is ready. It starts once everyone here is ready.
+   * Between games: the game picked to play next (null on Game Choice), who picked which seat
+   * (sessions; seated games only), who is ready, and when the countdown the first one ready
+   * started runs out (null while it isn't running). It starts then, or once everyone here is ready.
    */
-  private setup: { pick: GameId | null; seats: (string | null)[]; ready: Set<string>; players: number } = { pick: null, seats: [], ready: new Set(), players: SEAT_COUNT };
+  private setup: { pick: GameId | null; seats: (string | null)[]; ready: Set<string>; players: number; startsAt: number | null } = {
+    pick: null,
+    seats: [],
+    ready: new Set(),
+    players: SEAT_COUNT,
+    startsAt: null,
+  };
   /** Mahjong's choices at the table (points, and with points how long). Kept between games. */
   private mahjongRules: MjRules = { points: false, full: false, learning: false };
   /** River Game: how long a timed round lasts. */
@@ -258,10 +270,14 @@ export class Room {
     this.emptySince = this.createdAt;
     this.host = this.makeHost();
     this.log('room_created', {});
-    if (firstGame) {
-      // It opens with this game picked: people gather, take seats and start it together once
-      // everyone is ready.
+    if (firstGame && hasSetup(firstGame)) {
+      // It opens on this game's Game Setup: people gather, take seats and start it together. (A
+      // game without one, Tanks, isn't picked: its page shows it on Game Choice, one tap from Play.)
       this.setPick(firstGame);
+    } else if (firstGame && setupInGame(firstGame)) {
+      // A game whose Game Setup is its own first screen (Jigsaw's puzzle picker) is open from the
+      // start: whoever comes lands on it.
+      this.startGame(firstGame, '');
     }
   }
 
@@ -660,6 +676,7 @@ export class Room {
     if (now - this.lastRateFlush >= 60_000) this.flushRateLimitCounts();
     this.game?.seatWatchers?.();
     this.postPendingLeaves(now);
+    this.countdownOver(now);
     if (this.emptySince !== null) return now - this.emptySince >= this.deps.emptyRoomMs ? 'empty' : false;
     // People are connected: close it if none of them has played or talked for a long while,
     // after a minute's warning (anything anyone does in that minute keeps it open).
@@ -726,8 +743,21 @@ export class Room {
 
   // ------------------------------------------------------------------ games
 
-/** Anyone at the table picks the game to play next. Seats and readiness start over. */
-  private pickGame(p: Player, id: GameId) {
+  /**
+   * Anyone at the table picks the game to play next (Play <game> on Game Choice), and everyone
+   * moves to its Game Setup; seats and readiness start over. A game with no Game Setup at the
+   * table starts straight away: Tanks, and Jigsaw, whose Game Setup is its own puzzle picker. Null
+   * is Change game: back to Game Choice, which ends any countdown.
+   */
+  private pickGame(p: Player, id: GameId | null) {
+    if (id === null) {
+      const was = this.setup.pick;
+      if (this.game || !was) return;
+      this.setPick(null);
+      this.systemChat(`${p.name} went back to pick another game.`);
+      this.broadcastTable();
+      return;
+    }
     // A game on trial (offered on staging only) is for whoever came in on staging; once picked,
     // anyone at the table plays it (user, 2026-12-05: that's fine).
     if (!isOffered(id, !!p.conn?.onStaging)) {
@@ -746,6 +776,10 @@ export class Room {
     }
     if (this.setup.pick === id) return;
     this.setPick(id);
+    if (!hasSetup(id)) {
+      this.startGame(id, `${p.name} ${setupInGame(id) ? 'picked' : 'started'} ${GAME_NAMES[id]}.`);
+      return;
+    }
     this.systemChat(`${p.name} picked ${GAME_NAMES[id]}.`);
     this.broadcastTable();
   }
@@ -764,7 +798,30 @@ export class Room {
   }
 
   private setPick(id: GameId | null) {
-    this.setup = { pick: id, seats: isSeated(id) ? Array<string | null>(SEAT_COUNT).fill(null) : [], ready: new Set(), players: defaultPlayers(id) };
+    this.setup = { pick: id, seats: isSeated(id) ? Array<string | null>(SEAT_COUNT).fill(null) : [], ready: new Set(), players: defaultPlayers(id), startsAt: null };
+  }
+
+  private get countdownMs() {
+    return this.deps.readyCountdownMs ?? READY_COUNTDOWN_MS;
+  }
+
+  /**
+   * A choice the whole table shares changed (how many play, Mahjong's rules, River's minutes):
+   * a countdown that's running starts again from the top, so nobody is rushed into a game they
+   * haven't seen the new choice for. Who's ready stays as it was.
+   */
+  private restartCountdown() {
+    if (this.setup.startsAt !== null) this.setup.startsAt = this.deps.now() + this.countdownMs;
+  }
+
+  /** Once a second: the countdown has run out, so the game starts with whoever is here. */
+  private countdownOver(now: number) {
+    const { pick, startsAt } = this.setup;
+    if (this.game || !pick || startsAt === null || now < startsAt) return;
+    // (Nobody here: it waits for someone to come back. More here than it takes: the pick has gone.)
+    const here = this.humansConnected();
+    if (!here || here > maxPeople(pick)) return;
+    this.startGame(pick, `${GAME_NAMES[pick]} is starting.`);
   }
 
   /** How many play the picked game (2 to 4, River Game 1 to 4), for games that let the table choose. */
@@ -772,6 +829,7 @@ export class Room {
     const pick = this.setup.pick;
     if (this.game || !choosesPlayers(pick) || n < fewestPlayers(pick) || n > SEAT_COUNT || n === this.setup.players) return;
     this.setup.players = n;
+    this.restartCountdown();
     this.broadcastTable();
   }
 
@@ -787,6 +845,7 @@ export class Room {
     this.mahjongRules = { points, full, learning };
     const what = learning ? 'Mahjong in Learning Mode' : points ? `Mahjong with points, ${full ? 'a full game' : 'one round'}` : 'Mahjong without points';
     this.systemChat(`${p.name} chose ${what}.`);
+    this.restartCountdown();
     this.broadcastTable();
   }
 
@@ -795,6 +854,7 @@ export class Room {
     if (this.game || this.setup.pick !== 'river' || minutes === this.riverMinutes) return;
     this.riverMinutes = minutes;
     this.systemChat(`${p.name} chose ${minutes}-minute rounds of River Game.`);
+    this.restartCountdown();
     this.broadcastTable();
   }
 
@@ -813,34 +873,50 @@ export class Room {
     this.broadcastTable();
   }
 
+  /**
+   * I'm ready, or Not ready. The first one ready starts the countdown; with nobody ready any more
+   * it stops. Everyone here ready starts the game at once.
+   */
   private setReady(p: Player, ready: boolean) {
     if (this.game || !this.setup.pick) return;
     if (ready) this.setup.ready.add(p.session);
     else this.setup.ready.delete(p.session);
+    this.keepCountdown();
+    if (this.startIfReady()) return;
     this.broadcastTable();
-    this.startIfReady();
+  }
+
+  /** The countdown runs while anyone is ready (from the first one), and stops when nobody is. */
+  private keepCountdown() {
+    if (!this.setup.ready.size) this.setup.startsAt = null;
+    else this.setup.startsAt ??= this.deps.now() + this.countdownMs;
   }
 
   /**
-   * Everyone at the table right now has said they're ready: start the picked game. (Someone who
-   * dropped out doesn't hold it up; their seat is played for them until they're back.)
+   * Everyone at the table right now has said they're ready: start the picked game without waiting
+   * for the countdown. (Someone who dropped out doesn't hold it up; their seat is played for them
+   * until they're back.) True if it started.
    */
   private startIfReady() {
     const pick = this.setup.pick;
-    if (this.game || !pick) return;
+    if (this.game || !pick) return false;
     const here = [...this.players.values()].filter((m) => m.conn);
-    if (!here.length || here.length > maxPeople(pick) || !here.every((m) => this.setup.ready.has(m.session))) return;
-    this.startGame(pick);
+    if (!here.length || here.length > maxPeople(pick) || !here.every((m) => this.setup.ready.has(m.session))) return false;
+    this.startGame(pick, `Everyone’s ready: ${GAME_NAMES[pick]} is starting.`);
+    return true;
   }
 
-  private startGame(id: GameId) {
+  /** Start the game. `note` is the line in Messages saying why it's starting now. */
+  private startGame(id: GameId, note: string) {
     const seats = this.setup.seats;
     const players = this.setup.players;
     this.setPick(null);
     this.game = this.makeGame(id, { players, seats });
     this.beginSession(id);
-    this.broadcastTable();
+    // The game first, then the table: a page on Game Setup goes straight to the game, rather than
+    // showing Game Choice for a moment when the pick is let go.
     this.broadcast({ t: 'game', game: id });
+    this.broadcastTable();
     // People who picked a seat sit there; everyone else takes a free one; the computer plays the rest.
     // Free seats go to people here before people whose phone has just dropped: with more people
     // than seats (Tanks seats 4, a table holds 6) someone here mustn't be left without one.
@@ -853,7 +929,7 @@ export class Room {
     const now = this.deps.now();
     for (const m of members) if (chosen(m) === undefined && !leftLongAgo(m, now)) this.game.addPlayer(m);
     for (const m of members) if (m.conn && m.welcomed) this.game.sendInit(m, false);
-    this.systemChat(`Everyone’s ready: ${GAME_NAMES[id]} is starting.`);
+    if (note) this.systemChat(note);
     this.log('game_start', { game: id, humans: this.humansConnected() });
   }
 
@@ -866,6 +942,7 @@ export class Room {
       players: this.setup.players,
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
+      ...(this.setup.startsAt !== null ? { startsInMs: Math.max(0, this.setup.startsAt - this.deps.now()) } : {}),
     };
   }
 
@@ -873,10 +950,11 @@ export class Room {
     this.broadcast({ t: 'table', table: this.tableSetup() });
   }
 
-  /** Someone left for good: free their seat and readiness at the table. */
+  /** Someone left for good: free their seat and readiness at the table (and with nobody ready, the countdown). */
   private forgetAtTable(session: string) {
     const had = this.setup.ready.delete(session) || this.setup.seats.includes(session);
     this.setup.seats = this.setup.seats.map((s) => (s === session ? null : s));
+    this.keepCountdown();
     return had;
   }
 
@@ -884,13 +962,15 @@ export class Room {
     // (No cooldown: a game only starts again once everyone at the table is ready.)
     if (!this.game) return;
     const id = this.game.id;
+    // (Change game on Jigsaw's puzzle picker: nothing was being played yet.)
+    const atSetup = !!this.game.atSetup?.();
     this.endSession('lobby');
     this.game.dispose();
     this.game = null;
     this.setPick(null);
     this.broadcastTable();
     this.broadcast({ t: 'game', game: null });
-    this.systemChat(`${p.name} ended ${GAME_NAMES[id]}. Pick a game to play next.`);
+    this.systemChat(atSetup ? `${p.name} went back to pick another game.` : `${p.name} ended ${GAME_NAMES[id]}. Pick a game to play next.`);
     this.log('game_end', { game: id, by: p.pid });
   }
 

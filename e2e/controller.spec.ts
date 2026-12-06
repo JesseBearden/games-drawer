@@ -64,11 +64,15 @@ test('a controller gets you from the home page into Hearts and plays a hand', as
   await moveUntil(page, 'down', '#start-form button[value="off"]');
   await press(page, 'a');
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  // …then picks Hearts at the table and says it's ready.
+  // …then picks Hearts on Game Choice, plays it, and says it's ready on Game Setup (A on Play
+  // leaves it on I'm ready).
   await moveUntil(page, 'down', '[data-game]', 20);
   await moveUntil(page, 'right', '[data-game="hearts"]', 6);
   await press(page, 'a');
   await expect(page.locator('[data-game="hearts"]')).toHaveAttribute('aria-pressed', 'true');
+  await moveUntil(page, 'down', '.tb-go [data-act="play"]', 20);
+  await press(page, 'a');
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
   await moveUntil(page, 'down', '.tb-go [data-act="ready"]', 20);
   await press(page, 'a');
   await expect(page.locator('#hearts-view .ct-hand .card')).toHaveCount(13);

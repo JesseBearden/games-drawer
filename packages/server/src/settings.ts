@@ -3,7 +3,7 @@
  * means the default (Number('') is 0: no tables allowed, or a table closed at the first blip), and
  * one that makes no sense stops the start, saying which.
  */
-import type { VoiceSettings } from '@tank/shared';
+import { READY_COUNTDOWN_MS, type VoiceSettings } from '@tank/shared';
 import { IDLE_ROOM_MS } from './room';
 import { DEFAULT_LIMITS, type Limits } from './server';
 
@@ -56,6 +56,9 @@ export function readSettings(env: Env) {
     maxPrivateRooms: whole(env, 'MAX_PRIVATE_ROOMS', 50, 0, 10_000),
     turnTtlSeconds: whole(env, 'TURN_TTL_SECONDS', 86_400, 60, 30 * 86_400),
     drainMaxMs: whole(env, 'DRAIN_MAX_MS', 3 * 60 * 60 * 1000, 0, LONGEST_MS),
+    // Only the browser tests set it (playwright.config.ts), as they shorten EMPTY_ROOM_MS: a
+    // visitor can't, since it's the server's own environment.
+    readyCountdownMs: whole(env, 'READY_COUNTDOWN_MS', READY_COUNTDOWN_MS, 1000, 60_000),
     limits: limits(env),
     iceServers: iceServers(env),
   };

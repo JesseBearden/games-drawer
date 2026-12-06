@@ -24,6 +24,8 @@ export interface EntryChoice extends AsItWas {
   resumed: boolean;
   micStream: Promise<MediaStream> | null;
   audioCtx: AudioContext | null;
+  /** The game whose own page started the table (/tanks), shown first on Game Choice. */
+  game?: GameId | null;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -66,6 +68,11 @@ export class RoomApp {
   private membersList: MemberInfo[];
   /** Between games: what's picked, who sits where, who's ready. */
   private tableState: TableSetup;
+  /**
+   * The game you're looking at on Game Choice (ShellApi.shownGame): Jigsaw to begin with, or the
+   * game whose page you came from, then the last one played.
+   */
+  private shownGame: GameId;
   private chatOpen: boolean;
   /** You opened or closed Messages yourself: it's left as you put it. */
   private chatChosen = false;
@@ -120,6 +127,7 @@ export class RoomApp {
     this.room = welcome.room;
     this.membersList = welcome.members;
     this.tableState = welcome.table;
+    this.shownGame = entry.game ?? 'jigsaw';
     this.chatFilter = welcome.chatFilter;
     for (const [alias, name] of entry.mutedPeople) this.mutedPlayers.set(alias, name);
     this.voice = this.makeVoice(welcome);
@@ -159,6 +167,16 @@ export class RoomApp {
       sendGame: (m) => this.net.send({ t: 'g', m }),
       table: () => this.tableState,
       pickGame: (game) => this.net.send({ t: 'pick', game }),
+      get shownGame() {
+        return shell.shownGame;
+      },
+      set shownGame(game: GameId) {
+        shell.shownGame = game;
+      },
+      openRules: () => {
+        this.fillHelp();
+        this.openSheet('help');
+      },
       sit: (seat) => this.net.send({ t: 'sit', seat }),
       setPlayers: (n) => this.net.send({ t: 'players', n }),
       setMahjongRules: (r) => this.net.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
@@ -198,13 +216,15 @@ export class RoomApp {
   private showGame(id: GameId | null) {
     this.view?.dispose();
     this.view = null;
+    // Back from a game: Game Choice shows the one just played, so playing it again is one tap.
+    if (id === null && this.gameId) this.shownGame = this.gameId;
     this.gameId = id;
     const screen = ++this.screen;
     this.waitingForView = [];
     const gameEl = $('game');
     gameEl.classList.remove('landscape-only');
     gameEl.dataset.view = id ?? 'lobby';
-    // Help: how to play what's on screen (the game picker has its own few words).
+    // Help: how to play the game on screen. (Between games the view names the game: helpTitle.)
     $('help-title').textContent = id ? `How to play ${gameInfo(id).name}` : 'At the table';
     $('help-body').innerHTML = '';
     $('menu-lobby').hidden = id === null;
@@ -226,11 +246,19 @@ export class RoomApp {
     $('game').classList.toggle('landscape-only', view.landscape);
     view.onMembers?.(this.membersList);
     view.onSpeaking?.(this.speaking);
-    $('help-body').innerHTML = view.helpHtml;
+    this.fillHelp();
     // (The menu may have been opened while it downloaded.)
     if (!$('menu').hidden) view.setPaused?.(true);
     for (const m of this.waitingForView.splice(0)) view.onGameMessage?.(m);
     requestAnimationFrame(() => this.view?.resize?.());
+  }
+
+  /** Game Rules as the view on screen has it now (Game Choice's changes with the game you look at). */
+  private fillHelp() {
+    const v = this.view;
+    if (!v) return;
+    if (v.helpTitle) $('help-title').textContent = v.helpTitle;
+    $('help-body').innerHTML = v.helpHtml;
   }
 
   /** Download a game's screen. One that won't come is tried again; if it's gone (an update), reload. */
@@ -757,7 +785,10 @@ export class RoomApp {
     };
     // Messages opens from the bar (the button hides while it's open) and closes with its own Close.
     on('btn-chat', () => this.setChatOpen(true));
-    on('btn-help', () => this.openSheet($('help').hidden ? 'help' : null));
+    on('btn-help', () => {
+      if ($('help').hidden) this.fillHelp();
+      this.openSheet($('help').hidden ? 'help' : null);
+    });
     on('help-close', () => this.openSheet(null));
     on('home-help-close', () => this.openSheet(null));
     // Opened from the home screen icon, it's already full screen: no button for it.
