@@ -1,4 +1,4 @@
-import { isOffered, choosesPlayers, GAMES, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, type GameId, type MemberInfo, type TableSetup } from '@tank/shared';
+import { isOffered, choosesPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, type GameId, type MemberInfo, type TableSetup } from '@tank/shared';
 import { patchHtml } from './dom';
 import { personFelt } from './felts';
 import { escapeHtml } from './html';
@@ -7,8 +7,8 @@ import type { MicMark, ShellApi, View } from './views';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Each game's felt colour and the order they're listed (the same as home). */
-const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach' };
-const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks'];
+const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach', river: 'grass' };
+const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks', 'river'];
 
 /** Games a table can pick: everything not switched off (see games.ts). */
 const pickable = () => GAMES.filter((g) => isOffered(g.id)).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
@@ -163,6 +163,7 @@ export class LobbyView implements View {
     html += '</div>';
 
     if (t.pick === 'mahjong') html += this.mahjongHtml();
+    if (t.pick === 'river') html += this.riverHtml();
     if (t.pick && isSeated(t.pick)) html += this.seatsHtml(t.pick);
 
     if (t.pick) html += this.goHtml(t.pick);
@@ -198,6 +199,25 @@ export class LobbyView implements View {
       html += `</div><p class="tb-sub">${r.full ? 'Four rounds, one for each wind: often 2 hours or more.' : 'Until everyone has dealt: usually 4 to 6 hands.'}</p>`;
     }
     return html + '</section>';
+  }
+
+  /**
+   * River Game: how long a round lasts when two or more play (on your own there's no time limit).
+   * Anyone can change it.
+   */
+  private riverHtml() {
+    const minutes = this.table.river?.minutes ?? RIVER.defaultRoundMinutes;
+    const people = this.members.filter((m) => m.connected).length;
+    let html = '<section class="tb-mj" data-key="river"><h2 class="pc-h3">How long a round?</h2><div class="tb-count tb-mj-choice" role="radiogroup" aria-label="How long a round">';
+    for (const m of RIVER.roundMinutes) {
+      const on = m === minutes;
+      html += `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" data-rv-minutes="${m}" role="radio" aria-checked="${on}" type="button">${m} minutes</button>`;
+    }
+    const about =
+      people >= 2
+        ? `Everyone here races on one river for ${minutes} minutes. Highest score at the end wins, and everyone’s longest run on the clock is shown too.`
+        : 'On your own there’s no time limit, but your points drain away if you stop scoring. With two or more people, everyone races for the time picked here.';
+    return html + `</div><p class="tb-sub">${about}</p></section>`;
   }
 
   /** The seats around a little table: tap one to sit there. */
@@ -285,6 +305,11 @@ export class LobbyView implements View {
     const mjType = t.closest<HTMLElement>('[data-mj-type]')?.dataset.mjType;
     if (mjType !== undefined) {
       this.shell.setMahjongRules({ points: mjType === 'points', full: mjType === 'points' && this.table.mahjong.full, learning: mjType === 'learning' });
+      return;
+    }
+    const rvMinutes = t.closest<HTMLElement>('[data-rv-minutes]')?.dataset.rvMinutes;
+    if (rvMinutes !== undefined) {
+      this.shell.setRiverRules(Number(rvMinutes));
       return;
     }
     const mjFull = t.closest<HTMLElement>('[data-mj-full]')?.dataset.mjFull;

@@ -27,6 +27,8 @@ export interface ShellApi {
   setPlayers(n: number): void;
   /** Mahjong at the table: with points or not, and with points, one round or a full game. */
   setMahjongRules(rules: MjRules): void;
+  /** River Game at the table: how long a timed round lasts (2, 3 or 5 minutes). */
+  setRiverRules(minutes: number): void;
   setReady(ready: boolean): void;
   toLobby(): void;
   toast(text: string): void;

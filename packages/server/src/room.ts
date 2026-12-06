@@ -30,6 +30,7 @@ import {
   type MemberInfo,
   type ServerMessage,
   type TableInfo,
+  RIVER,
   type MjRules,
   type TableSetup,
   type VoicePeer,
@@ -47,6 +48,7 @@ import { MahjongGame } from './games/mahjong';
 import { JigsawGame } from './games/jigsaw';
 import { PuzzleStore } from './puzzleStore';
 import { TanksGame } from './games/tanks';
+import { RiverGame } from './games/river';
 import { leftLongAgo, type Conn, type GameHost, type Member, type Outgoing, type ServerGame } from './games/types';
 import { LOBBY, personKey, type CensusEntry } from './metrics';
 import type { TablePhoto } from './photos';
@@ -98,7 +100,7 @@ export const IDLE_WARNING_MS = 60_000;
 export const RECENT_MESSAGES = 200;
 /** Picking a game, sitting, ready, back to the table, the filter, the mic: at most this many, per person. */
 export const TABLE_ACTS = { max: 12, windowMs: 10_000 };
-const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'sit', 'players', 'mj-rules', 'ready', 'lobby', 'filter', 'voice']);
+const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'sit', 'players', 'mj-rules', 'rv-rules', 'ready', 'lobby', 'filter', 'voice']);
 
 /** Chat reports per player per minute. */
 export const REPORTS_PER_MINUTE = 5;
@@ -238,6 +240,8 @@ export class Room {
   private setup: { pick: GameId | null; seats: (string | null)[]; ready: Set<string>; players: number } = { pick: null, seats: [], ready: new Set(), players: SEAT_COUNT };
   /** Mahjong's choices at the table (points, and with points how long). Kept between games. */
   private mahjongRules: MjRules = { points: false, full: false, learning: false };
+  /** River Game: how long a timed round lasts. */
+  private riverMinutes: number = RIVER.defaultRoundMinutes;
 
   constructor(
     readonly code: string,
@@ -314,6 +318,7 @@ export class Room {
     if (id === 'dominoes') return new DominoesGame(this.host, table);
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });
+    if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes });
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)));
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
   }
@@ -780,6 +785,14 @@ export class Room {
     this.broadcastTable();
   }
 
+  /** River Game: how long a timed round lasts (two or more people play one). */
+  private setRiverRules(p: Player, minutes: number) {
+    if (this.game || this.setup.pick !== 'river' || minutes === this.riverMinutes) return;
+    this.riverMinutes = minutes;
+    this.systemChat(`${p.name} chose ${minutes}-minute rounds of River Game.`);
+    this.broadcastTable();
+  }
+
   /** Sit at a seat for the picked game (Hearts, Spades, Dominoes); moving leaves your old one. */
   private sit(p: Player, seat: number) {
     if (this.game || !isSeated(this.setup.pick) || seat < 0 || seat >= SEAT_COUNT) return;
@@ -847,6 +860,7 @@ export class Room {
       ready: [...this.setup.ready].map((s) => this.players.get(s)?.alias).filter((a): a is string => !!a),
       players: this.setup.players,
       mahjong: { ...this.mahjongRules },
+      ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
     };
   }
 
@@ -950,6 +964,9 @@ export class Room {
         return;
       case 'mj-rules':
         this.setMahjongRules(p, msg);
+        return;
+      case 'rv-rules':
+        this.setRiverRules(p, msg.minutes);
         return;
       case 'ready':
         this.setReady(p, msg.ready);

@@ -10,7 +10,7 @@ import { DOMINOES_RULES } from './dominoes';
 const DOMINO_ICON =
   '<svg class="domino-icon" viewBox="0 0 24 44" width="1em" height="1.8em" aria-hidden="true"><rect x="1" y="1" width="22" height="42" rx="4" fill="#fffdf6" stroke="#1b1b28" stroke-width="2"/><line x1="4" y1="22" x2="20" y2="22" stroke="#1b1b28" stroke-width="2"/><circle cx="7" cy="7" r="2.4" fill="#1b1b28"/><circle cx="12" cy="12" r="2.4" fill="#1b1b28"/><circle cx="17" cy="17" r="2.4" fill="#1b1b28"/><circle cx="7" cy="27" r="2.4" fill="#1b1b28"/><circle cx="17" cy="27" r="2.4" fill="#1b1b28"/><circle cx="7" cy="37" r="2.4" fill="#1b1b28"/><circle cx="17" cy="37" r="2.4" fill="#1b1b28"/></svg>';
 
-export type GameId = 'tanks' | 'hearts' | 'spades' | 'dominoes' | 'threethirteen' | 'mahjong' | 'jigsaw';
+export type GameId = 'tanks' | 'hearts' | 'spades' | 'dominoes' | 'threethirteen' | 'mahjong' | 'jigsaw' | 'river';
 
 export interface GameInfo {
   id: GameId;
@@ -184,6 +184,28 @@ export const GAMES: GameInfo[] = [
     underConstruction: false,
     landscape: false,
     maxPeople: 6,
+  },
+  {
+    id: 'river',
+    name: 'River Game',
+    title: 'River Game',
+    slug: 'river',
+    aliases: ['rivergame', 'river-game'],
+    icon: '🛶',
+    tagline: 'Float down the river and pick up the litter, but never two alike in a row.',
+    blurb: 'Pick up litter as it floats by. Never two in a row of the same kind or colour.',
+    howTo: [
+      'Tap the water to paddle there, or tap a piece of litter to go and pick it up.',
+      'Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours. If it shares its kind or its colour with the last piece you picked up, your score goes back to zero.',
+      'Decide quickly for more points: tap your next piece within 1.5 seconds of your last pickup and it’s worth double (1, 1, 2, 4, 8… up to 256). Take longer and the points climb slower, then drop back.',
+      'On your own: go 10 seconds without scoring and your points start draining away, faster and faster. Play for the best score, the longest run on the clock, or both.',
+      'With two to four people: race for 2, 3 or 5 minutes (picked at the table). Highest score at the end wins, and everyone compares their longest run on the clock. Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.',
+    ],
+    players: '1–4 players',
+    offered: true,
+    underConstruction: true,
+    landscape: true,
+    maxPeople: 4,
   },
 ];
 

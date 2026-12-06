@@ -47,7 +47,7 @@ const SLIM_BAR_PX = 640;
 const COMPACT_PX = 500;
 
 /** Game messages that are each the whole table (every card and tile game's only kind). */
-const WHOLE_TABLE = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong']);
+const WHOLE_TABLE = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'rv-init']);
 /** At most this many game messages wait for a screen still downloading... */
 const WAITING_MAX = 1000;
 /** ...always keeping the first few (a game's start-up messages). */
@@ -162,6 +162,7 @@ export class RoomApp {
       sit: (seat) => this.net.send({ t: 'sit', seat }),
       setPlayers: (n) => this.net.send({ t: 'players', n }),
       setMahjongRules: (r) => this.net.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
+      setRiverRules: (minutes) => this.net.send({ t: 'rv-rules', minutes }),
       setReady: (ready) => this.net.send({ t: 'ready', ready }),
       toLobby: () => this.net.send({ t: 'lobby' }),
       toast: (t) => this.toast(t),
