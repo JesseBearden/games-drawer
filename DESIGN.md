@@ -93,7 +93,9 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 "Where things live").
 
 - **Each game has its own colour**, used for its tile: Jigsaw sky, Dominoes mint, Hearts butter,
-  Spades lilac, Tanks peach, Three Thirteen blush, Mahjong kraft, River Game grass.
+  Spades lilac, Tanks peach, Three Thirteen blush, Mahjong kraft, River Game dove (user,
+  2026-12-05, over grass, baize and mat: its icon's green banks were lost on green, and white
+  words on mat fall short of 4.5:1).
 - **Ink on any felt needs a contrast ratio of at least 4.5:1.** On the deeper colours use full ink,
   even for small notes.
 - **One cobalt main button per screen.** Other buttons are white felt with cobalt words.
@@ -547,4 +549,7 @@ game's file, and so does anything where a game departs from these rules on purpo
   - The game icons (`art/games/<id>.webp`, 176 px) come from the user's felt icon sheet,
     `scripts/art/game-icons.webp`. Icons for games not built yet are in
     `scripts/art/future-icons/`; copy one to `art/games/<id>.webp` when its game is built.
+    River Game's came on its own (user, 2026-12-05), kept whole at `scripts/art/river-icon.webp`.
+    An icon is cut out (a transparent background), trimmed to the felt, and fitted inside 172 px,
+    centred on the 176 px square.
 - **`docs/design/`:** one file per game, for that game's own decisions.

@@ -965,7 +965,7 @@ const COLOURS: { signal?: boolean; name: string; label: string; for: string }[] 
   { name: 'white', label: 'White', for: 'Plain buttons, others’ messages, open seats, the I’m ready strip; a person’s felt.' },
   { name: 'mat', label: 'Mat (grey)', for: 'The grey table, under a game with no table of its own.' },
   { name: 'baize', label: 'Baize (green)', for: 'The card table: Hearts, Spades, Dominoes, Three Thirteen, Mahjong.' },
-  { name: 'dove', label: 'Dove', for: 'The light grey Jigsaw table; a person’s felt.' },
+  { name: 'dove', label: 'Dove', for: 'The light grey Jigsaw table; a person’s felt; River Game’s tile.' },
   { name: 'sky', label: 'Sky', for: 'Jigsaw’s tile; a person’s felt.' },
   { name: 'mint', label: 'Mint', for: 'Dominoes’ tile; a person’s felt.' },
   { name: 'butter', label: 'Butter', for: 'Hearts’ tile.' },
