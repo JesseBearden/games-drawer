@@ -18,8 +18,7 @@ import {
   type RiverServerMessage,
 } from '@tank/shared';
 import { escapeHtml } from './html';
-import { drawLitter, feltify, freeLitterArt, litterArtVersion, named, shade } from './riverArt';
-import { BOAT_PICTURES } from './riverSprites';
+import { drawLitter, freeLitterArt, litterArtVersion, loadLitterArt, named, shade } from './riverArt';
 import type { ShellApi, View } from './views';
 import { seatFelts, type PersonFelt } from './felts';
 import { COMPUTER_SVG } from './cardTable';
@@ -29,9 +28,6 @@ import { tuckBars } from './tuckBars';
 
 /** A boat's shadow, and the tags' over the boats (DESIGN.md: one shadow colour, felt.css --shade). */
 const BOAT_SHADE = 0.32;
-
-/** Skin tones for the drawn riders, until the felt ones arrive (an illustration's own colours). */
-const SKIN = ['#f1c7a3', '#d9a477', '#a8714a', '#7a4b2c'];
 
 type ObjState = { id: number; kind: number; x: number; y: number; rise: number };
 type BoatState = { id: number; x: number; y: number; heading: number; target: number };
@@ -138,12 +134,10 @@ export class RiverTable implements View {
   private water: HTMLCanvasElement | null = null;
   private waterKey = '';
   private feltsLoaded = 0;
-  /** The felt sheets the river is made of (flat colours until they arrive), and each drawn boat. */
+  /** The felt sheets the river is made of (flat colours until they arrive). */
   private feltImgs = new Map<string, HTMLImageElement>();
   private feltPats = new Map<string, { pattern: CanvasPattern; scale: number }>();
   private stillPats = new Map<string, { pattern: CanvasPattern; scale: number }>();
-  private crafts = new Map<string, HTMLCanvasElement>();
-  private craftsVersion = -1;
   /**
    * The felt boats' layers (scripts/river-sprites.cjs): each boat, its rider and where the
    * rider's clothes are, fetched as a boat is first wanted (only the boats on the river), and
@@ -191,6 +185,7 @@ export class RiverTable implements View {
       img.src = `/art/felt/${name}.webp`;
       this.feltImgs.set(name, img);
     }
+    loadLitterArt();
     // In a phone's browser held sideways, a swipe up on the river tucks the browser's bars away,
     // as in Tanks and Mahjong (tapping is the game here, so see `canSwipe`).
     this.untuck = tuckBars(shell.device.small);
@@ -230,29 +225,6 @@ export class RiverTable implements View {
       p.scale = this.view.scale;
     }
     return p.pattern;
-  }
-
-  /** A drawn boat, pointing right, centred on its rider (drawn once per craft). */
-  private craftArt(craft: Craft): HTMLCanvasElement {
-    // Redrawn once the felt grain has arrived.
-    if (this.craftsVersion !== litterArtVersion()) {
-      for (const c of this.crafts.values()) c.width = c.height = 0;
-      this.crafts.clear();
-      this.craftsVersion = litterArtVersion();
-    }
-    let c = this.crafts.get(craft);
-    if (!c) {
-      c = document.createElement('canvas');
-      c.width = CRAFT_BOX.w * 2;
-      c.height = CRAFT_BOX.h * 2;
-      const g = c.getContext('2d')!;
-      g.setTransform(2, 0, 0, 2, CRAFT_BOX.w, CRAFT_BOX.h);
-      drawCraft(g, craft);
-      // Grain only: the boat turns, and its lit edge would turn with it (light comes from above).
-      feltify(c, 2, false);
-      this.crafts.set(craft, c);
-    }
-    return c;
   }
 
   /** One of a felt boat's layers, once it has arrived (asked for the first time it's wanted). */
@@ -586,11 +558,11 @@ export class RiverTable implements View {
   }
 
   /** A picture of one piece, for the scoreboard (drawn once per kind, then kept). */
-  private art = new Map<number, string>();
+  private art = new Map<number, { version: number; url: string }>();
   private itemArt(kind: number): string {
-    // (Drawn again once the felt grain has arrived.)
-    const key = kind * 1000 + litterArtVersion();
-    let url = this.art.get(key);
+    // (Drawn again as the pictures arrive.)
+    const version = litterArtVersion();
+    let url = this.art.get(kind)?.version === version ? this.art.get(kind)!.url : '';
     if (!url) {
       const c = this.lastCanvas;
       const g = c.getContext('2d')!;
@@ -600,7 +572,7 @@ export class RiverTable implements View {
       g.scale(1.15, 1.15);
       drawLitter(g, kind);
       url = c.toDataURL();
-      this.art.set(key, url);
+      this.art.set(kind, { version, url });
     }
     return url;
   }
@@ -951,7 +923,8 @@ export class RiverTable implements View {
     const felt = this.feltOf(b.id);
     const who = named(felt);
     const bob = Math.sin(t * 1.8 + b.id * 2.1) * 2.5;
-    const pic = BOAT_PICTURES ? this.dressedBoat(craft, felt) : null;
+    // (Nothing until its three layers have arrived: a moment, as the river opens.)
+    const pic = this.dressedBoat(craft, felt);
     if (pic) {
       // Shadow first, shifted down in river space, so light stays above whichever way it points.
       const half = PICTURE_BOX / 2;
@@ -964,29 +937,6 @@ export class RiverTable implements View {
       g.translate(b.x, b.y + bob);
       g.rotate(b.heading);
       g.drawImage(pic, -half, -half, PICTURE_BOX, PICTURE_BOX);
-      g.restore();
-    } else {
-      const skin = SKIN[(player?.color ?? b.id) % SKIN.length];
-      g.save();
-      g.translate(b.x, b.y + bob + 7);
-      g.rotate(b.heading);
-      g.fillStyle = shade(BOAT_SHADE);
-      craftPath(g, craft);
-      g.fill();
-      g.restore();
-      g.save();
-      g.translate(b.x, b.y + bob);
-      g.rotate(b.heading);
-      g.drawImage(this.craftArt(craft), -CRAFT_BOX.w / 2, -CRAFT_BOX.h / 2, CRAFT_BOX.w, CRAFT_BOX.h);
-      // The rider: shoulders in their own felt, and a head.
-      g.fillStyle = who;
-      g.beginPath();
-      g.ellipse(-4, 0, 11, 16, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = skin;
-      g.beginPath();
-      g.arc(-2, 0, 8.5, 0, Math.PI * 2);
-      g.fill();
       g.restore();
     }
     // Name tag above the boat.
@@ -1064,7 +1014,7 @@ export class RiverTable implements View {
     // Give the canvases' memory back now (Safari is slow to).
     this.canvas.width = this.canvas.height = 0;
     if (this.water) this.water.width = this.water.height = 0;
-    for (const c of [...this.crafts.values(), ...this.dressed.values(), ...this.shadows.values()]) c.width = c.height = 0;
+    for (const c of [...this.dressed.values(), ...this.shadows.values()]) c.width = c.height = 0;
     freeLitterArt();
     this.el.innerHTML = '';
     this.el.hidden = true;
@@ -1111,63 +1061,8 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 // ------------------------------------------------------------------ the boats
 
-/** A craft's outline, pointing along +x, centred on the rider. */
-function craftPath(g: CanvasRenderingContext2D, craft: (typeof RIVER_CRAFTS)[number]) {
-  g.beginPath();
-  switch (craft) {
-    case 'canoe':
-      g.moveTo(-56, 0);
-      g.quadraticCurveTo(-30, -24, 10, -22);
-      g.quadraticCurveTo(46, -18, 60, 0);
-      g.quadraticCurveTo(46, 18, 10, 22);
-      g.quadraticCurveTo(-30, 24, -56, 0);
-      break;
-    case 'kayak':
-      g.moveTo(-64, 0);
-      g.quadraticCurveTo(-20, -19, 20, -16);
-      g.quadraticCurveTo(52, -10, 66, 0);
-      g.quadraticCurveTo(52, 10, 20, 16);
-      g.quadraticCurveTo(-20, 19, -64, 0);
-      break;
-    case 'swan':
-      g.ellipse(-6, 0, 46, 30, 0, 0, Math.PI * 2);
-      g.moveTo(57, 0);
-      g.arc(46, 0, 11, 0, Math.PI * 2);
-      break;
-    case 'innertube':
-      g.arc(0, 0, 38, 0, Math.PI * 2);
-      g.moveTo(17, 0);
-      g.arc(0, 0, 17, 0, Math.PI * 2, true);
-      break;
-    case 'raft':
-      g.rect(-40, -34, 80, 68);
-      break;
-    case 'duckboat':
-      g.ellipse(-4, 0, 48, 32, 0, 0, Math.PI * 2);
-      g.moveTo(59, 0);
-      g.arc(44, 0, 15, 0, Math.PI * 2);
-      break;
-    case 'noodle':
-      g.moveTo(-56, -9);
-      g.lineTo(56, -9);
-      g.arc(56, 0, 9, -Math.PI / 2, Math.PI / 2);
-      g.lineTo(-56, 9);
-      g.arc(-56, 0, 9, Math.PI / 2, (Math.PI * 3) / 2);
-      break;
-    case 'paddleboard':
-      g.moveTo(-58, -14);
-      g.quadraticCurveTo(30, -20, 64, 0);
-      g.quadraticCurveTo(30, 20, -58, 14);
-      g.quadraticCurveTo(-66, 0, -58, -14);
-      break;
-  }
-  g.closePath();
-}
-
 type Craft = (typeof RIVER_CRAFTS)[number];
 
-/** Each drawn boat is drawn into a box this many river units across and down, centred on its rider. */
-const CRAFT_BOX = { w: 150, h: 90 };
 /** Each felt boat's square, in river units (scripts/river-sprites.cjs LAYER_SIZE, at 2 a unit). */
 const PICTURE_BOX = 176;
 
@@ -1175,101 +1070,4 @@ const PICTURE_BOX = 176;
 function feltRgb(felt: PersonFelt): [number, number, number] {
   const hex = /^#([0-9a-f]{6})$/i.exec(named(felt))?.[1] ?? 'c8c8c8';
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-}
-
-const CRAFT_FILL: Record<(typeof RIVER_CRAFTS)[number], [string, string]> = {
-  canoe: ['#b5773d', '#80501f'],
-  kayak: ['#e8743a', '#a84c1d'],
-  swan: ['#f7f3ea', '#c9bfae'],
-  innertube: ['#4a4a52', '#2c2c33'],
-  raft: ['#c08a52', '#8a5a2b'],
-  duckboat: ['#ffd96a', '#c79a24'],
-  noodle: ['#e2708d', '#a84862'],
-  paddleboard: ['#2f9c8a', '#1f6d60'],
-};
-
-function drawCraft(g: CanvasRenderingContext2D, craft: (typeof RIVER_CRAFTS)[number]) {
-  const [fill, edge] = CRAFT_FILL[craft];
-  g.fillStyle = fill;
-  craftPath(g, craft);
-  g.fill();
-  g.strokeStyle = edge;
-  g.lineWidth = 3;
-  g.stroke();
-  g.strokeStyle = edge;
-  g.lineWidth = 2.5;
-  switch (craft) {
-    case 'canoe':
-      // Inside the hull, and the seats across it.
-      g.fillStyle = '#d9a066';
-      g.beginPath();
-      g.ellipse(2, 0, 44, 14, 0, 0, Math.PI * 2);
-      g.fill();
-      g.beginPath();
-      g.moveTo(26, -13);
-      g.lineTo(26, 13);
-      g.moveTo(-30, -11);
-      g.lineTo(-30, 11);
-      g.stroke();
-      break;
-    case 'kayak':
-      g.fillStyle = '#3a2a22';
-      g.beginPath();
-      g.ellipse(-2, 0, 18, 11, 0, 0, Math.PI * 2);
-      g.fill();
-      break;
-    case 'swan':
-      // The neck, and an orange beak.
-      g.fillStyle = '#f7f3ea';
-      g.fillRect(28, -6, 20, 12);
-      g.fillStyle = '#f2873e';
-      g.beginPath();
-      g.moveTo(56, -4);
-      g.lineTo(68, 0);
-      g.lineTo(56, 4);
-      g.closePath();
-      g.fill();
-      break;
-    case 'innertube':
-      g.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      g.beginPath();
-      g.arc(0, 0, 28, -2.4, -0.8);
-      g.stroke();
-      break;
-    case 'raft':
-      g.beginPath();
-      for (let y = -17; y <= 17; y += 17) {
-        g.moveTo(-40, y);
-        g.lineTo(40, y);
-      }
-      g.stroke();
-      break;
-    case 'duckboat':
-      g.fillStyle = '#f2873e';
-      g.beginPath();
-      g.moveTo(56, -5);
-      g.lineTo(70, 0);
-      g.lineTo(56, 5);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#1b1b28';
-      g.beginPath();
-      g.arc(48, -7, 2.8, 0, Math.PI * 2);
-      g.fill();
-      break;
-    case 'noodle':
-      g.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      g.beginPath();
-      g.moveTo(-54, -4);
-      g.lineTo(54, -4);
-      g.stroke();
-      break;
-    case 'paddleboard':
-      g.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-      g.beginPath();
-      g.moveTo(-50, 0);
-      g.lineTo(50, 0);
-      g.stroke();
-      break;
-  }
 }

@@ -1,6 +1,5 @@
-// Cut River Game's felt pictures out of felt sheets into packages/client/public/art/river/, and
-// tell the game they're there (packages/client/src/riverSprites.ts). Until a sheet has been cut,
-// the game draws its own pieces and boats (riverArt.ts, riverView.ts).
+// Cut River Game's felt pictures out of felt sheets into packages/client/public/art/river/, where
+// the game fetches them (riverArt.ts, the litter; riverView.ts, the boats).
 //
 // The sheets (2026-12-05), each a grid of felt pictures with nothing touching, on a plain white
 // background (or already transparent), with no shadows (the game adds its own):
@@ -32,7 +31,6 @@ const sharp = require('sharp');
 
 const REPO = path.resolve(__dirname, '..');
 const OUT = path.join(REPO, 'packages/client/public/art/river');
-const FLAGS = path.join(REPO, 'packages/client/src/riverSprites.ts');
 const LITTER = process.argv[2] ?? path.join(__dirname, 'art/river-litter.webp');
 const BOATS = process.argv[3] ?? path.join(__dirname, 'art/river-boats.webp');
 const RIDERS = process.argv[4] ?? path.join(__dirname, 'art/river-riders.webp');
@@ -46,11 +44,11 @@ const CRAFTS = ['canoe', 'kayak', 'swan', 'innertube', 'raft', 'duckboat', 'nood
 const LITTER_COLUMNS = [3, 0, 4, 1, 2]; // animal (pool toy), can, ball, food (produce), shoe
 const LITTER_ROWS = [1, 0, 2]; // yellow, red, green
 
-// Each piece's size in the game: the litter box (80 river units) at 2 pixels a unit, and how much
-// of it the picture fills (the drawn pieces fill about this).
+// Each piece's size in the game: the litter box (80 river units, riverArt.ts LITTER_BOX) at 2
+// pixels a unit, and how much of it the picture fills.
 const LITTER_SIZE = { w: 160, h: 160, fill: 0.8 };
 // Each boat layer: the whole 400 px cell at 2 pixels a river unit, 176 units across, which makes
-// the longest boat (about 300 px of the cell) about 132 units long, as the drawn ones were.
+// the longest boat (about 300 px of the cell) about 132 units long.
 // riverView.ts's PICTURE_BOX must match.
 const LAYER_SIZE = 352;
 
@@ -158,7 +156,7 @@ function bbox(img, x0, y0, x1, y1) {
 async function cut(file, cols, rows, size, name) {
   if (file === '-' || !fs.existsSync(file)) {
     console.log(`${path.relative(REPO, file)}: not there, skipped`);
-    return false;
+    return;
   }
   const img = await load(file);
   console.log(`${path.relative(REPO, file)}: ${img.W}x${img.H}, ${clearBackground(img)}`);
@@ -183,7 +181,6 @@ async function cut(file, cols, rows, size, name) {
         .toFile(out);
       console.log(`  ${path.relative(REPO, out)}  ${w}x${h} from ${box.width}x${box.height}${specks ? `, ${specks} specks left out` : ''}`);
     }
-  return true;
 }
 
 /**
@@ -195,7 +192,7 @@ async function layers(sheets) {
   const missing = sheets.filter(([file]) => file === '-' || !fs.existsSync(file));
   if (missing.length) {
     for (const [file] of missing) console.log(`${path.relative(REPO, file)}: not there, so the boats are skipped`);
-    return false;
+    return;
   }
   for (const [file, prefix] of sheets) {
     const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -212,27 +209,14 @@ async function layers(sheets) {
       console.log(`  ${path.relative(REPO, out)}`);
     }
   }
-  return true;
 }
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const litter = await cut(LITTER, 5, 3, LITTER_SIZE, (col, row) => `litter-${LITTER_COLUMNS[col] * 3 + LITTER_ROWS[row]}`);
-  const boats = await layers([
+  await cut(LITTER, 5, 3, LITTER_SIZE, (col, row) => `litter-${LITTER_COLUMNS[col] * 3 + LITTER_ROWS[row]}`);
+  await layers([
     [BOATS, 'boat'],
     [RIDERS, 'rider'],
     [TINT, 'rider-tint'],
   ]);
-  // Leave a sheet's pictures switched on once they've been cut, even if this run skipped it.
-  const before = fs.existsSync(FLAGS) ? fs.readFileSync(FLAGS, 'utf8') : '';
-  const was = (flag) => new RegExp(`${flag} = true`).test(before);
-  fs.writeFileSync(
-    FLAGS,
-    `// Written by scripts/river-sprites.cjs: which of River Game's felt pictures have been cut from a
-// sheet into public/art/river/. Until they have, the game draws its own pieces and boats.
-export const LITTER_PICTURES = ${litter || was('LITTER_PICTURES')};
-export const BOAT_PICTURES = ${boats || was('BOAT_PICTURES')};
-`,
-  );
-  console.log(`${path.relative(REPO, FLAGS)}: litter ${litter || was('LITTER_PICTURES')}, boats ${boats || was('BOAT_PICTURES')}`);
 })();
