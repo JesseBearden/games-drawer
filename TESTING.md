@@ -64,35 +64,40 @@ only (`offered: 'staging'` in `packages/shared/src/games.ts`; change it to `true
 - [ ] On gamesdrawer.com (once this has gone live): no River Game tile, and gamesdrawer.com/river
       goes to the home page.
 - [ ] Play it on a phone held sideways, alone and with someone else (2, 3 or 5 minute rounds).
-- [ ] **On the design lists** (not committed yet): green felt under the tabs instead of grey; the
+- [ ] **On the design lists**: green felt under the tabs instead of grey; the
       scoreboard's labels are bigger (nothing under 15 px), so on a phone held sideways the river
       is a little smaller. Does it still feel roomy enough? Everyone else's tag in the corner is in
       their own felt; the tags over the boats stay cream.
-- [ ] **Smoother with two** (not committed yet): play 2p with one player on a phone over Wi-Fi.
+- [ ] **Smoother with two**: play 2p with one player on a phone over Wi-Fi.
       Boats and litter should glide without hitches. Taps should still feel quick: the river is
       now drawn a tenth of a second behind the server, to ride out late updates.
-- [ ] **Felt litter** (not committed yet): the floating pieces are your Raised Felt art. Do they
+- [ ] **Felt litter**: the floating pieces are your Raised Felt art. Do they
       read at a glance on a phone held sideways, and in the "Last piece" box? (To try Flat Cut
       instead, it's one command: ask me.)
 - [ ] **No flashing on resize**: drag a computer window's edge around while playing. The river
       should resize without blinking.
-- [ ] **Swipe up for fullscreen** (not committed yet): on a phone held sideways in Safari (and
+- [ ] **Swipe up for fullscreen**: on a phone held sideways in Safari (and
       Chrome on Android), with the browser's bars showing, swipe up on the river: the bars tuck
       away and your boat doesn't move. Before that, a tap still sends your boat (when you lift your
       finger); after, taps feel as quick as ever. On an iPhone "Swipe up for fullscreen" shows
       across the river for about 3 seconds first.
-- [ ] **Computer players** (not committed yet): on Game Setup, "How many players?" 1 to 4 (it
+- [ ] **Computer players**: on Game Setup, "How many players?" 1 to 4 (it
       starts at just the people here). Pick 4 on your own: three computers with robot names and a
       small computer screen on their tags race you. Are they fun to race, and beatable? Mom
-      playing at her own pace should have a race on, and sometimes win. With a friend joining
-      partway, they take over a computer's boat. With three others on a phone held sideways (or
-      a computer with Messages open), their tags fit beside your scoreboard instead of running
-      over it: a long name ends in "…".
-- [ ] **Felt boats** (not committed yet): every boat is your layered felt art, with a rider
+      playing at her own pace should have a race on, and sometimes win. A friend joining partway
+      takes over a computer's boat, even when the river isn't full (pick 2 on your own: still two
+      boats once they're in). When someone leaves, the computers keep their colours. With three
+      others on a phone held sideways (or a computer with Messages open), their tags fit beside
+      your scoreboard instead of running over it: a long name ends in "…".
+- [ ] **Felt boats**: every boat is your layered felt art, with a rider
       (no hat) whose clothes are in their own felt, the colour of their tag in the corner. With
       two or more on a phone held sideways: can you tell whose boat is whose at a glance? Peach
       sits close to the skin tone. Play a few games to see other boats (everyone gets a
       different one at random).
+- [ ] **A slow connection**: play on a phone while its connection gets worse (walk away from the
+      Wi-Fi). The river should slow for a moment, then glide on, rather than jumping in steps
+      for a few seconds. And if a picture is slow to arrive, the piece or boat appears within a
+      few seconds rather than staying missing.
 
 ## The design system branch (2026-12-05)
 

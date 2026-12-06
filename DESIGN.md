@@ -591,7 +591,8 @@ game's file, and so does anything where a game departs from these rules on purpo
     river is the `river` and `deep` felt sheets. `scripts/river-sprites.cjs` cuts the sheets into
     `public/art/river/`; the sheets' layout is in the script. The game dyes each rider's clothes
     in the player's own felt as it puts a boat together. There are no drawn stand-ins: a piece or
-    boat shows once its picture has arrived (a moment, as the river opens).
+    boat shows once its picture has arrived (a moment, as the river opens; one that fails is
+    asked for again, a little later each time).
   - The game icons (`art/games/<id>.webp`, 176 px) come from the user's felt icon sheet,
     `scripts/art/game-icons.webp`. Icons for games not built yet are in
     `scripts/art/future-icons/`; copy one to `art/games/<id>.webp` when its game is built.

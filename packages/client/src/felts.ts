@@ -28,3 +28,20 @@ export function seatFelts(seats: readonly { bot: boolean; color: number }[]): Pe
   let next = 0;
   return seats.map((s) => (s.bot ? spare[next++ % spare.length] : personFelt(s.color)));
 }
+
+/**
+ * River Game's boats. A person keeps their own felt; a computer keeps the felt of the colour the
+ * game gave it (the first one nobody had), so it doesn't change mid-race when someone takes over
+ * another computer's boat. Only if someone here has that felt too (table colours past the eighth
+ * come round again) does it take the first one nobody has.
+ */
+export function boatFelts(boats: readonly { bot: boolean; color: number }[]): PersonFelt[] {
+  const taken = new Set(boats.filter((b) => !b.bot).map((b) => personFelt(b.color)));
+  return boats.map((b) => {
+    let f = personFelt(b.color);
+    if (!b.bot) return f;
+    if (taken.has(f)) f = PERSON_FELTS.find((s) => !taken.has(s)) ?? f;
+    taken.add(f);
+    return f;
+  });
+}

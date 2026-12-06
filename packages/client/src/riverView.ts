@@ -18,10 +18,10 @@ import {
   type RiverServerMessage,
 } from '@tank/shared';
 import { escapeHtml } from './html';
-import { drawLitter, freeLitterArt, litterArtVersion, loadLitterArt, named, shade } from './riverArt';
+import { drawLitter, fetchPicture, freeLitterArt, litterArtReady, litterArtVersion, loadLitterArt, named, shade } from './riverArt';
 import type { ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
-import { seatFelts, type PersonFelt } from './felts';
+import { boatFelts, type PersonFelt } from './felts';
 import { COMPUTER_SVG } from './cardTable';
 import { tuckBars } from './tuckBars';
 
@@ -92,6 +92,8 @@ export class RiverTable implements View {
   /** Your boat, or -1 while watching. */
   private myBoat = -1;
   private players: RiverPlayerView[] = [];
+  /** The same, by boat (looked up for each boat every frame). */
+  private byBoat = new Map<number, RiverPlayerView>();
   /**
    * Each boat's felt: a person's own (as on their name tag in every game), and for the computers
    * the felts nobody here has, as in the card games.
@@ -108,6 +110,8 @@ export class RiverTable implements View {
   private lags: number[] = [];
   /** The gap the river is drawn with, eased toward the quickest of `lags` so it never jumps. */
   private lag: number | null = null;
+  /** When the last frame was drawn (to ease `lag` by time, whatever the screen's frame rate). */
+  private lastFrame: number | null = null;
   private pops: Pop[] = [];
   private ripples: Ripple[] = [];
   /** Where everything was drawn last frame (for tapping on litter). */
@@ -131,7 +135,7 @@ export class RiverTable implements View {
   private waterKey = '';
   private feltsLoaded = 0;
   /** The felt sheets the river is made of (flat colours until they arrive). */
-  private feltImgs = new Map<string, HTMLImageElement>();
+  private feltImgs = new Map<string, { get(): HTMLImageElement | null }>();
   private feltPats = new Map<string, { pattern: CanvasPattern; scale: number }>();
   private stillPats = new Map<string, { pattern: CanvasPattern; scale: number }>();
   /**
@@ -139,10 +143,12 @@ export class RiverTable implements View {
    * rider's clothes are, fetched as a boat is first wanted (only the boats on the river), and
    * each boat with its rider in a player's own felt, and its shadow, put together once.
    */
-  private layers = new Map<string, HTMLImageElement>();
+  private layers = new Map<string, { get(): HTMLImageElement | null }>();
   private dressed = new Map<string, HTMLCanvasElement>();
   private shadows = new Map<string, HTMLCanvasElement>();
   private resizeObserver: ResizeObserver | null = null;
+  /** Each boat tag's name, measured once (`drawBoat`). */
+  private tagWidths = new Map<string, number>();
 
   constructor(private shell: ShellApi) {
     this.el.hidden = false;
@@ -176,10 +182,9 @@ export class RiverTable implements View {
       this.resizeObserver.observe(this.others);
     }
     for (const name of ['river', 'deep', 'sky', 'grass', 'paper']) {
-      const img = new Image();
-      img.onload = () => this.feltsLoaded++;
-      img.src = `/art/felt/${name}.webp`;
-      this.feltImgs.set(name, img);
+      const sheet = fetchPicture(`/art/felt/${name}.webp`, () => this.feltsLoaded++);
+      sheet.get();
+      this.feltImgs.set(name, sheet);
     }
     loadLitterArt();
     // In a phone's browser held sideways, a swipe up on the river tucks the browser's bars away,
@@ -195,8 +200,8 @@ export class RiverTable implements View {
    * half a screen pixel), whatever the river's scale; a flat colour until it has arrived.
    */
   private felt(name: string, fallback: string, still = false): string | CanvasPattern {
-    const img = this.feltImgs.get(name);
-    if (!img?.complete || !img.naturalWidth) return fallback;
+    const img = this.feltImgs.get(name)?.get();
+    if (!img) return fallback;
     const pats = still ? this.stillPats : this.feltPats;
     let p = pats.get(name);
     if (!p) {
@@ -223,16 +228,15 @@ export class RiverTable implements View {
     return p.pattern;
   }
 
-  /** One of a felt boat's layers, once it has arrived (asked for the first time it's wanted). */
+  /**
+   * One of a felt boat's layers, once it has arrived (asked for the first time it's wanted, and
+   * again if it fails: riverArt.ts fetchPicture).
+   */
   private layer(name: 'boat' | 'rider' | 'rider-tint', craft: Craft): HTMLImageElement | null {
     const key = `${name}-${craft}`;
-    let img = this.layers.get(key);
-    if (!img) {
-      img = new Image();
-      img.src = `/art/river/${key}.png`;
-      this.layers.set(key, img);
-    }
-    return img.complete && img.naturalWidth ? img : null;
+    let pic = this.layers.get(key);
+    if (!pic) this.layers.set(key, (pic = fetchPicture(`/art/river/${key}.png`)));
+    return pic.get();
   }
 
   /**
@@ -249,9 +253,11 @@ export class RiverTable implements View {
     const tint = this.layer('rider-tint', craft);
     if (!boat || !rider || !tint) return null;
     const size = boat.naturalWidth;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const g = c.getContext('2d', { willReadFrequently: true })!;
+    // Dyed on a canvas kept in memory for reading back, then copied to one drawn every frame (a
+    // canvas read back from stays on the CPU, and drawing it went to the graphics card each time).
+    const work = document.createElement('canvas');
+    work.width = work.height = size;
+    const g = work.getContext('2d', { willReadFrequently: true })!;
     g.drawImage(tint, 0, 0);
     const cover = g.getImageData(0, 0, size, size).data;
     g.clearRect(0, 0, size, size);
@@ -268,8 +274,12 @@ export class RiverTable implements View {
       for (let ch = 0; ch < 3; ch++) px[i + ch] = Math.round(px[i + ch] * (1 - k) + dye[ch] * light * k);
     }
     g.putImageData(picture, 0, 0);
-    g.globalCompositeOperation = 'destination-over';
-    g.drawImage(boat, 0, 0);
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const out = c.getContext('2d')!;
+    out.drawImage(boat, 0, 0);
+    out.drawImage(work, 0, 0);
+    work.width = work.height = 0;
     this.dressed.set(key, c);
     return c;
   }
@@ -309,7 +319,7 @@ export class RiverTable implements View {
     }
     if (r.t === 'rv-state') {
       this.pushFrame(r.tick, r.objs, r.boats);
-      this.setPlayers(r.players);
+      if (r.players) this.setPlayers(r.players);
       const wasOver = this.round?.over;
       this.round = r.round;
       for (const e of r.events) this.onEvent(e);
@@ -342,7 +352,7 @@ export class RiverTable implements View {
   }
 
   private me(): RiverPlayerView | undefined {
-    return this.players.find((p) => p.boat === this.myBoat);
+    return this.byBoat.get(this.myBoat);
   }
 
   private onEvent(e: RiverEvent) {
@@ -383,7 +393,8 @@ export class RiverTable implements View {
 
   private setPlayers(players: RiverPlayerView[]) {
     this.players = players;
-    const felts = seatFelts(players.map((p) => ({ bot: !!p.bot, color: p.color })));
+    this.byBoat = new Map(players.map((p) => [p.boat, p]));
+    const felts = boatFelts(players.map((p) => ({ bot: !!p.bot, color: p.color })));
     this.felts.clear();
     players.forEach((p, i) => this.felts.set(p.boat, felts[i]));
   }
@@ -410,7 +421,8 @@ export class RiverTable implements View {
   private renderHud() {
     const me = this.me();
     if (me && (me.score > 0 || me.last >= 0)) this.hinted = true;
-    const key = !me ? 'watch' : [me.last, me.draining, this.hinted].join('|');
+    // (Built again once the last piece's picture arrives, if it hadn't when it was first built.)
+    const key = !me ? 'watch' : [me.last, me.last >= 0 && litterArtReady(me.last), me.draining, this.hinted].join('|');
     if (key !== this.hudKey) {
       this.hudKey = key;
       if (!me) {
@@ -659,21 +671,22 @@ export class RiverTable implements View {
    * Match the canvas to its size on screen, and fit the river above the scoreboard. Done in the
    * frame, just before drawing: resizing a canvas clears it, and done on a resize event it stayed
    * blank until the next frame, so dragging a window's edge flashed (Tanks: renderer.syncSize).
+   * Only when something changed size (`onResize`) or the screen's sharpness did (a window dragged
+   * to another screen): measuring the page every frame cost a layout each time.
    */
   private fit() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!this.fitDue && dpr === this.view.dpr) return;
+    this.fitDue = false;
     const r = this.el.getBoundingClientRect();
     const w = r.width || window.innerWidth;
     const h = r.height || window.innerHeight;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cw = Math.round(w * dpr);
     const ch = Math.round(h * dpr);
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
-      this.fitDue = true;
     }
-    if (!this.fitDue && dpr === this.view.dpr) return;
-    this.fitDue = false;
     // Everyone else's tags get the room your scoreboard leaves (with three others, often computers,
     // on a phone held sideways they ran over it): river.css --hud-w.
     const hudW = `${Math.ceil(this.hud.offsetWidth)}px`;
@@ -697,10 +710,24 @@ export class RiverTable implements View {
 
   /** The server time to draw (ms): DRAW_BEHIND_MS behind the newest update, at the server's pace. */
   private drawTime(now: number): number {
-    if (!this.lags.length) return this.latest()?.at ?? 0;
+    const newest = this.latest();
+    const dt = this.lastFrame === null ? 0 : Math.max(0, Math.min(100, now - this.lastFrame));
+    this.lastFrame = now;
+    if (!newest || !this.lags.length) return newest?.at ?? 0;
+    // Drawing past the newest update: updates have started arriving later (a phone's connection
+    // slowed). The two seconds of gaps still hold the old quick ones, so go by the last quarter
+    // second's alone; the river would otherwise stop at each update and jump to the next, 20
+    // times a second, until the quick ones were two seconds old.
+    const behind = this.lag !== null && now - this.lag - DRAW_BEHIND_MS > newest.at;
+    if (behind) this.lags.splice(0, this.lags.length - 5);
     const quickest = Math.min(...this.lags);
-    // Eased a couple of ms a frame, so the river never jumps when the quickest changes.
-    this.lag = this.lag === null ? quickest : this.lag + Math.max(-2, Math.min(2, quickest - this.lag));
+    if (this.lag === null) this.lag = quickest;
+    else {
+      // Eased by time, so the river never jumps: falling back, it runs at half pace for a moment;
+      // catching up, an eighth faster.
+      const d = quickest - this.lag;
+      this.lag += d > 0 ? Math.min(d, dt / 2) : Math.max(d, -dt / 8);
+    }
     return now - this.lag - DRAW_BEHIND_MS;
   }
 
@@ -913,7 +940,7 @@ export class RiverTable implements View {
   }
 
   private drawBoat(g: CanvasRenderingContext2D, b: BoatState, t: number) {
-    const player = this.players.find((p) => p.boat === b.id);
+    const player = this.byBoat.get(b.id);
     const craft = RIVER_CRAFTS[player?.craft ?? 0];
     // Everyone's colour on the river is their own felt, as on their name tag in every game.
     const felt = this.feltOf(b.id);
@@ -941,7 +968,7 @@ export class RiverTable implements View {
       const label = mine ? 'You' : player.name;
       g.save();
       g.font = `800 ${mine ? 24 : 22}px "Atkinson Hyperlegible Next", sans-serif`;
-      const tw = Math.min(220, g.measureText(label).width);
+      const tw = Math.min(220, this.tagWidth(g, label));
       // A computer player's tag ends in the small computer screen, as on its tag in the corner.
       const mark = player.bot ? 24 : 0;
       const w = tw + 24 + mark;
@@ -962,6 +989,20 @@ export class RiverTable implements View {
       if (mark) drawComputerMark(g, x + 12 + tw + 5, y + 7, 19, named('ink-soft'));
       g.restore();
     }
+  }
+
+  /**
+   * A boat tag's name, measured in the font just set: once per name, once that font has arrived
+   * (measured before, it would be the stand-in font's width).
+   */
+  private tagWidth(g: CanvasRenderingContext2D, label: string): number {
+    const key = `${g.font}|${label}`;
+    let w = this.tagWidths.get(key);
+    if (w === undefined) {
+      w = g.measureText(label).width;
+      if (document.fonts?.check(g.font) !== false) this.tagWidths.set(key, w);
+    }
+    return w;
   }
 
   private drawRipples(g: CanvasRenderingContext2D, now: number) {

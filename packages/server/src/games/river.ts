@@ -54,6 +54,16 @@ export class RiverGame implements ServerGame {
   private endsAt = 0;
   private over = false;
   private rounds = 0;
+  /** The last round written to the log (each is written at its first step, once everyone has a boat). */
+  private logged = 0;
+  /**
+   * How many boats the river is for: the number the table picked, or more if more people came.
+   * Someone arriving gets a boat of their own only while there are fewer; past that they take
+   * over a computer's boat.
+   */
+  private readonly wanted: number;
+  /** The players' list as last sent (`flush`): it goes out again only when it changes. */
+  private playersSent = '';
 
   constructor(
     private host: GameHost,
@@ -63,12 +73,14 @@ export class RiverGame implements ServerGame {
     this.world = new RiverWorld((n) => host.randomInt(n));
     this.lastStep = host.now();
     this.minutes = opts.minutes ?? RIVER.defaultRoundMinutes;
-    // The people who'll get a boat as it starts (the room gives one to everyone who hasn't gone).
+    // The people who'll get a boat as it starts (the room gives one to everyone who hasn't gone,
+    // someone whose phone has just dropped too).
     const now = host.now();
     const people = host.members().filter((m) => !leftLongAgo(m, now)).length;
-    const computers = Math.max(0, Math.min(this.capacity - people, (opts.players ?? 0) - people));
+    this.wanted = Math.min(this.capacity, Math.max(people, opts.players ?? 0));
+    const computers = Math.max(0, this.wanted - people);
     for (let i = 0; i < computers; i++) this.addBot();
-    this.mode = opts.mode ?? (host.members().filter((m) => m.conn).length + computers >= 2 ? 'round' : 'solo');
+    this.mode = opts.mode ?? (people + computers >= 2 ? 'round' : 'solo');
     if (this.mode === 'round') this.startRound();
   }
 
@@ -105,7 +117,6 @@ export class RiverGame implements ServerGame {
     this.rounds++;
     for (const id of this.scores.keys()) this.scores.set(id, newRiverScore());
     for (const b of this.bots.values()) b.mind.wantAt = this.host.now() + between(RIVER_BOT.startMs, () => this.random());
-    this.host.log('river_round_start', { minutes: this.minutes, boats: this.boats.size, computers: this.bots.size, round: this.rounds });
   }
 
   private endRound() {
@@ -126,26 +137,26 @@ export class RiverGame implements ServerGame {
   // ------------------------------------------------------------------ people
 
   /**
-   * Everyone gets a boat while there's one free. With none free, they take over a computer's
-   * boat where it is (their own scoreboard from zero); with no computers, they watch until a
-   * boat frees up.
+   * Everyone here as it starts gets a boat. Someone arriving later takes over a computer's boat
+   * where it is, if there's a computer (their own scoreboard from zero), so the table still has
+   * the number it picked; with no computers they get a boat of their own while there's one free,
+   * and otherwise watch until a boat frees up.
    */
   addPlayer(m: Member): boolean {
     if (this.boats.has(m.session)) return true;
-    if (this.boats.size + this.bots.size >= this.capacity) {
-      const id = this.botToReplace();
-      if (id === undefined) return true;
-      this.bots.delete(id);
-      this.world.letGo(id);
+    const boats = this.boats.size + this.bots.size;
+    const bot = boats >= this.wanted ? this.botToReplace() : undefined;
+    if (bot !== undefined) {
+      this.bots.delete(bot);
+      this.world.letGo(bot);
+      this.boats.set(m.session, bot);
+      this.scores.set(bot, newRiverScore());
+    } else if (boats < this.capacity) {
+      const id = this.world.freeBoatId();
+      this.world.addBoat(id);
       this.boats.set(m.session, id);
       this.scores.set(id, newRiverScore());
-      this.recolourBots();
-      return true;
-    }
-    const id = this.world.freeBoatId();
-    this.world.addBoat(id);
-    this.boats.set(m.session, id);
-    this.scores.set(id, newRiverScore());
+    } else return true;
     this.recolourBots();
     return true;
   }
@@ -304,6 +315,10 @@ export class RiverGame implements ServerGame {
     const now = this.host.now();
     const dtMs = Math.max(0, Math.min(250, now - this.lastStep));
     this.lastStep = now;
+    if (this.rounds !== this.logged) {
+      this.logged = this.rounds;
+      this.host.log('river_round_start', { minutes: this.minutes, boats: this.boats.size, computers: this.bots.size, round: this.rounds });
+    }
     if (this.mode === 'round' && !this.over && now >= this.endsAt) this.endRound();
     // New litter is chosen to be fair to everyone partway through a run.
     this.world.lasts = [...this.scores.values()].flatMap((s) => (s.last === null ? [] : [s.last]));
@@ -359,14 +374,24 @@ export class RiverGame implements ServerGame {
     }
   }
 
+  /**
+   * Where everything is, 20 times a second. The players' list goes along only when it has changed
+   * (a score, someone arriving), with clocks to the second as they're shown, and every 5 seconds
+   * anyway (for a page that missed one): sent every time, it was about half of every update.
+   */
   private flush() {
     const w = this.world;
+    const seconds = (ms: number) => ms - (ms % 1000);
+    const players = this.players().map((p) => ({ ...p, clockMs: seconds(p.clockMs), bestClockMs: seconds(p.bestClockMs) }));
+    const key = JSON.stringify(players);
+    const changed = key !== this.playersSent || w.tick % (RIVER.stepsPerSecond * 5) === 0;
+    this.playersSent = key;
     this.host.broadcast({
       t: 'rv-state',
       tick: w.tick,
       objs: w.objects.map(riverObjDyn),
       boats: [...w.boats.values()].map(riverBoatDyn),
-      players: this.players(),
+      ...(changed && { players }),
       round: this.round(),
       events: this.pending,
     });

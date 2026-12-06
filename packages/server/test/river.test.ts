@@ -43,8 +43,13 @@ function table(names: string[], opts: { players?: number; seed?: number } = {}) 
       game.step();
     }
   };
-  const lastState = () => broadcasts.filter((b): b is Extract<RiverServerMessage, { t: 'rv-state' }> => b.t === 'rv-state').at(-1)!;
-  return { game, members, sent, broadcasts, logs, step, lastState };
+  const states = () => broadcasts.filter((b): b is Extract<RiverServerMessage, { t: 'rv-state' }> => b.t === 'rv-state');
+  /** The newest update, with the players' list as last sent (it goes only when it changes). */
+  const lastState = () => {
+    const all = states();
+    return { ...all.at(-1)!, players: [...all].reverse().find((s) => s.players)!.players! };
+  };
+  return { game, members, sent, broadcasts, logs, step, states, lastState };
 }
 
 describe('River Game on the server', () => {
@@ -64,6 +69,32 @@ describe('River Game on the server', () => {
     const t = table(['Liz']);
     t.step(60);
     expect(t.broadcasts.filter((b) => b.t === 'rv-state')).toHaveLength(60 / RIVER.stateEvery);
+  });
+
+  it('sends the scoreboards only when they change (and every 5 seconds), clocks to the second', () => {
+    const t = table(['Liz', 'Sam']);
+    t.step(60 * 4);
+    // Nobody has scored: only the first update had them.
+    expect(t.states().filter((s) => s.players)).toHaveLength(1);
+    t.step(60);
+    expect(t.states().filter((s) => s.players)).toHaveLength(2);
+    // Liz's run starts: her clock goes out once a second, in whole seconds.
+    const liz = (t.game as unknown as { scores: Map<number, RiverScore> }).scores.get(0)!;
+    liz.score = 1;
+    liz.runStart = 1_000_000;
+    liz.lastScoredAt = 1_000_000;
+    const before = t.states().length;
+    t.step(60 * 3);
+    const sent = t.states().slice(before).filter((s) => s.players);
+    expect(sent.length).toBeGreaterThanOrEqual(3);
+    expect(sent.length).toBeLessThanOrEqual(5);
+    for (const s of sent) expect(s.players![0].clockMs % 1000).toBe(0);
+  });
+
+  it('logs a round’s start once everyone has a boat', () => {
+    const t = table(['Liz'], { players: 3 });
+    t.step();
+    expect(t.logs.filter((l) => l.type === 'river_round_start').map((l) => l.fields)).toEqual([{ minutes: 3, boats: 1, computers: 2, round: 1 }]);
   });
 
   it('paddling after a piece picks it up and scores it', () => {
@@ -94,6 +125,13 @@ describe('River Game on the server', () => {
     expect(table(['Liz']).game.round()).toEqual({ mode: 'solo', minutes: 3, leftMs: 0, over: false });
     const t = table(['Liz', 'Sam']);
     expect(t.game.round()).toMatchObject({ mode: 'round', minutes: 3, leftMs: 180_000, over: false });
+  });
+
+  it('two people race even if one’s phone has just dropped as it starts (they get a boat)', () => {
+    const t = table(['Liz', 'Sam']);
+    const host = (t.game as unknown as { host: GameHost }).host;
+    t.members[1] = { ...t.members[1], conn: null, awaySince: host.now() };
+    expect(new RiverGame(host, { players: 2 }).round().mode).toBe('round');
   });
 
   it('a timed round ends on time, stops everyone, names the winner, and can be played again', () => {
@@ -251,6 +289,27 @@ describe('River Game against the computer (user, 2026-12-06)', () => {
     expect(mine).toMatchObject({ name: 'Sam', score: 0, best: 0 });
     expect(mine.bot).toBeUndefined();
     expect(init.players.filter((p) => p.bot)).toHaveLength(2);
+  });
+
+  it('someone arriving takes over a computer even with boats free, so the table keeps the number it picked', () => {
+    const t = table(['Liz'], { players: 2 });
+    t.step(60 * 5);
+    const sam: Member = { session: 'session-x', pid: 'pid-x', alias: 'ax', name: 'Sam', color: 7, device: 'phone', conn: { send() {}, close() {} }, awaySince: null };
+    t.members.push(sam);
+    t.game.addPlayer(sam);
+    t.game.sendInit(sam);
+    const init = t.sent.at(-1)!.msg as Extract<RiverServerMessage, { t: 'rv-init' }>;
+    expect(init.boat).toBe(0);
+    expect(t.game.world.boats.size).toBe(2);
+    expect(init.players.map((p) => [p.name, !!p.bot])).toEqual([
+      ['Liz', false],
+      ['Sam', false],
+    ]);
+    // A third person, with no computer left to take over: a boat of their own.
+    const ann: Member = { ...sam, session: 'session-y', alias: 'ay', name: 'Ann', color: 6 };
+    t.members.push(ann);
+    t.game.addPlayer(ann);
+    expect(t.game.world.boats.size).toBe(3);
   });
 
   it('a computer with someone’s name, or colour, takes another', () => {

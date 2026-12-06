@@ -18,9 +18,9 @@ own, including the places where it departs from the shared rules on purpose.
   "How many players?", 1 to 4, starting at just the people here (on your own, as before, until
   someone picks more), and computers make up the number. Two or more players race a timed round,
   so "How long a round?" shows only then. The computers have robot names and the small computer
-  screen on their tags (in the corner and over their boats), and take the felts nobody here has.
-  Someone who joins partway takes over a computer's boat where it is, with their own scoreboard
-  from zero. How they play is in `packages/server/src/games/riverBots.ts`: they see the river as
+  screen on their tags (in the corner and over their boats), and take the felts nobody here has,
+  keeping theirs all race. Someone who joins partway takes over a computer's boat where it is,
+  with their own scoreboard from zero, so the river keeps the number picked. How they play is in `packages/server/src/games/riverBots.ts`: they see the river as
   a person does and paddle like anyone; they choose the next piece 1.1 to 4.2 seconds after a
   pickup (each a little quicker or slower), so only now and then is it quick enough to double;
   they pick one of the nearest three pieces they may take, not always the nearest; about one

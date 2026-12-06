@@ -380,8 +380,11 @@ export type PuzzleServerMessage =
 export type RiverServerMessage =
   /** Everything needed to draw the river: on starting, joining or coming back. boat -1: watching. */
   | { t: 'rv-init'; tick: number; boat: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound }
-  /** Where everything is now (20 a second), everyone's scoreboard, and what just happened. */
-  | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players: RiverPlayerView[]; round: RiverRound; events: RiverEvent[] };
+  /**
+   * Where everything is now (20 a second), and what just happened. `players`, everyone's
+   * scoreboard (clocks to the second), only when it has changed, and every 5 seconds anyway.
+   */
+  | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players?: RiverPlayerView[]; round: RiverRound; events: RiverEvent[] };
 
 /**
  * At the table between games: the game picked to play next (null on Game Choice; Game Setup
