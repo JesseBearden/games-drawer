@@ -660,6 +660,7 @@ body.pad-mode .pc-choice:has(input:focus) {
 .paper-paper { --fc: var(--paper); background: var(--paper) var(--paper-img) 0 0 / var(--paper-size); }
 .paper-white { --fc: var(--white); background: var(--white) var(--white-img) 0 0 / var(--paper-size); }
 .paper-mat { --fc: var(--mat); background: var(--mat) var(--mat-img) 0 0 / var(--paper-size); }
+.paper-dove { --fc: var(--dove); background: var(--dove) var(--dove-img) 0 0 / var(--paper-size); }
 .paper-cobalt { --fc: var(--cobalt); background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size); color: #fff; }
 .paper-sunflower { --fc: var(--sunflower); background: var(--sunflower) var(--sunflower-img) 0 0 / var(--paper-size); color: var(--ink); }
 .paper-tomato { --fc: var(--tomato); background: var(--tomato) var(--tomato-img) 0 0 / var(--paper-size); color: #fff; }
