@@ -726,7 +726,9 @@ export class Room {
 
 /** Anyone at the table picks the game to play next. Seats and readiness start over. */
   private pickGame(p: Player, id: GameId) {
-    if (!isOffered(id)) {
+    // A game on trial (offered on staging only) is for whoever came in on staging; once picked,
+    // anyone at the table plays it (user, 2026-12-05: that's fine).
+    if (!isOffered(id, !!p.conn?.onStaging)) {
       this.notice(p, 'That game isn’t available right now.');
       return;
     }

@@ -34,6 +34,7 @@ import {
   type TableInfo,
 } from '@tank/shared';
 import { RoomApp, type EntryChoice } from './shell';
+import { onStaging } from './staging';
 import type { Device } from './views';
 import { Sfx } from './audio';
 import { Gamepads, moveFocus, watchPadMode } from './gamepad';
@@ -90,10 +91,10 @@ function pageFor(): Page {
   if (path === '/rules') return { kind: 'rules' };
   if (path === '/start') {
     const g = params.get('game');
-    return { kind: 'start', game: isGameId(g) && isOffered(g) ? g : null };
+    return { kind: 'start', game: isGameId(g) && isOffered(g, onStaging()) ? g : null };
   }
   // A game's own address (/jigsaw, /tanks…) starts a table with that game picked.
-  const game = gameForPath(path);
+  const game = gameForPath(path, onStaging());
   if (game) return { kind: 'start', game: game.id };
   return { kind: 'home' };
 }
@@ -106,7 +107,7 @@ function showPage() {
   // Old and unknown addresses settle on home; game addresses keep their name (/jigsaw).
   if (page.kind === 'home' && location.pathname !== '/') history.replaceState(null, '', '/');
   if (page.kind === 'start') {
-    const g = gameForPath(location.pathname);
+    const g = gameForPath(location.pathname, onStaging());
     if (g && location.pathname !== `/${g.slug}`) history.replaceState(null, '', `/${g.slug}`);
   }
   $('page-home').hidden = page.kind !== 'home';

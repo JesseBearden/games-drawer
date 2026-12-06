@@ -22,6 +22,7 @@ function play(room: Room, game: GameId) {
 class FakeConn implements Conn {
   sent: ServerMessage[] = [];
   closed = false;
+  onStaging?: boolean;
   send(data: string) {
     this.sent.push(JSON.parse(data));
   }
@@ -358,7 +359,31 @@ describe('private rooms are parties', () => {
 
   it('every game that’s switched on can be picked when a table is made', () => {
     const { mgr } = setup();
-    for (const { id } of GAMES.filter((g) => g.offered)) expect(mgr.resolve({ kind: 'create-private', game: id }, `session-${id}`).ok).toBe(true);
+    for (const { id } of GAMES.filter((g) => g.offered === true)) expect(mgr.resolve({ kind: 'create-private', game: id }, `session-${id}`).ok).toBe(true);
+    // And on staging, the games on trial there too (a fresh server: the first one's tables count).
+    const staging = setup().mgr;
+    for (const { id } of GAMES.filter((g) => g.offered)) expect(staging.resolve({ kind: 'create-private', game: id }, `session-s-${id}`, undefined, true).ok).toBe(true);
+  });
+
+  it('a game offered on staging only can be opened and picked from staging, not from the live site', () => {
+    const { mgr } = setup();
+    expect(gameInfo('river').offered).toBe('staging');
+    // Opening a table from its page.
+    expect(mgr.resolve({ kind: 'create-private', game: 'river' }, 'session-live')).toMatchObject({ ok: false, code: 'not-found' });
+    expect(mgr.resolve({ kind: 'create-private', game: 'river' }, 'session-stag', undefined, true).ok).toBe(true);
+    // Picking it at a table: someone on the live site can't...
+    const live = joinPrivate(mgr, 'session-aaaa');
+    live.room.handle('session-aaaa', { t: 'pick', game: 'river' });
+    expect(live.room.tableSetup().pick).toBeNull();
+    // ...someone who came in on staging can.
+    const lookup = mgr.resolve({ kind: 'create-private' }, 'session-bbbb');
+    if (!lookup.ok) throw new Error(lookup.code);
+    const conn = new FakeConn();
+    conn.onStaging = true;
+    const r = lookup.room.join(conn, 'session-bbbb', 'bbbb', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    lookup.room.handle('session-bbbb', { t: 'pick', game: 'river' });
+    expect(lookup.room.tableSetup().pick).toBe('river');
   });
 
   it('a table made from a game’s page opens with that game picked', () => {

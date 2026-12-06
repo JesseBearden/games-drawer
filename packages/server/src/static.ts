@@ -3,16 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { gameForPath } from '@tank/shared';
+import { gameForPath, isStagingHost } from '@tank/shared';
+import { originHostname } from './guard';
 
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
  * Title and description for a page address, so a shared link previews as what it is:
- * a game's page, or an invite to someone's room. Null keeps the home page's.
+ * a game's page, or an invite to someone's room. Null keeps the home page's. `onStaging`: the
+ * page was asked for on the staging site, where games offered on staging only have pages too.
  */
-export function pageMeta(pathname: string): { title: string; description: string } | null {
-  const game = gameForPath(pathname);
+export function pageMeta(pathname: string, onStaging = false): { title: string; description: string } | null {
+  const game = gameForPath(pathname, onStaging);
   if (game) return { title: `${game.title} · Games Drawer`, description: game.tagline };
   if (/^\/r\/[A-Za-z]+\/?$/.test(pathname)) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
   if (pathname === '/privacy') return { title: 'Privacy · Games Drawer', description: 'What Games Drawer keeps, and for how long.' };
@@ -181,7 +183,7 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
     }
     // Link previews (iMessage and friends) need an absolute image URL; fill in our address.
     const host = req.headers.host && /^[A-Za-z0-9.:[\]-]{1,255}$/.test(req.headers.host) ? req.headers.host : null;
-    let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded));
+    let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host))));
     if (host) {
       const local = /^(localhost|127\.|\[::1\])/.test(host);
       html = html.replace('content="/art/og.jpg"', `content="${local ? 'http' : 'https'}://${host}/art/og.jpg"`);

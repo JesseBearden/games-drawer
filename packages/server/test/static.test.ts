@@ -4,7 +4,26 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { serveStatic, writeFingerprints } from '../src/static';
+import { originHostname } from '../src/guard';
+import { pageMeta, serveStatic, writeFingerprints } from '../src/static';
+
+describe('a game offered on staging only', () => {
+  it('has a link preview on the staging site, and none on the live site', () => {
+    expect(pageMeta('/river', true)?.title).toBe('River Game · Games Drawer');
+    expect(pageMeta('/river', false)).toBeNull();
+    expect(pageMeta('/river')).toBeNull();
+    expect(pageMeta('/hearts', false)?.title).toBe('Hearts · Games Drawer');
+  });
+
+  it('the site’s name is read from an Origin or a Host header, port or not', () => {
+    expect(originHostname('https://staging.gamesdrawer.com')).toBe('staging.gamesdrawer.com');
+    expect(originHostname('staging.gamesdrawer.com')).toBe('staging.gamesdrawer.com');
+    expect(originHostname('localhost:8790')).toBe('localhost');
+    expect(originHostname('http://[::1]:8790')).toBe('[::1]');
+    expect(originHostname(undefined)).toBe('');
+    expect(originHostname('http://')).toBe('');
+  });
+});
 
 let server: http.Server | undefined;
 let release = '';

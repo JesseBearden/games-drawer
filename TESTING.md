@@ -4,7 +4,7 @@ A running list of changes that need a hands-on check. Claude adds to it whenever
 changes and removes items once you've tried them. Tell me what was wrong (or just "all good")
 and I'll update it.
 
-_Last updated: 2026-12-05 (the design system branch)_
+_Last updated: 2026-12-05 (River Game, on staging only)_
 
 ## Getting set up
 
@@ -13,9 +13,20 @@ _Last updated: 2026-12-05 (the design system branch)_
   prints, and accept the certificate warning once.
 - Each browser tab is its own player, so two tabs (or a phone plus the PC) make a two-player table.
 
+## River Game, on staging only (2026-12-05)
+
+j10five's new game, merged into main. It's offered on the staging site and on your own computer
+only (`offered: 'staging'` in `packages/shared/src/games.ts`; change it to `true` to put it live).
+
+- [ ] On staging.gamesdrawer.com: River Game is on Your table (with "Work in Progress"), and
+      staging.gamesdrawer.com/river opens a table with it picked.
+- [ ] On gamesdrawer.com (once this has gone live): no River Game tile, and gamesdrawer.com/river
+      goes to the home page.
+- [ ] Play it on a phone held sideways, alone and with someone else (2, 3 or 5 minute rounds).
+
 ## The design system branch (2026-12-05)
 
-On the `design-system` branch, not live yet. On the dev server, `/layouts.html` shows the site at
+Merged into main 2026-12-05, not live yet. On the dev server, `/layouts.html` shows the site at
 all four layouts at once (phone upright, phone sideways, tablet, computer).
 
 - [ ] **Card tables are four fixed designs, scaled to fit** (Hearts, Spades, Three Thirteen,

@@ -30,8 +30,11 @@ export interface GameInfo {
   howTo: string[];
   players: string;
   /** Offered at the table and on its own page. False hides it everywhere without removing
-   *  the code (a new game can ship hidden and be switched on later). */
-  offered: boolean;
+   *  the code (a new game can ship hidden and be switched on later). 'staging' offers it only
+   *  on the staging site and on your own computer, so a new game can be tried on real phones
+   *  before the live site shows it (user, 2026-12-05): change it to true to put it live. It's
+   *  hidden there, not locked away: the code is public. */
+  offered: boolean | 'staging';
   /** Still being finished: its tile at the table says "Work in Progress". (All off since
    *  2026-11-20, at the user's request: switch one back on when it needs it.) */
   underConstruction: boolean;
@@ -202,7 +205,7 @@ export const GAMES: GameInfo[] = [
       'With two to four people: race for 2, 3 or 5 minutes (picked at the table). Highest score at the end wins, and everyone compares their longest run on the clock. Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.',
     ],
     players: '1–4 players',
-    offered: true,
+    offered: 'staging',
     underConstruction: true,
     landscape: true,
     maxPeople: 4,
@@ -253,19 +256,31 @@ export function gameInfo(id: GameId): GameInfo {
   return GAMES.find((g) => g.id === id)!;
 }
 
-/** A table can pick it (and it has its own page). */
-export function isOffered(id: GameId) {
-  return gameInfo(id).offered;
+/**
+ * Does this address see the games offered on staging only? The staging site does
+ * (staging.gamesdrawer.com), and so does your own computer (localhost, as the tests run). It goes
+ * by the address each person came in on, not by the server: after a go-live the staging name
+ * points at the live server, which then serves both.
+ */
+export function isStagingHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h.startsWith('staging.') || h === 'localhost' || h.endsWith('.localhost') || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || h === '[::1]' || h === '::1';
+}
+
+/** A table can pick it (and it has its own page). `onStaging`: see isStagingHost. */
+export function isOffered(id: GameId, onStaging: boolean) {
+  const offered = gameInfo(id).offered;
+  return offered === true || (offered === 'staging' && onStaging);
 }
 
 /**
  * The game a page address is for: "/hearts", "/Hearts/", or an alias like
  * "/tankyouforbeingafriend". Games that are off have no page.
  */
-export function gameForPath(pathname: string): GameInfo | null {
+export function gameForPath(pathname: string, onStaging: boolean): GameInfo | null {
   const m = /^\/([A-Za-z0-9-]+)\/?$/.exec(pathname);
   if (!m) return null;
   const slug = m[1].toLowerCase();
   const g = GAMES.find((x) => x.slug === slug || x.aliases.includes(slug));
-  return g && g.offered ? g : null;
+  return g && isOffered(g.id, onStaging) ? g : null;
 }

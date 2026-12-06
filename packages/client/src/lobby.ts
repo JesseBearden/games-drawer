@@ -2,6 +2,7 @@ import { isOffered, choosesPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameI
 import { patchHtml } from './dom';
 import { personFelt } from './felts';
 import { escapeHtml } from './html';
+import { onStaging } from './staging';
 import type { MicMark, ShellApi, View } from './views';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,8 +11,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach', river: 'grass' };
 const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks', 'river'];
 
-/** Games a table can pick: everything not switched off (see games.ts). */
-const pickable = () => GAMES.filter((g) => isOffered(g.id)).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+/** Games a table can pick: everything not switched off, and on staging its trials too (see games.ts). */
+const pickable = () => GAMES.filter((g) => isOffered(g.id, onStaging())).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 
 /** "Liz", "Liz and Sam", "Liz, Sam and Mory": each name kept on one line. */
 const namesHtml = (names: string[]) => {
@@ -295,7 +296,7 @@ export class LobbyView implements View {
   private onClick = (e: Event) => {
     const t = e.target as HTMLElement;
     const game = t.closest<HTMLElement>('[data-game]')?.dataset.game;
-    if (isGameId(game) && isOffered(game)) {
+    if (isGameId(game) && isOffered(game, onStaging())) {
       if (game === this.table.pick || t.closest('[aria-disabled="true"]')) return;
       this.shell.play('lobbyJoin');
       this.showSeats = isSeated(game);

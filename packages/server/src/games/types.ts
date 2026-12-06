@@ -9,6 +9,8 @@ export interface Conn {
   net?: string;
   /** An automated test, or someone on the staging site: left out of the site's counts (metrics.ts). */
   test?: boolean;
+  /** Came in on the staging site or a computer of our own: may pick games offered on staging only (games.ts). */
+  onStaging?: boolean;
   close(code?: number, reason?: string): void;
 }
 

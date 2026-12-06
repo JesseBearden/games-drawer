@@ -7,6 +7,7 @@ import {
   isDeviceId,
   isInviteToken,
   isRoomCode,
+  isStagingHost,
   normalizeRoomCode,
   parseClientMessage,
   PROTOCOL_VERSION,
@@ -20,7 +21,7 @@ import {
 } from '@tank/shared';
 import { ChatModerator } from './chat';
 import type { LogSink } from './eventlog';
-import { clientIp, originAllowed, SessionSigner, TokenBucket, WindowCounter } from './guard';
+import { clientIp, originAllowed, originHostname, SessionSigner, TokenBucket, WindowCounter } from './guard';
 import { RoomManager } from './manager';
 import type { Conn, Room, TurnSettings } from './room';
 import { PuzzleStore } from './puzzleStore';
@@ -336,10 +337,13 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     connects.add(ip, now);
     // The staging site is the owner trying a new build: left out of the site's counts.
     const staging = /^https:\/\/staging\./.test(req.headers.origin ?? '');
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip, staging));
+    // Games offered on staging only: by the page's own address (see isStagingHost), and every game
+    // on a development server.
+    const trials = !o.production || isStagingHost(originHostname(req.headers.origin));
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip, staging, trials));
   });
 
-  function onConnection(ws: WebSocket, ip: string, staging = false) {
+  function onConnection(ws: WebSocket, ip: string, staging = false, trials = false) {
     counters.connections++;
     openPerIp.set(ip, (openPerIp.get(ip) ?? 0) + 1);
     let room: Room | null = null;
@@ -353,6 +357,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     const conn: Conn = {
       net: hashIp(ip).slice(0, 8),
       ...(staging && { test: true }),
+      ...(trials && { onStaging: true }),
       send: (data) => {
         if (ws.readyState !== ws.OPEN) return;
         if (ws.bufferedAmount > limits.maxBufferedBytes) {
@@ -435,7 +440,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
               return fail('rate-limited', "You've made a lot of rooms. Try again in a few minutes.");
             }
           }
-          const lookup = manager.resolve(req, session, conn.net);
+          const lookup = manager.resolve(req, session, conn.net, !!conn.onStaging);
           if (!lookup.ok) return fail(lookup.code, lookup.message);
           if (req.kind === 'create-private') privateCreates.add(ip, now);
           conn.batches = msg.batch === true;

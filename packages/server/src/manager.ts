@@ -42,15 +42,18 @@ export class RoomManager {
     opts.puzzleStartsFrom = this.puzzleStarts;
   }
 
-  /** Find the room a hello asks for, creating one when allowed. `from` is their scrambled address. */
-  resolve(req: RoomRequest, session: string, from?: string): RoomLookup {
+  /**
+   * Find the room a hello asks for, creating one when allowed. `from` is their scrambled address;
+   * `onStaging`, whether they came in on the staging site (games offered on staging only).
+   */
+  resolve(req: RoomRequest, session: string, from?: string, onStaging = false): RoomLookup {
     if (req.kind === 'private') {
       const room = this.rooms.get(normalizeRoomCode(req.code));
       if (!room) return { ok: false, code: 'not-found', message: 'That room has closed or the code is wrong.' };
       if (!room.hasSession(session) && room.openSlots() <= 0) return { ok: false, code: 'room-full', message: 'That room is full.' };
       return { ok: true, room };
     }
-    if (req.game && !isOffered(req.game)) return { ok: false, code: 'not-found', message: 'That game isn’t available right now.' };
+    if (req.game && !isOffered(req.game, onStaging)) return { ok: false, code: 'not-found', message: 'That game isn’t available right now.' };
     return this.create(req.game, from);
   }
 

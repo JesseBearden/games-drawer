@@ -134,3 +134,13 @@ export function originAllowed(req: IncomingMessage, allowed: string[] | null): b
   if (allowed && allowed.length) return allowed.some((a) => a === origin || a === originHost);
   return originHost === req.headers.host;
 }
+
+/** The name in an Origin or Host header ("staging.gamesdrawer.com"), without the port; '' if there's none. */
+export function originHostname(header: string | undefined): string {
+  if (!header) return '';
+  try {
+    return new URL(header.includes('://') ? header : `http://${header}`).hostname;
+  } catch {
+    return '';
+  }
+}
