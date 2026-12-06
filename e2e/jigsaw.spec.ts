@@ -36,6 +36,22 @@ async function opaqueAt(page: Page, x: number, y: number) {
   );
 }
 
+/** Is any pixel within `r` of (x, y) on the puzzle's canvas solid (a piece there)? */
+async function opaqueNear(page: Page, x: number, y: number, r = 6) {
+  return page.locator('#jigsaw-view .pz-canvas').evaluate(
+    (c: HTMLCanvasElement, p) => {
+      const k = c.width / c.clientWidth;
+      const size = Math.round(p.r * 2 * k) + 1;
+      const left = Math.max(0, Math.round((p.x - p.r) * k));
+      const top = Math.max(0, Math.round((p.y - p.r) * k));
+      const data = c.getContext('2d')!.getImageData(left, top, Math.min(size, c.width - left), Math.min(size, c.height - top)).data;
+      for (let i = 3; i < data.length; i += 4) if (data[i] === 255) return true;
+      return false;
+    },
+    { x, y, r },
+  );
+}
+
 interface Seen {
   state: { width: number; height: number; cols: number; rows: number; pieces: { x: number; y: number; g: number }[] } | null;
 }
@@ -248,7 +264,9 @@ test('holding a piece at the edge of the screen scrolls the table', async ({ pag
   await page.waitForTimeout(1200);
   // The table scrolled right, and the piece is still in hand under the pointer.
   expect(await camX()).toBeGreaterThan(before + 100);
-  expect(await opaqueAt(page, edgeX - box.x, from.y)).toBe(true);
+  // (Polled, and within a few pixels: on a slow machine the scrolling table can draw a frame
+  // behind, and the exact pixel can fall in the gap beside one of the piece's knobs.)
+  await expect.poll(() => opaqueNear(page, edgeX - box.x, from.y), { timeout: 3000 }).toBe(true);
   // A mouse doesn't hide what it drags: no magnifier.
   await expect(view.locator('.pz-loupe')).not.toHaveClass(/\bon\b/);
   await page.mouse.up();
