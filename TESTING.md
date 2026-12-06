@@ -55,15 +55,19 @@ _Last updated: 2026-12-05 (Game Choice and Game Setup, with the countdown)_
 - [ ] **Phone held sideways:** both pages scroll; the strip at the bottom is one line now but
       still covers the first row of games when you arrive. Workable?
 
-## River Game, on staging only (2026-12-05)
+## Game Rules, rewritten (2026-12-06)
 
-j10five's new game, merged into main. It's offered on the staging site and on your own computer
-only (`offered: 'staging'` in `packages/shared/src/games.ts`; change it to `true` to put it live).
+- [ ] Open Game Rules for each game on a phone: short parts with bold headings and lists, easier
+      to scan? Every rule you know from playing should be in there, and nothing wrong.
+- [ ] River Game's card ends "A James Janning creation." with the name on one line.
 
-- [ ] On staging.gamesdrawer.com: River Game is on Your table (with "Work in Progress"), and
-      staging.gamesdrawer.com/river opens a table with it picked.
-- [ ] On gamesdrawer.com (once this has gone live): no River Game tile, and gamesdrawer.com/river
-      goes to the home page.
+## River Game, live for everyone (2026-12-06)
+
+j10five's new game. It's switched on for the live site now, and its tile no longer says
+"Work in Progress".
+
+- [ ] On gamesdrawer.com (once this has gone live): River Game is on Your table with no
+      "Work in Progress", and gamesdrawer.com/river opens a table with it picked.
 - [ ] Play it on a phone held sideways, alone and with someone else (2, 3 or 5 minute rounds).
 - [ ] **On the design lists**: green felt under the tabs instead of grey; the
       scoreboard's labels are bigger (nothing under 15 px), so on a phone held sideways the river

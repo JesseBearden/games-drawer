@@ -5,15 +5,24 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { gameInfo } from '@tank/shared';
 import { originHostname } from '../src/guard';
 import { pageMeta, serveStatic, writeFingerprints } from '../src/static';
 
 describe('a game offered on staging only', () => {
   it('has a link preview on the staging site, and none on the live site', () => {
-    expect(pageMeta('/river', true)?.title).toBe('River Game · Games Drawer');
-    expect(pageMeta('/river', false)).toBeNull();
-    expect(pageMeta('/river')).toBeNull();
-    expect(pageMeta('/hearts', false)?.title).toBe('Hearts · Games Drawer');
+    const info = gameInfo('river');
+    const was = info.offered;
+    try {
+      info.offered = 'staging';
+      expect(pageMeta('/river', true)?.title).toBe('River Game · Games Drawer');
+      expect(pageMeta('/river', false)).toBeNull();
+      expect(pageMeta('/river')).toBeNull();
+      expect(pageMeta('/hearts', false)?.title).toBe('Hearts · Games Drawer');
+    } finally {
+      info.offered = was;
+    }
+    expect(pageMeta('/river', false)?.title).toBe('River Game · Games Drawer');
   });
 
   it('the site’s name is read from an Origin or a Host header, port or not', () => {

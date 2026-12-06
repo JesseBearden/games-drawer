@@ -7,13 +7,19 @@ describe('games offered on staging only', () => {
     for (const h of ['gamesdrawer.com', 'www.gamesdrawer.com', 'notstaging.gamesdrawer.com', 'gamesdrawer.com.staging.example', '', '10.0.0.5']) expect(isStagingHost(h), h).toBe(false);
   });
 
-  it('River Game is on staging only: not offered, and with no page, on the live site', () => {
-    expect(gameInfo('river').offered).toBe('staging');
-    expect(isOffered('river', false)).toBe(false);
-    expect(isOffered('river', true)).toBe(true);
-    expect(gameForPath('/river', false)).toBeNull();
-    expect(gameForPath('/river', true)?.id).toBe('river');
-    expect(gameForPath('/river-game', true)?.id).toBe('river');
+  it('a game on staging only is not offered, and has no page, on the live site', () => {
+    const info = gameInfo('river');
+    const was = info.offered;
+    try {
+      info.offered = 'staging';
+      expect(isOffered('river', false)).toBe(false);
+      expect(isOffered('river', true)).toBe(true);
+      expect(gameForPath('/river', false)).toBeNull();
+      expect(gameForPath('/river', true)?.id).toBe('river');
+      expect(gameForPath('/river-game', true)?.id).toBe('river');
+    } finally {
+      info.offered = was;
+    }
   });
 
   it('a game switched on is offered everywhere, and one switched off nowhere', () => {
@@ -32,7 +38,8 @@ describe('games offered on staging only', () => {
 
   it('every game on the live site today is switched on for everyone', () => {
     const live = GAMES.filter((g) => isOffered(g.id, false)).map((g) => g.id);
-    expect(live).toEqual(['tanks', 'hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'jigsaw']);
+    expect(live).toEqual(['tanks', 'hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'jigsaw', 'river']);
+    expect(gameForPath('/river', false)?.id).toBe('river');
   });
 });
 

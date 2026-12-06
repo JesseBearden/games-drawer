@@ -4,8 +4,6 @@
  * picker, link previews, and which games the server will start.
  */
 
-import { DOMINOES_RULES } from './dominoes';
-
 /** There's no domino emoji, so Dominoes draws its own little tile. */
 const DOMINO_ICON =
   '<svg class="domino-icon" viewBox="0 0 24 44" width="1em" height="1.8em" aria-hidden="true"><rect x="1" y="1" width="22" height="42" rx="4" fill="#fffdf6" stroke="#1b1b28" stroke-width="2"/><line x1="4" y1="22" x2="20" y2="22" stroke="#1b1b28" stroke-width="2"/><circle cx="7" cy="7" r="2.4" fill="#1b1b28"/><circle cx="12" cy="12" r="2.4" fill="#1b1b28"/><circle cx="17" cy="17" r="2.4" fill="#1b1b28"/><circle cx="7" cy="27" r="2.4" fill="#1b1b28"/><circle cx="17" cy="27" r="2.4" fill="#1b1b28"/><circle cx="7" cy="37" r="2.4" fill="#1b1b28"/><circle cx="17" cy="37" r="2.4" fill="#1b1b28"/></svg>';
@@ -27,11 +25,9 @@ export interface GameInfo {
   /** Other addresses that lead to the same page. */
   aliases: string[];
   icon: string;
-  /** One line, for link previews and under the title. */
+  /** One line, for link previews and under the name on Game Choice's card. (Its Game Rules are
+   *  in the client's gameRules.ts.) */
   tagline: string;
-  /** A sentence for the home page card and the lobby. */
-  blurb: string;
-  howTo: string[];
   /** Who plays: a small note on Game Choice's card, under the game's tagline. */
   players: string;
   /** Offered at the table and on its own page. False hides it everywhere without removing
@@ -74,12 +70,6 @@ export const GAMES: GameInfo[] = [
     aliases: ['tankyouforbeingafriend', 'tank'],
     icon: '💥',
     tagline: 'Drop in by helicopter and blow up your friends.',
-    blurb: 'Real-time artillery: aim, mind the wind, and blast your friends off the hills.',
-    howTo: [
-      'Aim and set your power, then fire. Wind bends every shot, so watch the windsock.',
-      'Each kill levels you up: faster shells, driving, triple shots. Level 10 wins.',
-      'On a computer: arrow keys aim, Space fires, A and D drive. On a phone, use the buttons on screen.',
-    ],
     players: '1–4 players · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -96,12 +86,6 @@ export const GAMES: GameInfo[] = [
     aliases: [],
     icon: '♥️',
     tagline: 'The classic card game: dodge the hearts and the queen of spades.',
-    blurb: 'The classic trick-taking card game. Avoid hearts and the queen of spades.',
-    howTo: [
-      'Pass 3 cards, then follow suit if you can.',
-      'Each heart is a point and the queen of spades is 13. Lowest score wins.',
-      'Take every heart and the queen to shoot the moon.',
-    ],
     players: '4 seats · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -118,12 +102,6 @@ export const GAMES: GameInfo[] = [
     aliases: [],
     icon: '♠️',
     tagline: 'Team up with the player across from you, bid your tricks, and make them.',
-    blurb: 'Partners bid how many tricks they’ll take. Spades are trump. Make your bid without piling up bags.',
-    howTo: [
-      'You and the player across are a team. Each of you bids how many tricks you’ll take.',
-      'Follow suit if you can. Spades beat everything, but can’t be led until one is played.',
-      'Make your team’s bid for 10 a trick; every 10 extra tricks costs 100. First to 500 wins.',
-    ],
     players: '2 teams of 2 · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -140,12 +118,6 @@ export const GAMES: GameInfo[] = [
     aliases: ['dominos', 'allfives', 'all-fives', 'muggins'],
     icon: DOMINO_ICON,
     tagline: 'All Fives: match the ends, and score when they add up to a multiple of 5.',
-    blurb: 'All Fives: match the ends, and score whenever they add up to a multiple of 5.',
-    howTo: [
-      'Everyone gets 7 tiles. Play one that matches an open end. If nothing fits, draw from the boneyard until something does; with four players there’s no boneyard, so you pass.',
-      'After you play, if the open ends add up to 5, 10, 15… you score that many.',
-      `Go out first to score everyone’s leftover pips. First to ${DOMINOES_RULES.target} wins.`,
-    ],
     players: '2 to 4 players · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -162,13 +134,6 @@ export const GAMES: GameInfo[] = [
     aliases: ['three-thirteen', '3-13', '313', 'threetothirteen'],
     icon: '🃏',
     tagline: 'Rummy in 11 rounds: 3 cards, then 4, up to 13, with a new wild card each round.',
-    blurb: 'Rummy in 11 rounds: make sets and runs, with jokers and a new wild card every round.',
-    howTo: [
-      'Round 1 deals 3 cards, round 2 deals 4, up to 13. The jokers are always wild, and so is the card that matches the number dealt (3s in round 1, Kings in round 11).',
-      'On your turn, take the top card from the pile or the discards, then throw one away. Drag your cards to arrange them however you like.',
-      'Make sets (three or more of a kind) and runs (three or more in a row, one suit, Ace low). When everything but your last card fits, you go out, and everyone else gets one more turn.',
-      'Cards left over count against you: Aces 1, number cards their number, J/Q/K 10, jokers 20. Lowest total after 11 rounds wins.',
-    ],
     players: '2 to 4 players · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -185,12 +150,6 @@ export const GAMES: GameInfo[] = [
     aliases: ['mah-jong', 'mahjongg', 'majong'],
     icon: '🀄',
     tagline: 'Hong Kong Mahjong for four: make four sets and a pair, with points if you like.',
-    blurb: 'Hong Kong Mahjong: make four sets and a pair before anyone else. Play with points, or just for the win.',
-    howTo: [
-      'On your turn you draw a tile, then choose one to throw away.',
-      'Take someone’s discard for a Pung (three alike) or Kong (four alike), or the player before you’s for a Chow (three in a row in one suit).',
-      'Four sets and a pair is Mahjong. With points on, the hand needs at least 3 points (faan) to win.',
-    ],
     players: '4 seats · computer players fill in',
     offered: true,
     underConstruction: false,
@@ -207,13 +166,6 @@ export const GAMES: GameInfo[] = [
     aliases: ['puzzle', 'jigsaw-puzzle', 'jigsawpuzzle'],
     icon: '🧩',
     tagline: 'Build a jigsaw together: everyone works on the same table.',
-    blurb: 'Choose a puzzle and how many pieces, then build it together. It saves as you go.',
-    howTo: [
-      'Drag pieces around the table. When two fit, they snap together and move as one.',
-      'Pinch or scroll to zoom, and drag the empty table to look around.',
-      'It saves as you go: come back and pick “Continue a puzzle” (a puzzle nobody plays for 30 days is cleared away).',
-      'Or use your own photo: only your table sees it, and it’s deleted when the table closes.',
-    ],
     players: 'Up to 6 together',
     offered: true,
     underConstruction: false,
@@ -229,18 +181,11 @@ export const GAMES: GameInfo[] = [
     slug: 'river',
     aliases: ['rivergame', 'river-game'],
     icon: '🛶',
-    tagline: 'Float down the river and pick up the litter, but never two alike in a row.',
-    blurb: 'Pick up litter as it floats by. Never two in a row of the same kind or colour.',
-    howTo: [
-      'Tap the water to paddle there, or tap a piece of litter to go and pick it up.',
-      'Every piece is one of five kinds (cans, produce, shoes, pool toys, balls) and one of three colours. If it shares its kind or its colour with the last piece you picked up, your score goes back to zero.',
-      'Decide quickly for more points: tap your next piece within 1.5 seconds of your last pickup and it’s worth double (1, 1, 2, 4, 8… up to 256). Take longer and the points climb slower, then drop back.',
-      'On your own: go 10 seconds without scoring and your points start draining away, faster and faster. Play for the best score, the longest run on the clock, or both.',
-      'With two to four players (pick how many at the table, and computer players fill in): race for 2, 3 or 5 minutes. Highest score at the end wins, and everyone compares their longest run on the clock. Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.',
-    ],
+    // The credit (user, 2026-12-06), with the name kept on one line.
+    tagline: 'Float down the river and pick up the litter, but never two alike in a row. A James\u00a0Janning creation.',
     players: '1–4 players · computer players fill in',
-    offered: 'staging',
-    underConstruction: true,
+    offered: true,
+    underConstruction: false,
     landscape: true,
     maxPeople: 4,
     setup: 'table',

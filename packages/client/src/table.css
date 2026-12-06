@@ -874,13 +874,29 @@
   }
 }
 
-/* Help: the game's instructions, as easy-to-read paragraphs. */
+/* Help: the game's instructions (gameRules.ts), in short parts with room between them: each
+   part's heading is bold Text on its own line, then its paragraphs and lists (user, 2026-12-06:
+   the long paragraphs felt crowded). */
 #help-body {
   display: grid;
-  gap: 10px;
+  gap: 20px;
+}
+#help-body .rules-part {
+  display: grid;
+  gap: 6px;
+}
+#help-body h3 {
+  margin: 0;
+  font: 800 var(--type-text)/1.3 var(--font);
 }
 #help-body p {
   margin: 0;
+}
+#help-body ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.25em;
 }
 
 /* The menu's "At the table": the same name tags as Your table, wrapping onto more rows on a
