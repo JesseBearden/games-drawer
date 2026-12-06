@@ -179,7 +179,7 @@ test('the bar: Help explains the game, Messages shows only while closed, and lea
   await page.locator('#btn-help').click();
   await expect(page.locator('#menu')).toBeHidden();
   await expect(page.locator('#help-title')).toHaveText('How to play Hearts');
-  await expect(page.locator('#help-body')).toContainText('Pass 3 cards');
+  await expect(page.locator('#help-body')).toContainText('pass 3 cards');
   await page.locator('#help-close').click();
   await expect(page.locator('#help')).toBeHidden();
   // Messages: the bar's button opens it and hides; the panel's Close brings the button back.
