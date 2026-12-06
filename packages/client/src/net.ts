@@ -192,6 +192,9 @@ export class Net {
     if (ws.readyState !== WebSocket.CLOSED) ws.close();
     if (this.closedByUs) return;
     this.h.onReconnecting();
+    // Let go of just now: before getting in, main.ts gives up and shows "Couldn't reach Games
+    // Drawer". Trying again anyway could take you into a table behind that message.
+    if (this.closedByUs) return;
     const delay = Math.min(5000, 300 * 2 ** this.retry++);
     this.retryTimer = window.setTimeout(() => this.connect(), delay);
   }

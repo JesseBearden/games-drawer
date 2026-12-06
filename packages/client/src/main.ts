@@ -102,7 +102,13 @@ function pageFor(): Page {
 let page: Page = pageFor();
 
 
-function showPage() {
+/**
+ * Show the page for the address. `straight`: Start a table (or a game's own address) may start the
+ * table straight away when this device knows your name. Not when the browser's Back or Forward
+ * lands there, so going through history never opens a table by itself, and not when starting that
+ * way has just failed.
+ */
+function showPage(straight = true) {
   page = pageFor();
   // Old and unknown addresses settle on home; game addresses keep their name (/jigsaw).
   if (page.kind === 'home' && location.pathname !== '/') history.replaceState(null, '', '/');
@@ -110,11 +116,16 @@ function showPage() {
     const g = gameForPath(location.pathname, onStaging());
     if (g && location.pathname !== `/${g.slug}`) history.replaceState(null, '', `/${g.slug}`);
   }
-  $('page-home').hidden = page.kind !== 'home';
-  $('page-start').hidden = page.kind !== 'start';
-  $('page-join').hidden = page.kind !== 'join';
-  $('page-privacy').hidden = page.kind !== 'privacy';
-  $('page-rules').hidden = page.kind !== 'rules';
+  // With a name this device already knows, there's nothing to fill in on Start a table, so it
+  // starts the table instead (user, 2026-12-05). Home stays up for the moment that takes, rather
+  // than the page flashing by. A first visit still gets the page, to type a name.
+  const name = straight && page.kind === 'start' ? knownName() : null;
+  const shown: Page['kind'] = name ? 'home' : page.kind;
+  $('page-home').hidden = shown !== 'home';
+  $('page-start').hidden = shown !== 'start';
+  $('page-join').hidden = shown !== 'join';
+  $('page-privacy').hidden = shown !== 'privacy';
+  $('page-rules').hidden = shown !== 'rules';
   showError(null);
   nameEditing = false;
   if (page.kind === 'home') {
@@ -122,7 +133,11 @@ function showPage() {
   } else if (page.kind === 'start') {
     document.title = page.game ? `${gameInfo(page.game).name} · Games Drawer` : 'Start a table · Games Drawer';
     renderStartDetail(page.game);
+    // The name as this device has it now: it may have been changed at a table since this page
+    // loaded, and it's the one a straight start uses.
+    suggestedName = knownName() ?? suggestedName;
     renderName('start');
+    if (name) startStraightAway(page.game, name);
   } else if (page.kind === 'privacy') {
     document.title = 'Privacy · Games Drawer';
   } else if (page.kind === 'rules') {
@@ -134,6 +149,9 @@ function showPage() {
 }
 
 function navigate(path: string) {
+  // Start a table tapped again while its table is on the way (home is still showing): that
+  // table, not a second one.
+  if (waitingToJoin && path === location.pathname + location.search) return;
   cancelJoin();
   if (path !== location.pathname + location.search) history.pushState(null, '', path);
   showPage();
@@ -150,7 +168,7 @@ $('landing').addEventListener('click', (e) => {
 window.addEventListener('popstate', () => {
   if (app) return;
   cancelJoin();
-  showPage();
+  showPage(false);
 });
 
 // ------------------------------------------------------------------ starting: what happens next
@@ -169,6 +187,14 @@ function renderStartDetail(game: GameId | null) {
 
 const DICE_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><g fill="currentColor"><circle cx="8" cy="8" r="1.7"/><circle cx="16" cy="8" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8" cy="16" r="1.7"/><circle cx="16" cy="16" r="1.7"/></g></svg>';
+
+/**
+ * The name remembered on this device, cleaned as starting a table would; null without one, or for
+ * one cleanName turns down (as on a first visit).
+ */
+function knownName(): string | null {
+  return cleanName(stored(NAME_KEY) ?? '') || null;
+}
 
 /** The name we'd use: the one remembered on this device, or the one an invite was made for. */
 let suggestedName: string | null = stored(NAME_KEY);
@@ -259,6 +285,24 @@ $('start-form').addEventListener('submit', (e) => {
   const mic = (e as SubmitEvent).submitter?.getAttribute('value') !== 'off';
   start(game ? { kind: 'create-private', game } : { kind: 'create-private' }, { mic, name }, form);
 });
+
+/**
+ * Start a table without the Start a table page, as "Start with mic off" would: the name this device
+ * knows, and the mic off (it's one tap away at the table). "Setting up your table…" shows under home.
+ */
+function startStraightAway(game: GameId | null, name: string) {
+  start(game ? { kind: 'create-private', game } : { kind: 'create-private' }, { mic: false, name, straight: true }, $('page-home'));
+}
+
+/**
+ * Starting straight away didn't work (the server is full, no internet…): the Start a table page
+ * after all, with the reason under its buttons as usual, to try again from.
+ */
+function showStartPage() {
+  if (page.kind !== 'start') return;
+  showPage(false);
+  errorAnchor = $('start-form');
+}
 
 // ------------------------------------------------------------------ join a table
 
@@ -522,8 +566,11 @@ function tapAudioContext(): AudioContext | null {
   }
 }
 
-/** Join or open a table. `from` is what was tapped: if it doesn't work out, the reason shows there. */
-async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; name: string; resumed?: boolean }, from?: HTMLElement) {
+/**
+ * Join or open a table. `from` is what was tapped: if it doesn't work out, the reason shows there.
+ * `straight`: started without the Start a table page, which then shows if it doesn't work out.
+ */
+async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; name: string; resumed?: boolean; straight?: boolean }, from?: HTMLElement) {
   // Called from a button tap, so sound is allowed to start (required on iPhone).
   sfx.unlock();
   let table: RoomRequest | null = null;
@@ -576,6 +623,7 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
         });
         return;
       }
+      if (!wasIn && opts.straight) showStartPage();
       showError(why);
     },
     onReconnecting: () => {
@@ -585,6 +633,7 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
         thisNet.close();
         dropEntry(entry);
         setBusy(false);
+        if (opts.straight) showStartPage();
         showError("Couldn't reach Games Drawer. Check your internet connection and try again.");
       }
     },

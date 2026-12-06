@@ -293,8 +293,94 @@ test('a reconnect keeps Messages and adds what was missed, as unread; the next t
 
   await tapBar(page, '#btn-menu');
   await page.locator('#menu-leave').click();
+  // (The name is known now: Start a table goes straight to the table.)
   await page.locator('#home-start').click();
-  await page.getByRole('button', { name: 'Start with mic off' }).click();
   await expect(page.locator('#chat-log .msg-text')).toHaveCount(2);
   await expect(page.locator('#chat-unread')).toHaveJSProperty('hidden', true);
+});
+
+test('once this device knows your name, Start a table goes straight to Your table with the mic off', async ({ page }) => {
+  const errors = watchErrors(page);
+  // A first visit: the page, to type a name.
+  await page.goto(at('/'));
+  await page.locator('#home-start').click();
+  await expect(page.locator('#page-start')).toBeVisible();
+  await enterName(page, 'start', 'Ivy');
+  await page.getByRole('button', { name: 'Start with mic off' }).click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await tapBar(page, '#btn-menu');
+  await page.locator('#menu-leave').click();
+  await expect(page.locator('#page-home')).toBeVisible();
+
+  // Known now: no Start a table page, not even for a moment.
+  await page.evaluate(() => {
+    const start = document.getElementById('page-start')!;
+    new MutationObserver(() => {
+      if (!start.hidden) (window as unknown as { startShown: boolean }).startShown = true;
+    }).observe(start, { attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.locator('#home-start').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await expect(page).toHaveURL(/\/r\/[A-Z]{6}/);
+  await expect(page.locator('#btn-mic')).toHaveText('Turn on mic');
+  expect(await page.evaluate(() => (window as unknown as { startShown?: boolean }).startShown ?? false)).toBe(false);
+
+  // Your name changes at the table instead: your own tag in the menu. The next table uses the new one.
+  await tapBar(page, '#btn-menu');
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['IvyYou']);
+  await page.locator('#menu-people [data-act="rename"]').click();
+  await page.locator('#menu-name').fill('Ivy B');
+  await page.locator('#menu-name-save').click();
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['Ivy BYou']);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tank.name'))).toBe('Ivy B');
+  expect(errors).toEqual([]);
+});
+
+test('a game’s own address with a known name opens the table with that game picked, mic off', async ({ page }) => {
+  await page.goto(at('/'));
+  await page.evaluate(() => localStorage.setItem('tank.name', 'Ivy'));
+  await page.goto(at('/dominoes'));
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await expect(page.locator('.lobby-games [data-game="dominoes"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#btn-mic')).toHaveText('Turn on mic');
+  // A reload goes back to the same table, as from any table.
+  const url = page.url();
+  await page.reload();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  expect(page.url()).toBe(url);
+});
+
+test('if starting straight away fails, the Start a table page shows with the reason, to try again', async ({ page }) => {
+  let visits = 0;
+  await page.routeWebSocket(/\/ws/, (ws) =>
+    ws.onMessage((m) => {
+      if (JSON.parse(String(m)).t !== 'hello') return;
+      visits++;
+      // No answer (as if the internet went), then a full server, then in.
+      if (visits === 1) ws.close();
+      else if (visits === 2) {
+        ws.send(JSON.stringify({ t: 'error', code: 'capacity', message: 'Try again later.' }));
+        ws.close({ code: 4003, reason: 'capacity' });
+      } else ws.send(fakeWelcome([]));
+    }),
+  );
+  await page.goto(at('/'));
+  await page.evaluate(() => localStorage.setItem('tank.name', 'Ivy'));
+  const error = page.locator('#landing-error');
+  await page.locator('#home-start').click();
+  await expect(page.locator('#page-start')).toBeVisible();
+  await expect(error).toHaveText("Couldn't reach Games Drawer. Check your internet connection and try again.");
+  await expect(page.locator('#start-form + #landing-error')).toHaveCount(1);
+  await expect(page.locator('#start-name-shown')).toHaveText('Ivy');
+
+  await page.locator('#page-start .entry-home').click();
+  await page.locator('#home-start').click();
+  await expect(page.locator('#page-start')).toBeVisible();
+  await expect(error).toHaveText('Try again later.');
+  await expect(page.locator('#start-form + #landing-error')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Start with mic off' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Start with mic off' }).click();
+  await expect(page.locator('#game')).toBeVisible();
+  await expect(page).toHaveURL(/\/r\/BCDFGH/);
 });

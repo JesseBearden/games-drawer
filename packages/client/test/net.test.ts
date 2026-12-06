@@ -158,6 +158,17 @@ describe('Net (the connection to a table)', () => {
     net.close();
   });
 
+  it('let go of as it says it is reconnecting (before getting in, as main.ts does): no more tries', async () => {
+    const { Net } = await import('../src/net');
+    let net: { close(): void } | null = null;
+    net = new Net({ kind: 'create-private' }, () => 'Liz', 'phone', { onMessage: () => {}, onFatal: () => {}, onReconnecting: () => net?.close() });
+    (net as { connect(): void }).connect();
+    latest().open();
+    latest().drop();
+    vi.advanceTimersByTime(10_000);
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
   it('once let go of, a late answer is ignored', async () => {
     const { net, seen } = await makeNet();
     const old = latest();

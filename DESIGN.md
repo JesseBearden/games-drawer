@@ -56,6 +56,10 @@ was until its own fixes.
 - **Pictures sit straight on the page, not in a box:** cut them out (a transparent image) rather
   than blending a white background away, which iPad Safari doesn't do inside scrolling pages.
   Never crop them; they keep their own shape.
+- **A game's clip is the one rectangle:** a short video of a game can't be cut out, so it's a plain
+  rectangle with the medium corner (12 px), lying flat in its card with no frame or shadow of its
+  own. The card is laid down (it isn't a button), with the large corner like a strip (user,
+  2026-12-05: "We'll see how it looks in real life").
 - **Home and the join page fit one screen:** their main button shows without scrolling on every
   device, so sizes there follow the screen's height as well as its width. The one exception is a
   phone held sideways, where a way-in page may need a scroll (user, 2026-12-03).
@@ -66,7 +70,7 @@ was until its own fixes.
   | Corner | Size | For |
   | --- | --- | --- |
   | Small, `--corner-s` | 6 px | marks and the smallest pieces |
-  | Medium, `--corner-m` | 12 px | buttons, boxes you type into, name tags, chips, game tiles, the bar's tabs |
+  | Medium, `--corner-m` | 12 px | buttons, boxes you type into, name tags, chips, game tiles, the bar's tabs, a game's clip |
   | Large, `--corner-l` | 18 px | sheets and strips |
 
   A piece takes the nearest of the three to what it had (up to 8 px small, 9 to 14 medium, 15
@@ -259,8 +263,15 @@ Mahjong.
   goes). A strip that stays at the bottom says who we're waiting for, with **I'm ready**. The
   game starts when everyone here is ready: someone away doesn't hold it up, and the computer
   plays the empty seats. A game's own page (`/dominoes`) opens the table with that game picked.
-  Switch game brings everyone back here with nothing picked. Home → Start a table → Your table
-  stays three pages (user, 2026-11-20).
+  Switch game brings everyone back here with nothing picked.
+- **A known name goes straight to the table** (user, 2026-11-27, built 2026-12-05). Start a table
+  is shown only when this device doesn't know your name yet. With a saved name, Start a table (or
+  a game's own page) opens the table at once with the mic off, and you land on Your table. If
+  that fails (the server is full, no internet), Start a table shows after all, with the reason.
+  An invite page always shows, because it names who's at the table before you join. You change
+  your name from your own tag in the menu. This replaces "Home → Start a table → Your table stays
+  three pages" (2026-11-20). Your table and the page after it are being reworked as Game Choice
+  and Game Setup: `docs/design/table-setup/`.
 - **Six at a table, for Jigsaw** (user, 2026-11-25). A table holds as many as the game being
   played takes (`maxPeople` in shared/games.ts: Jigsaw 6, the rest 4 so far), and six while it's
   picking a game. So a fifth or sixth person can only come in while the table is picking or doing

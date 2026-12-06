@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -56,5 +57,116 @@ describe('fingerprints from the release', () => {
     expect([swapped.headers.get('etag'), await swapped.text()]).toEqual([null, 'a newer picture']);
     // The list itself is never served.
     expect((await fetch(`${base}/client-hashes.json`)).status).toBe(404);
+  });
+});
+
+describe('a file in slices (byte ranges), as iPhones and iPads ask for a video', () => {
+  const CLIP = '0123456789abcdefghij';
+
+  /** A release with one clip and the page, served on a free port. `built`: with the release's fingerprints. */
+  async function serveClip(built = true) {
+    release = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-static-'));
+    const client = path.join(release, 'client');
+    fs.mkdirSync(path.join(client, 'clips'), { recursive: true });
+    fs.writeFileSync(path.join(client, 'clips', 'dominoes.mp4'), CLIP);
+    fs.writeFileSync(path.join(client, 'index.html'), '<title>Games Drawer</title>');
+    if (built) writeFingerprints(client);
+    server = http.createServer((req, res) => serveStatic(client, req.url!, req, res));
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }
+
+  const ask = (url: string, headers: Record<string, string> = {}, method = 'GET') => fetch(url, { method, headers });
+
+  it('sends the whole clip as a video, saying slices can be asked for', async () => {
+    const base = await serveClip();
+    const res = await ask(`${base}/clips/dominoes.mp4`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('accept-ranges')).toBe('bytes');
+    expect(res.headers.get('content-type')).toBe('video/mp4');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+    expect(res.headers.get('content-length')).toBe('20');
+    expect(await res.text()).toBe(CLIP);
+  });
+
+  it('sends one slice: from and to, from to the end, or the last few bytes', async () => {
+    const base = await serveClip();
+    const slice = async (range: string) => {
+      const res = await ask(`${base}/clips/dominoes.mp4`, { range });
+      return [res.status, res.headers.get('content-range'), res.headers.get('content-length'), await res.text()];
+    };
+    expect(await slice('bytes=2-5')).toEqual([206, 'bytes 2-5/20', '4', '2345']);
+    expect(await slice('bytes=15-')).toEqual([206, 'bytes 15-19/20', '5', 'fghij']);
+    expect(await slice('bytes=-4')).toEqual([206, 'bytes 16-19/20', '4', 'ghij']);
+    // An end past the end of the file stops at the end; more than the whole file from the end is all of it.
+    expect(await slice('bytes=10-999')).toEqual([206, 'bytes 10-19/20', '10', 'abcdefghij']);
+    expect(await slice('bytes=-50')).toEqual([206, 'bytes 0-19/20', '20', CLIP]);
+    const res = await ask(`${base}/clips/dominoes.mp4`, { range: 'bytes=0-0' });
+    expect(res.headers.get('etag')).toMatch(/^"[\w-]{27}"$/);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+  });
+
+  it('a slice past the end is refused (416), saying how long the file is', async () => {
+    const base = await serveClip();
+    for (const range of ['bytes=20-', 'bytes=25-30', 'bytes=-0']) {
+      const res = await ask(`${base}/clips/dominoes.mp4`, { range });
+      expect([range, res.status, res.headers.get('content-range'), await res.text()]).toEqual([range, 416, 'bytes */20', '']);
+    }
+  });
+
+  it('several slices, or a Range it can’t read, get the whole file', async () => {
+    const base = await serveClip();
+    for (const range of ['bytes=0-1,4-5', 'bytes=5-2', 'bytes=-', 'items=0-1', 'bytes=a-b']) {
+      const res = await ask(`${base}/clips/dominoes.mp4`, { range });
+      expect([range, res.status, res.headers.get('content-range'), await res.text()]).toEqual([range, 200, null, CLIP]);
+    }
+  });
+
+  it('If-Range: a slice only while the browser’s copy is this one; otherwise the whole file', async () => {
+    const base = await serveClip();
+    const etag = (await ask(`${base}/clips/dominoes.mp4`)).headers.get('etag')!;
+    const withIfRange = async (ifRange: string) => {
+      const res = await ask(`${base}/clips/dominoes.mp4`, { range: 'bytes=2-5', 'if-range': ifRange });
+      return [ifRange, res.status, await res.text()];
+    };
+    expect(await withIfRange(etag)).toEqual([etag, 206, '2345']);
+    for (const other of ['"an-older-copy"', `W/${etag}`, 'Wed, 21 Oct 2026 07:28:00 GMT']) expect(await withIfRange(other)).toEqual([other, 200, CLIP]);
+  });
+
+  it('HEAD with a Range gets the slice’s headers and no body', async () => {
+    const base = await serveClip();
+    const res = await ask(`${base}/clips/dominoes.mp4`, { range: 'bytes=2-5' }, 'HEAD');
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe('bytes 2-5/20');
+    expect(res.headers.get('content-length')).toBe('4');
+    expect(await res.text()).toBe('');
+  });
+
+  it('"still the same" (304) works as before, Range or not', async () => {
+    const base = await serveClip();
+    const etag = (await ask(`${base}/clips/dominoes.mp4`)).headers.get('etag')!;
+    expect((await ask(`${base}/clips/dominoes.mp4`, { 'if-none-match': etag })).status).toBe(304);
+    const res = await ask(`${base}/clips/dominoes.mp4`, { 'if-none-match': etag, range: 'bytes=2-5' });
+    expect([res.status, res.headers.get('content-range')]).toEqual([304, null]);
+  });
+
+  it('a slice is never fingerprinted as if it were the file', async () => {
+    const base = await serveClip(false);
+    const slice = await ask(`${base}/clips/dominoes.mp4`, { range: 'bytes=0-3' });
+    expect([slice.status, slice.headers.get('etag'), await slice.text()]).toEqual([206, null, '0123']);
+    // Only sending the whole file works it out, from the whole file.
+    const whole = await ask(`${base}/clips/dominoes.mp4`);
+    expect([whole.status, whole.headers.get('etag'), await whole.text()]).toEqual([200, null, CLIP]);
+    const again = await ask(`${base}/clips/dominoes.mp4`);
+    expect(again.headers.get('etag')).toBe(`"${crypto.createHash('sha1').update(CLIP).digest('base64url')}"`);
+  });
+
+  it('pages (home, index.html, an invite link) are sent whole, as before', async () => {
+    const base = await serveClip();
+    for (const p of ['/', '/index.html', '/r/ABCDE']) {
+      const res = await ask(`${base}${p}`, { range: 'bytes=0-3' });
+      expect([p, res.status, res.headers.get('content-type'), res.headers.get('accept-ranges'), res.headers.get('content-range')]).toEqual([p, 200, 'text/html; charset=utf-8', null, null]);
+      expect(await res.text()).toMatch(/^<title>.+<\/title>$/);
+    }
   });
 });

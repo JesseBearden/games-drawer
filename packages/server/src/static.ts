@@ -51,6 +51,9 @@ const TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
+  // The games' short clips. With nosniff (securityHeaders) a browser won't play a video sent
+  // without its own type.
+  '.mp4': 'video/mp4',
 };
 
 /** Headers sent with every page and asset. */
@@ -83,10 +86,10 @@ export function securityHeaders(host: string | undefined): Record<string, string
  * Folders whose files keep their names between builds, and how many seconds a browser may use
  * its own copy without asking. After that it asks "still the same?" (see `fingerprints`) rather
  * than downloading the file again; without this the felt alone was about 3.6 MB on every single
- * page load. Sounds and sprites rarely change, so a day. The felt, the cards and the puzzle
- * pictures get ten minutes, so new art shows up soon after a deploy.
+ * page load. Sounds, sprites and the games' short clips rarely change, so a day. The felt, the
+ * cards and the puzzle pictures get ten minutes, so new art shows up soon after a deploy.
  */
-const KEEP_SECONDS: Record<string, number> = { sfx: 86400, sprites: 86400, art: 600, puzzles: 600 };
+const KEEP_SECONDS: Record<string, number> = { sfx: 86400, sprites: 86400, clips: 86400, art: 600, puzzles: 600 };
 
 /**
  * A fingerprint of each file's contents (its ETag). A browser that already has a file sends the
@@ -139,6 +142,27 @@ function releaseFingerprints(root: string): ReleaseFingerprints {
 function namesTag(header: string | undefined, etag: string): boolean {
   if (!header) return false;
   return header.split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
+}
+
+/**
+ * The one slice of a file a Range header asks for. iPhones and iPads play a video only if it can
+ * be sent in slices like this. Null means the whole file: no Range, several ranges, or one that
+ * doesn't parse, which a server may ignore. 'past-end' is a slice that starts past the file's end.
+ */
+function rangeOf(header: string | undefined, size: number): { start: number; end: number } | 'past-end' | null {
+  const m = header ? /^bytes=(\d*)-(\d*)$/i.exec(header.trim()) : null;
+  if (!m || (!m[1] && !m[2])) return null;
+  if (!m[1]) {
+    // bytes=-n: the last n bytes (the whole file, if it's shorter).
+    const n = Number(m[2]);
+    return n === 0 || size === 0 ? 'past-end' : { start: Math.max(0, size - n), end: size - 1 };
+  }
+  const start = Number(m[1]);
+  const last = m[2] ? Number(m[2]) : Infinity;
+  if (last < start) return null;
+  if (start >= size) return 'past-end';
+  // An end past the file's end means up to the end.
+  return { start, end: Math.min(last, size - 1) };
 }
 
 function statOrNull(file: string): fs.Stats | null {
@@ -205,6 +229,7 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
   const headers = {
     'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
     'cache-control': top === 'assets' ? 'public, max-age=31536000, immutable' : keep ? `public, max-age=${keep}` : 'no-cache',
+    'accept-ranges': 'bytes',
     ...(etag && { etag }),
     ...securityHeaders(req.headers.host),
   };
@@ -212,13 +237,24 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
     res.writeHead(304, headers).end();
     return;
   }
-  res.writeHead(200, { ...headers, 'content-length': stat.size });
+  // If-Range: a slice only if the browser's copy is still this one, or it would piece together
+  // two versions of the file. A date can't be checked (no Last-Modified is sent), so it gets the
+  // whole file too.
+  const ifRange = req.headers['if-range'];
+  const range = ifRange === undefined || (etag !== undefined && String(ifRange).trim() === etag) ? rangeOf(req.headers.range, stat.size) : null;
+  if (range === 'past-end') {
+    res.writeHead(416, { 'content-range': `bytes */${stat.size}`, ...securityHeaders(req.headers.host) }).end();
+    return;
+  }
+  if (range) res.writeHead(206, { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${stat.size}`, 'content-length': range.end - range.start + 1 });
+  else res.writeHead(200, { ...headers, 'content-length': stat.size });
   if (req.method === 'HEAD') {
     res.end();
     return;
   }
-  const stream = fs.createReadStream(file);
-  if (!etag) {
+  const stream = range ? fs.createReadStream(file, range) : fs.createReadStream(file);
+  // Only a whole file gets its fingerprint worked out: a slice isn't the file.
+  if (!etag && !range) {
     // Noted as the last bytes are read, before they're sent (this listener runs before
     // pipeline's): a browser that asks again the moment the file arrives gets its fingerprint.
     const hash = crypto.createHash('sha1');

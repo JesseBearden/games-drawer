@@ -4,7 +4,7 @@ A running list of changes that need a hands-on check. Claude adds to it whenever
 changes and removes items once you've tried them. Tell me what was wrong (or just "all good")
 and I'll update it.
 
-_Last updated: 2026-12-05 (River Game, on staging only)_
+_Last updated: 2026-12-05 (Game Choice work: straight to the table, video on iPhones)_
 
 ## Getting set up
 
@@ -12,6 +12,18 @@ _Last updated: 2026-12-05 (River Game, on staging only)_
 - For phones (and anything with voice): `npm run dev:https`, open the **https** Network URL it
   prints, and accept the certificate warning once.
 - Each browser tab is its own player, so two tabs (or a phone plus the PC) make a two-player table.
+
+## Game Choice work, branch game-choice-setup (2026-12-05)
+
+- [ ] **Straight to the table**: on a phone that already knows your name, tap Start a table on
+      home. You should land on Your table with the mic off, without seeing the Start a table page.
+      The same from a game's own page (`/dominoes`), with that game picked.
+- [ ] **First visit**: in a private window (no saved name), Start a table still asks for your name.
+- [ ] **Change your name** from your own tag in the menu at the table, leave, then Start a table
+      again: the new name is used.
+- [ ] **An invite link** still shows the invite page (who's at the table) even with a saved name.
+- [ ] **No internet**: turn on airplane mode, tap Start a table. Start a table should show with
+      "Couldn't reach Games Drawer", and work once you're back online.
 
 ## River Game, on staging only (2026-12-05)
 
@@ -394,8 +406,9 @@ These need the push, a `cdk deploy`, and a go-live first. Then open CloudWatch �
 
 ## Your table
 
-- [ ] **Start a table** asks only for your name and the mic. From `/dominoes` (or another game's
-      page) its sentence names the game ("…to play Dominoes, hang out and chat.").
+- [ ] **Start a table** (first visit only) asks only for your name and the mic. From `/dominoes`
+      (or another game's page) its sentence names the game ("…to play Dominoes, hang out and
+      chat.").
 - [ ] **Your table**: who's here (with Invite under them), the mic strip if your mic is off, the
       games, and for Hearts, Spades and Dominoes four seats around a little green table. Tap a
       seat to sit, another to move. Someone else's seat says "Liz is sitting there." Spades:
