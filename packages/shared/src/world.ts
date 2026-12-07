@@ -121,6 +121,7 @@ export class World {
       fallCause: null,
       protectedUntil: 0,
       awaitingProtection: false,
+      freshDrop: false,
       shellsInFlight: 0,
       shotsFired: 0,
       shotsUntilSpread: 0,
@@ -403,6 +404,7 @@ export class World {
     t.fallStartY = null;
     t.fallCause = null;
     t.awaitingProtection = true;
+    t.freshDrop = true;
     t.protectedUntil = 0;
     t.move = 0;
     t.tilt = 0;
@@ -614,9 +616,9 @@ export class World {
     }
   }
 
-  /** Returns true if the tank died. */
+  /** Returns true if the tank died. Never on the way down from a drop (freshDrop). */
   private checkLethalFall(t: Tank): boolean {
-    if (t.fallStartY === null) return false;
+    if (t.fallStartY === null || t.freshDrop) return false;
     const drop = t.y - t.fallStartY;
     if (drop >= lethalFallDistance(this.cfg)) {
       const killer = t.fallCause;
@@ -631,6 +633,7 @@ export class World {
     const wasMoving = t.phase !== 'ground';
     t.fallStartY = null;
     t.fallCause = null;
+    t.freshDrop = false;
     t.phase = 'ground';
     if (t.awaitingProtection) {
       t.awaitingProtection = false;
@@ -854,6 +857,7 @@ export class World {
     t.fallCause = null;
     t.protectedUntil = 0;
     t.awaitingProtection = false;
+    t.freshDrop = false;
     t.move = 0;
     t.infoDirty = true;
     this.emit({

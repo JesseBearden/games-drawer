@@ -53,6 +53,9 @@ the hills carry on as a faded mirror.
   short delay, come in from a random side (the other side if one just came in on that one), at a
   height of their own, so they arrive spread out instead of in one stack. Everyone is in within
   about 1.3 seconds; the server decides it all.
+- **Dropping in never kills you** (user, 2026-12-07: a parachute steers away from other tanks,
+  and that could take you over a cliff to a fatal fall): from the drop until your tank first
+  comes to rest, no fall can knock it out. After that, falls count as usual.
 - **Back in a new tab** (user, 2026-12-07): someone who comes back to the table in a new tab
   (or after a reload) gets their own tank back, as it was: level, knock-outs, lives, spread,
   shield, and where it was. Leaving the table gives it up.

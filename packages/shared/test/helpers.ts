@@ -30,6 +30,7 @@ export function placeTank(world: World, t: Tank, x: number) {
   t.fallStartY = null;
   t.fallCause = null;
   t.awaitingProtection = false;
+  t.freshDrop = false;
   t.protectedUntil = 0;
   world.helis = world.helis.filter((h) => h.tankId !== t.id);
 }

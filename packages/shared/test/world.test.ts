@@ -3,7 +3,7 @@ import { lethalFallDistance } from '../src/config';
 import { PERK_LEVEL, spreadReady } from '../src/progression';
 import type { GameEvent } from '../src/types';
 import { World } from '../src/world';
-import { addPlaced, cfg, dropShellAt, flatWorld, runTicks, terrainFrom, untilCarried } from './helpers';
+import { addPlaced, cfg, dropShellAt, flatWorld, placeTank, runTicks, terrainFrom, untilCarried } from './helpers';
 
 function ofType<T extends GameEvent['type']>(events: GameEvent[], type: T) {
   return events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
@@ -260,6 +260,33 @@ describe('falls', () => {
     expect(death.tank).toBe(b.id);
     expect(death.x).toBeGreaterThan(880);
     expect(death.cause).toBe('environment');
+  });
+
+  it('a tank just dropped from the helicopter survives sliding off a long slope, and later falls count again', () => {
+    // The 45 degree slope above: 300 units down kills a tank that's settled (previous test).
+    const terrain = terrainFrom((x) => Math.max(400, Math.min(800, 400 + (x - 500))));
+    const w = new World({ cfg, seed: 1, wind: 0, terrain });
+    const t = w.addTank({ name: 'Dropper', controller: 'human' });
+    untilCarried(w, t);
+    const heli = w.helis.find((h) => h.tankId === t.id)!;
+    heli.x = 600;
+    t.x = 600;
+    expect(w.requestDrop(t.id)).toBe(true);
+    expect(t.freshDrop).toBe(true);
+    // Firing on the way down ends spawn protection, but not the drop's safety.
+    const events = [];
+    for (let i = 0; i < 60 * 12 && t.phase !== 'ground'; i++) {
+      if (t.phase === 'slide' && w.canFire(t)) w.fire(t.id, 60, 50);
+      events.push(...w.step());
+    }
+    expect(ofType(events, 'death')).toHaveLength(0);
+    expect(t.phase).toBe('ground');
+    expect(t.x).toBeGreaterThan(880);
+    expect(t.freshDrop).toBe(false);
+    // Settled, it's an ordinary tank: a lethal fall kills it again.
+    placeTank(w, t, 600);
+    const later = runTicks(w, 60 * 6);
+    expect(ofType(later, 'death').map((d) => d.tank)).toContain(t.id);
   });
 
   it('tanks rest on slopes gentler than 30 degrees', () => {

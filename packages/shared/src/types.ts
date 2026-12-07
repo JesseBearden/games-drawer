@@ -53,6 +53,12 @@ export interface Tank {
   protectedUntil: number;
   /** True after a drop until the tank first settles; protection starts on settle. */
   awaitingProtection: boolean;
+  /**
+   * Dropped from the helicopter and not yet settled: no fall can kill it. A parachute steers
+   * away from other tanks, which could take it over a cliff to its death (user, 2026-12-07:
+   * "turn off the tank exploding from dropping in"). Unlike awaitingProtection, firing doesn't end it.
+   */
+  freshDrop: boolean;
 
   // Shooting
   /** Shells from the current firing action still in flight. */
