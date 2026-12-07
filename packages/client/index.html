@@ -14,12 +14,21 @@
       }
     </style>
     <meta name="description" content="Play a game together: talk and play at your own private table with the people you invite." />
+    <!-- The link preview (Facebook, Reddit, Messages and the like). The server puts each page's own
+         title and description in (static.ts pageMeta: a game's page, a table's link, Privacy…);
+         a table's link never names anyone. A game's page gets its own picture, art/og/<game>.jpg
+         (scripts/og), and its own words for it; everywhere else it's this one. The server writes
+         the picture's address out in full, with the site it was asked on: Facebook doesn't
+         follow a partial one. -->
+    <meta property="og:site_name" content="Games Drawer" />
     <meta property="og:title" content="Games Drawer" />
     <meta property="og:description" content="Play a game together. Talk and play at your own private table. Tap to join." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/art/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Two felt hands fitting two jigsaw pieces together, over the words Play a game together." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#fffcf5" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -133,7 +142,7 @@
             <h2>Children</h2>
             <p>Games Drawer isn’t meant for children under 13 on their own. Kids are welcome to play alongside a parent or grandparent.</p>
             <h2>Questions</h2>
-            <p>Want something deleted, or have a question? Write to us on <a class="entry-link" href="https://github.com/JesseBearden/games-drawer/issues" target="_blank" rel="noopener">GitHub</a>.</p>
+            <p>Want something deleted, or have a question? Write to us on <a class="entry-link" href="https://discord.gg/MjevqA8mDK" target="_blank" rel="noopener">Discord</a>.</p>
             <p class="pc-small">Last updated December 7, 2026. If this page changes, so will this date.</p>
           </div>
           <a class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>

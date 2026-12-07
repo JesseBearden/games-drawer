@@ -673,6 +673,11 @@ describe('live server: HTTP in production mode', () => {
     expect(html).toContain(`content="http://127.0.0.1:${s.port}/art/og.jpg"`);
   });
 
+  it('a game’s page gets its own link-preview picture, its address in full', async () => {
+    const html = await (await fetch(`${base}/hearts`)).text();
+    expect(html).toContain(`content="http://127.0.0.1:${s.port}/art/og/hearts.jpg"`);
+  });
+
   it('never echoes a hostile Host header into the page', async () => {
     const html = await new Promise<string>((resolve, reject) => {
       const req = http.request({ host: '127.0.0.1', port: s.port, path: '/', headers: { host: 'evil.example"><script>alert(1)</script>' } }, (res) => {

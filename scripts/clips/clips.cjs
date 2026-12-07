@@ -19,6 +19,7 @@
 //      the screencast (at 1x), dominoes.cjs with tab capture (sharp at 2x).
 //   2. Set clip: true for the game in packages/shared/src/games.ts.
 //   3. npm run clips -- <id>, then look at the contact sheet, and at the clip on Game Choice's card.
+//   4. Add the game to scripts/og/og.cjs and npm run og, for its link-preview picture.
 // (packages/client/test/clips.test.ts checks that every game with clip: true has both files, and
 // that every file in public/clips belongs to one.)
 const fs = require('node:fs');

@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { gameInfo } from '@tank/shared';
+import { GAMES, gameInfo } from '@tank/shared';
 import { originHostname } from '../src/guard';
-import { pageMeta, serveStatic, writeFingerprints } from '../src/static';
+import { pageMeta, serveStatic, withPageMeta, writeFingerprints } from '../src/static';
 
 describe('a game offered on staging only', () => {
   it('has a link preview on the staging site, and none on the live site', () => {
@@ -23,6 +23,26 @@ describe('a game offered on staging only', () => {
       info.offered = was;
     }
     expect(pageMeta('/river', false)?.title).toBe('River Game · Games Drawer');
+  });
+
+  it('a game’s page previews with its own picture, and other pages keep the general one', () => {
+    const hearts = pageMeta('/hearts', false)!;
+    expect(hearts.image).toBe('/art/og/hearts.jpg');
+    expect(hearts.imageAlt).toBe('A game of Hearts on the felt, over the words Play Hearts together.');
+    expect(pageMeta('/r/BCDFG')?.image).toBeUndefined();
+    expect(pageMeta('/privacy')?.image).toBeUndefined();
+    const page =
+      '<title>x</title><meta property="og:title" content="x" /><meta property="og:description" content="x" />' +
+      '<meta property="og:image" content="/art/og.jpg" /><meta property="og:image:alt" content="general" />';
+    const html = withPageMeta(page, hearts);
+    expect(html).toContain('<meta property="og:image" content="/art/og/hearts.jpg" />');
+    expect(html).toContain('<meta property="og:image:alt" content="A game of Hearts on the felt, over the words Play Hearts together." />');
+    expect(withPageMeta(page, pageMeta('/r/BCDFG'))).toContain('content="/art/og.jpg"');
+  });
+
+  it('every game with a clip has its link-preview picture (npm run og)', () => {
+    const og = path.join(__dirname, '..', '..', 'client', 'public', 'art', 'og');
+    for (const g of GAMES.filter((g) => g.clip)) expect(fs.existsSync(path.join(og, `${g.id}.jpg`)), g.id).toBe(true);
   });
 
   it('the site’s name is read from an Origin or a Host header, port or not', () => {

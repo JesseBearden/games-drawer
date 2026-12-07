@@ -8,14 +8,34 @@ import { originHostname } from './guard';
 
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** What a page's link preview says: its title and description, and for a game its own picture. */
+export interface PageMeta {
+  title: string;
+  description: string;
+  /** The game's picture (scripts/og), when it has one: /art/og/<game>.jpg. Without it the page
+   *  keeps the general one, /art/og.jpg. */
+  image?: string;
+  imageAlt?: string;
+}
+
 /**
  * Title and description for a page address, so a shared link previews as what it is:
  * a game's page, or an invite to someone's room. Null keeps the home page's. `onStaging`: the
  * page was asked for on the staging site, where games offered on staging only have pages too.
+ * A game's page also gets its own picture (user, 2026-12-07: "A per game picture would be
+ * great"): its clip on its felt, over "Play Hearts together.". A table's link keeps the general
+ * one, since a table can switch games.
  */
-export function pageMeta(pathname: string, onStaging = false): { title: string; description: string } | null {
+export function pageMeta(pathname: string, onStaging = false): PageMeta | null {
   const game = gameForPath(pathname, onStaging);
-  if (game) return { title: `${game.title} · Games Drawer`, description: game.tagline };
+  if (game) {
+    const meta: PageMeta = { title: `${game.title} · Games Drawer`, description: game.tagline };
+    if (game.clip) {
+      meta.image = `/art/og/${game.id}.jpg`;
+      meta.imageAlt = `A game of ${game.name} on the felt, over the words Play ${game.name} together.`;
+    }
+    return meta;
+  }
   if (/^\/r\/[A-Za-z]+\/?$/.test(pathname)) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
   if (pathname === '/privacy') return { title: 'Privacy · Games Drawer', description: 'What Games Drawer keeps, and for how long.' };
   if (pathname === '/rules') return { title: 'House rules · Games Drawer', description: 'A few rules that keep every table friendly.' };
@@ -23,16 +43,19 @@ export function pageMeta(pathname: string, onStaging = false): { title: string; 
   return null;
 }
 
-/** Put a page's title and description into the HTML (the <title> and the link-preview tags). */
-export function withPageMeta(html: string, meta: { title: string; description: string } | null): string {
+/** Put a page's title, description and picture into the HTML (the <title> and the link-preview tags). */
+export function withPageMeta(html: string, meta: PageMeta | null): string {
   if (!meta) return html;
   const t = escapeAttr(meta.title);
   const d = escapeAttr(meta.description);
-  return html
+  let out = html
     .replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
     .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${t}$2`)
     .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${d}$2`)
     .replace(/(<meta name="description" content=")[^"]*(")/, `$1${d}$2`);
+  if (meta.image) out = out.replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${escapeAttr(meta.image)}$2`);
+  if (meta.imageAlt) out = out.replace(/(<meta property="og:image:alt" content=")[^"]*(")/, `$1${escapeAttr(meta.imageAlt)}$2`);
+  return out;
 }
 
 const TYPES: Record<string, string> = {
@@ -206,12 +229,13 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Client not built. Run npm run build.');
       return;
     }
-    // Link previews (iMessage and friends) need an absolute image URL; fill in our address.
+    // Link previews (Facebook, Messages and friends) need an absolute image URL; fill in our
+    // address, so staging's links show staging's pictures.
     const host = req.headers.host && /^[A-Za-z0-9.:[\]-]{1,255}$/.test(req.headers.host) ? req.headers.host : null;
     let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host))));
     if (host) {
       const local = /^(localhost|127\.|\[::1\])/.test(host);
-      html = html.replace('content="/art/og.jpg"', `content="${local ? 'http' : 'https'}://${host}/art/og.jpg"`);
+      html = html.replace(/content="(\/art\/og(?:\/[a-z]+)?\.jpg)"/g, `content="${local ? 'http' : 'https'}://${host}$1"`);
     }
     res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache', ...securityHeaders(req.headers.host) });
     res.end(req.method === 'HEAD' ? undefined : html);
