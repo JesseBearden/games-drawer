@@ -14,16 +14,16 @@ up litter, but never two alike in a row), all in a felt look, like a games table
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/hearts.webp" alt="Hearts on a green felt table: three computer players' name tags around the edge, two cards in the trick, and your hand along the bottom" /></td>
-    <td><img src="docs/screenshots/dominoes.webp" alt="Dominoes: a line of ivory tiles through a spinner double on green felt, with your four tiles at the bottom" /></td>
+    <td><img src="docs/screenshots/hearts.webp" alt="Hearts on a green felt table: Samantha, Penny and Judy's name tags around the edge, two cards in the trick, and Jesse's hand along the bottom" /></td>
+    <td><img src="docs/screenshots/dominoes.webp" alt="Dominoes: a line of ivory tiles through a spinner double on green felt, with Jesse's five tiles at the bottom" /></td>
   </tr>
   <tr>
     <td align="center"><b>Hearts</b> (and Spades): you and up to three friends, computer players in any empty seats</td>
     <td align="center"><b>Dominoes</b>: All Fives, first to 250</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/jigsaw.webp" alt="A jigsaw puzzle of a balloon festival on grey felt, its edge put together in the frame and loose pieces all around" /></td>
-    <td><img src="docs/screenshots/tanks.webp" alt="Tanks: felt hills in layers of green, tan, orange and rust, with helicopters dropping tanks by parachute" /></td>
+    <td><img src="docs/screenshots/jigsaw.webp" alt="A new jigsaw puzzle of a balloon festival on grey felt: an empty frame with the loose pieces all around it" /></td>
+    <td><img src="docs/screenshots/tanks.webp" alt="Tanks: felt hills in layers of green, tan, orange and rust, with tanks on the hills and one coming down by parachute" /></td>
   </tr>
   <tr>
     <td align="center"><b>Jigsaw</b>: build it together, from 6 to 500 pieces, and pick it up again later</td>

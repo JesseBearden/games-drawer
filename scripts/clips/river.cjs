@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const WebSocket = require('ws');
 const sharp = require('sharp');
-const { REPO, W, H, film, mark, encode, still, wsUrl, protocolVersion } = require('./lib.cjs');
+const { REPO, W, H, film, mark, encode, still, wsUrl, protocolVersion, YOU, OTHERS, friendlyNames } = require('./lib.cjs');
 
 /**
  * A window where the river (1600x900 units: RIVER in packages/shared/src/river.ts) is drawn at
@@ -45,7 +45,7 @@ function tracker() {
     if (m.t === 'rv-init' || m.t === 'rv-state') {
       t.objs = m.objs;
       t.boats = m.boats;
-      t.players = m.players;
+      if (m.players) t.players = m.players; // (rv-state leaves it out when nothing changed)
       for (const e of m.events ?? []) if (e.type === 'pickup') t.pickups.push({ ...e, at: Date.now() });
     }
   };
@@ -111,7 +111,7 @@ function friend(base, code) {
     t,
     async join() {
       await open;
-      ws.send(JSON.stringify({ t: 'hello', v: protocolVersion(), session: null, name: 'Rosie', room: { kind: 'private', code }, device: 'phone', auto: true }));
+      ws.send(JSON.stringify({ t: 'hello', v: protocolVersion(), session: null, name: OTHERS[0], room: { kind: 'private', code }, device: 'phone', auto: true }));
       for (let i = 0; i < 50 && !inbox.includes('welcome'); i++) await new Promise((r) => setTimeout(r, 100));
       if (!inbox.includes('welcome')) throw new Error(`The friend couldn't join the table: ${inbox.slice(0, 3)}`);
       ws.send(JSON.stringify({ t: 'ready', ready: true }));
@@ -133,7 +133,8 @@ const STICKS = ['noodle', 'paddleboard'];
 async function table(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   // The river as the server tells this page, kept up to date.
   const us = tracker();

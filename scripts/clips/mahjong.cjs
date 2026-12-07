@@ -7,7 +7,7 @@
 // across has discarded, so the clip runs: the player on our left discards, we draw and discard,
 // the player on our right discards. The site's bar and pop-up notes are hidden while filming. The
 // still is a computer's turn after the clip, everything settled.
-const { tabStart, tabVeil, tabStop, still } = require('./lib.cjs');
+const { tabStart, tabVeil, tabStop, still, YOU, friendlyNames } = require('./lib.cjs');
 
 const VW = 720;
 const VH = 405;
@@ -43,7 +43,8 @@ function pickDiscard(labels) {
 module.exports = async function mahjong({ browser, base, mp4, webp }) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   // The hand as the server tells this page (whose turn, what's on offer), kept up to date.
   const seen = { v: null };

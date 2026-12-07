@@ -11,7 +11,7 @@
 // gets hit, nobody fires back): the script says why and starts a new table, up to 8 of them. It
 // takes a few minutes. Look at the contact sheet all the same.
 // TANKS_AIM=hit aims straight at the neighbour instead of just short of it.
-const { tabStart, tabVeil, tabStop, still } = require('./lib.cjs');
+const { tabStart, tabVeil, tabStop, still, YOU, friendlyNames } = require('./lib.cjs');
 
 const VW = 1600;
 const VH = 900;
@@ -341,7 +341,8 @@ module.exports = async function tanks({ browser, base, mp4, webp }) {
     if (tries > 8) throw new Error('No take came right in 8 tables: film it again.');
     const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
     // A known name: the game's page goes straight to the table, on Game Choice with Tanks shown.
-    await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+    await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+    await friendlyNames(ctx);
     let page = null;
     let why;
     try {

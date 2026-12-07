@@ -2,7 +2,7 @@
 // are dragged into place, and one more stays loose so "Finished!" and its button never show. A
 // helper at the table (a plain WebSocket, never filmed) lays the puzzle out first.
 const WebSocket = require('ws');
-const { film, encode, mark, still, glide, wsUrl, protocolVersion } = require('./lib.cjs');
+const { film, encode, mark, still, glide, wsUrl, protocolVersion, YOU, OTHERS, friendlyNames } = require('./lib.cjs');
 
 /** Someone else at the table, over a plain WebSocket: lays the pieces out, then leaves. */
 function helper(base, code) {
@@ -19,7 +19,7 @@ function helper(base, code) {
   return {
     async join() {
       await open;
-      ws.send(JSON.stringify({ t: 'hello', v: protocolVersion(), session: null, name: 'Helper', room: { kind: 'private', code }, device: 'desktop', auto: true }));
+      ws.send(JSON.stringify({ t: 'hello', v: protocolVersion(), session: null, name: OTHERS[0], room: { kind: 'private', code }, device: 'desktop', auto: true }));
       for (let i = 0; i < 50 && !inbox.some((m) => m.t === 'welcome' || m.t === 'g'); i++) await new Promise((r) => setTimeout(r, 100));
       if (!inbox.some((m) => m.t === 'welcome')) throw new Error(`The helper couldn't join the table: ${JSON.stringify(inbox.slice(0, 3))}`);
     },
@@ -31,7 +31,8 @@ function helper(base, code) {
 module.exports = async function jigsaw({ browser, base, mp4, webp }) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 860 }, deviceScaleFactor: 1, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup, the puzzle picker.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   // The puzzle as the server tells the page (where each piece is), kept up to date.
   const seen = { state: null };

@@ -7,7 +7,7 @@
 // a loose card to lift it and tap it again to throw it away, the way a person would; then the
 // computer after us takes its turn (and the next, if there's time). The still: our next turn, the
 // card we took in hand, before we throw one away.
-const { tabStart, tabVeil, tabStop, still } = require('./lib.cjs');
+const { tabStart, tabVeil, tabStop, still, YOU, friendlyNames } = require('./lib.cjs');
 
 const VW = 720;
 const VH = 405;
@@ -40,7 +40,8 @@ function throwAway(v) {
 module.exports = async function threethirteen({ browser, base, mp4, webp }) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   // The game as the server tells the page, kept up to date.
   const seen = { view: null, reloaded: false };

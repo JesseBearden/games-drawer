@@ -3,7 +3,7 @@
 // ours, a playable tile is picked, then the spot that glows is tapped. The site's own buttons and
 // its pop-up notes are hidden while filming: they share the top row with the top player's name
 // tag, so they can't be cropped out. The still is the table as the clip leaves it.
-const { tabStart, tabVeil, tabStop, still } = require('./lib.cjs');
+const { tabStart, tabVeil, tabStop, still, YOU, friendlyNames } = require('./lib.cjs');
 
 const VW = 720;
 const VH = 405;
@@ -11,7 +11,8 @@ const VH = 405;
 module.exports = async function dominoes({ browser, base, mp4, webp }) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   await page.goto(base + '/dominoes');
   await page.waitForSelector('#lobby-view[data-page="setup"]');

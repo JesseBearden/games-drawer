@@ -5,7 +5,7 @@
 // computers play their own cards, and on our turn a card we can play is pointed at (it lifts) and
 // tapped, the way a person would; it ends once the next trick has gone to its winner. Spades is
 // filmed the same way (spades.cjs, with its bidding first): trickGame below does both.
-const { tabStart, tabVeil, tabStop, still } = require('./lib.cjs');
+const { tabStart, tabVeil, tabStop, still, YOU, friendlyNames } = require('./lib.cjs');
 
 const VW = 720;
 const VH = 405;
@@ -46,7 +46,8 @@ function heartsCard(v, legal) {
 async function trickGame(game, { browser, base, mp4, webp }, { before, choose, stillFrom, ready }) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
   // A known name: the game's page goes straight to its Game Setup.
-  await ctx.addInitScript(() => localStorage.setItem('tank.name', 'Ann'));
+  await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
+  await friendlyNames(ctx);
   const page = await ctx.newPage();
   // The game as the server tells the page, kept up to date: who plays, the trick, who took it.
   const seen = { view: null, reloaded: false };

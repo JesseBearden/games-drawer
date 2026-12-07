@@ -51,6 +51,42 @@ function protocolVersion() {
   return Number(/PROTOCOL_VERSION = (\d+)/.exec(src)[1]);
 }
 
+/**
+ * The players in every example picture and clip (user, 2026-12-07): you are Jesse, and the
+ * others are Samantha, Penny and Judy. Give the filmed page's own player YOU (localStorage
+ * tank.name) and a helper that joins over a plain WebSocket one of OTHERS.
+ */
+const YOU = 'Jesse';
+const OTHERS = ['Samantha', 'Penny', 'Judy'];
+
+/**
+ * Computer players keep their robot names in the game; on the filmed page only, the first three
+ * robot names the server mentions become Samantha, Penny and Judy, and their name tags lose the
+ * small computer symbol. It rewrites the game server's messages on their way into the page, so
+ * nothing in the game changes. Call it on the context before the page opens.
+ */
+async function friendlyNames(ctx) {
+  const src = fs.readFileSync(path.join(REPO, 'packages/shared/src/names.ts'), 'utf8');
+  const block = /ROBOT_NAMES = \[([\s\S]*?)\];/.exec(src);
+  if (!block) throw new Error('ROBOT_NAMES is no longer in packages/shared/src/names.ts: point friendlyNames() in scripts/clips/lib.cjs at it.');
+  const robots = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const given = new Map();
+  const free = OTHERS.filter((n) => n !== YOU);
+  const rename = (text) => {
+    for (const r of robots) {
+      if (!text.includes(r)) continue;
+      if (!given.has(r) && given.size < free.length) given.set(r, free[given.size]);
+      if (given.has(r)) text = text.split(r).join(given.get(r));
+    }
+    return given.size ? text.replace(/"bot":true/g, '"bot":false') : text;
+  };
+  await ctx.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => ws.send(typeof m === 'string' ? rename(m) : m));
+    ws.onMessage((m) => server.send(m));
+  });
+}
+
 /** Where Game Choice starts a clip you switch to (CLIP_LEAD in lobby.ts), in seconds. */
 function clipLead() {
   const src = fs.readFileSync(path.join(REPO, 'packages/client/src/lobby.ts'), 'utf8');
@@ -476,4 +512,4 @@ async function contactSheet(file, sheet) {
 /** Where contact sheets go when the clips go into the site (not beside them: they'd be served). */
 const SHEETS = path.join(os.tmpdir(), 'games-drawer-clips');
 
-module.exports = { REPO, PUBLIC_CLIPS, SHEETS, W, H, CARD, FADE, launch, wsUrl, protocolVersion, clipLead, film, mark, encode, tabStart, tabVeil, tabStop, mp4, still, glide, contactSheet };
+module.exports = { YOU, OTHERS, friendlyNames, REPO, PUBLIC_CLIPS, SHEETS, W, H, CARD, FADE, launch, wsUrl, protocolVersion, clipLead, film, mark, encode, tabStart, tabVeil, tabStop, mp4, still, glide, contactSheet };
