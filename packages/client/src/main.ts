@@ -76,7 +76,7 @@ function store(key: string, value: string) {
 // ------------------------------------------------------------------ the pages
 
 /** Which page an address is: home, starting a table (maybe with a game picked), or joining one. */
-type Page = { kind: 'home' } | { kind: 'start'; game: GameId | null } | { kind: 'join'; code: string; token: string | null } | { kind: 'privacy' } | { kind: 'rules' };
+type Page = { kind: 'home' } | { kind: 'start'; game: GameId | null } | { kind: 'join'; code: string; token: string | null } | { kind: 'privacy' } | { kind: 'rules' } | { kind: 'faq' };
 
 function pageFor(): Page {
   const path = location.pathname;
@@ -91,6 +91,7 @@ function pageFor(): Page {
   // What the site keeps, and the house rules (plain pages, linked under every way-in page).
   if (path === '/privacy') return { kind: 'privacy' };
   if (path === '/rules') return { kind: 'rules' };
+  if (path === '/faq') return { kind: 'faq' };
   if (path === '/start') {
     const g = params.get('game');
     return { kind: 'start', game: isGameId(g) && isOffered(g, onStaging()) ? g : null };
@@ -128,8 +129,9 @@ function showPage(straight = true) {
   $('page-join').hidden = shown !== 'join';
   $('page-privacy').hidden = shown !== 'privacy';
   $('page-rules').hidden = shown !== 'rules';
+  $('page-faq').hidden = shown !== 'faq';
   // (The reading pages line Games Drawer up with their column of words: entry.css.)
-  $('landing').classList.toggle('entry-reading', shown === 'privacy' || shown === 'rules');
+  $('landing').classList.toggle('entry-reading', shown === 'privacy' || shown === 'rules' || shown === 'faq');
   showError(null);
   nameEditing = false;
   if (page.kind === 'home') {
@@ -146,6 +148,8 @@ function showPage(straight = true) {
     document.title = 'Privacy · Games Drawer';
   } else if (page.kind === 'rules') {
     document.title = 'House rules · Games Drawer';
+  } else if (page.kind === 'faq') {
+    document.title = 'FAQ · Games Drawer';
   } else {
     document.title = 'Join a table · Games Drawer';
     void loadJoin(page);

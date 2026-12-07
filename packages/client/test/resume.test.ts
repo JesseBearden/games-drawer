@@ -25,6 +25,6 @@ describe('going back to your table after a reload', () => {
   });
 
   it('stays on the home, start, privacy and rules pages when one of those was asked for', () => {
-    for (const kind of ['home', 'start', 'privacy', 'rules']) expect(resumesTable({ kind }, 'BCDFG')).toBe(false);
+    for (const kind of ['home', 'start', 'privacy', 'rules', 'faq']) expect(resumesTable({ kind }, 'BCDFG')).toBe(false);
   });
 });

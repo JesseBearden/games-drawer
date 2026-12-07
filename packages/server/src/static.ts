@@ -19,6 +19,7 @@ export function pageMeta(pathname: string, onStaging = false): { title: string; 
   if (/^\/r\/[A-Za-z]+\/?$/.test(pathname)) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
   if (pathname === '/privacy') return { title: 'Privacy · Games Drawer', description: 'What Games Drawer keeps, and for how long.' };
   if (pathname === '/rules') return { title: 'House rules · Games Drawer', description: 'A few rules that keep every table friendly.' };
+  if (pathname === '/faq') return { title: 'FAQ · Games Drawer', description: 'Questions people ask about Games Drawer.' };
   return null;
 }
 

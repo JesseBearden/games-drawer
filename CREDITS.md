@@ -1,5 +1,9 @@
 # Credits
 
+The code is under the MIT License ([LICENSE](LICENSE)). The things below aren't: each keeps the
+license listed for it. The four photos marked "shared … for use here" are for Games Drawer only and
+aren't licensed for any other use.
+
 ## Font
 
 The site has one font. It's served from the site itself (installed from

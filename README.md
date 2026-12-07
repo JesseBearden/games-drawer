@@ -196,3 +196,16 @@ sign anyone in (without a `SESSION_SECRET`, as locally, the hash alone keys it).
   edge is different but everyone at the table cuts the same pieces.
 - **Robot names** for computer players are `ROBOT_NAMES` in `packages/shared/src/names.ts` (our
   own names only, and no two that look alike).
+
+## License
+
+The code is under the [MIT License](LICENSE): anyone may use, copy, change and share it.
+
+That doesn't cover everything in this repository:
+
+- The font, sound effects and jigsaw pictures listed in [CREDITS.md](CREDITS.md) come from other
+  people and keep their own licenses.
+- Four jigsaw photos were shared only for use on Games Drawer and aren't licensed for any other
+  use: `dog.jpg`, `sailboat.jpg`, `milli.jpg` and `cricket.jpg` in `packages/client/public/puzzles/`
+  (and their thumbnails).
+- The name "Games Drawer" isn't licensed.

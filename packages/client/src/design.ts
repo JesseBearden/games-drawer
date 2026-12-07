@@ -885,7 +885,7 @@ GROUPS.push(
               <div class="menu-fullscreen"><button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Full screen</button></div>
               <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Game Rules</button>
             </section>
-            <p class="pc-small menu-legal"><a class="entry-link" href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a class="entry-link" href="/rules" target="_blank" rel="noopener">House rules</a></p>
+            <p class="pc-small menu-legal"><a class="entry-link" href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a class="entry-link" href="/rules" target="_blank" rel="noopener">House rules</a> · <a class="entry-link" href="/faq" target="_blank" rel="noopener">FAQ</a></p>
           </div>
         </div></div>`,
         parts: [
