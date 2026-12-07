@@ -54,18 +54,27 @@
   /* River Game's water: the shallows, and the deep channel down the middle. */
   --river: #4a8fc9;
   --deep: #3d7db5;
+  /* Tanks' battlefield (renderer.ts): the sky, a muted blue (also the strip under the bar's tabs,
+     tanks.css), and the deepest ground, charcoal, which carries on below the map. */
+  --air: #a3bfd9;
+  --air-img: url('/art/felt/air.webp');
+  --charcoal: #3e3d43;
   /* Words written straight on a table, green or grey (DESIGN.md section 1): a near-white, 4.6:1 on
      the green, where --white (4.2:1) and --card (4.3:1) fall short. */
   --table-words: #fffdf7;
 
   /* The shadow a piece of felt casts: warm and dark, like the mock's (felt shadows aren't blue). */
   --shade: 34 26 18;
+  /* The light from above, as --shade is the shadow: a piece's lit top edge, the light lip under
+     words pressed into the felt, and light words on the deep felts (cobalt, tomato). Pure white,
+     as numbers like --shade, so it can be used at any strength: rgb(var(--light) / 0.5). */
+  --light: 255 255 255;
   /* The top of a piece, as measured on the user's mock and swatches: a bright line where its
      rounded upper edge catches the light, a soft lit band below that, and a lower edge that rolls
      away into shade. */
   --felt-top:
-    inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 5px 4px -3px rgb(255 255 255 / 0.18),
-    inset 3px 0 3px -2px rgb(255 255 255 / 0.08), inset 0 -4px 4px -1px rgb(var(--shade) / 0.32),
+    inset 0 1px 0 rgb(var(--light) / 0.5), inset 0 5px 4px -3px rgb(var(--light) / 0.18),
+    inset 3px 0 3px -2px rgb(var(--light) / 0.08), inset 0 -4px 4px -1px rgb(var(--shade) / 0.32),
     inset -2px 0 3px -2px rgb(var(--shade) / 0.1);
 
   /* Boxes you type into are cut into the felt: white felt at the bottom of the cut, a shadow along
@@ -103,6 +112,16 @@
   --card-red-light: #ec5a3e;
   --card-black: #1d2443;
   --card-black-light: #34406e;
+  /* Dominoes' ceramic (cards.css; its face and pips are the SVG gradients in index.html): the thick
+     side a shade darker than the face, and a tile you can't play this turn, a greyer, darker
+     face with faded pips and middle line. */
+  --domino-side: #d3c9b9;
+  --domino-dim: #cdc5b7;
+  --domino-dim-ink: #6e7183;
+  /* Mahjong's tiles (mahjong.css), as in the tiles' picture: the blue back, showing as a sliver
+     under a face, and the cream edge under a face-down tile. */
+  --mahjong-back: #22308a;
+  --mahjong-edge: #e2d4b6;
 
   --font: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --radius: 12px;
@@ -167,7 +186,7 @@ body *::after {
      fine dark line where it meets the felt below and a little shade. Buttons stand up off the
      table; everything else lies on it. */
   --laid:
-    inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 1px 0 rgb(var(--shade) / 0.12), 0 0 1px 0.4px var(--fuzz),
+    inset 0 1px 0 rgb(var(--light) / 0.22), inset 0 -1px 1px 0 rgb(var(--shade) / 0.12), 0 0 1px 0.4px var(--fuzz),
     0 0 1px 0 rgb(var(--shade) / 0.4), 0 1px 1.5px 0 rgb(var(--shade) / 0.4), 0 2px 5px 0 rgb(var(--shade) / 0.16);
   /* Pressed: pushed flat into the felt under it. */
   --lift-0:
@@ -203,7 +222,7 @@ body *::after {
    lower wall catches the light), light words a dark one above. Small secondary words are a shade
    darker than on paper, so the grain doesn't break them up. */
 body {
-  text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
+  text-shadow: 0 1px 0 rgb(var(--light) / 0.6);
 }
 .pc-small,
 .pc-tag .pc-note,
@@ -370,13 +389,13 @@ body {
 .pc-btn-main {
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 /* Something is off (mic muted, leave): tomato felt. */
 .pc-btn-alert {
   --fc: var(--tomato);
   background: var(--tomato) var(--tomato-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 .pc-btn-wide {
   width: 100%;
@@ -483,7 +502,8 @@ body {
   font: 400 var(--type-text) var(--font);
 }
 .pc-input::placeholder {
-  color: #6f7ba3;
+  /* (Ink at 60% on the box's near-white: soft, but still easy to read.) */
+  color: color-mix(in oklab, var(--ink) 60%, transparent);
 }
 .pc-input-code {
   font-weight: 800;
@@ -514,10 +534,11 @@ body {
   white-space: nowrap;
 }
 
-/* Boxes you type into: a clean white slot cut into the felt (white felt read as grubby there). */
+/* Boxes you type into: a clean white slot cut into the felt (white felt read as grubby there), in
+   the near-white of words on a table. */
 .pc-input,
 #game .chat-row .pc-input {
-  background: #fffdf9;
+  background: var(--table-words);
   box-shadow: var(--cut-in);
 }
 

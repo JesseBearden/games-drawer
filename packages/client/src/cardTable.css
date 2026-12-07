@@ -805,7 +805,7 @@
   right: -1px;
   bottom: 8px;
   width: 1px;
-  background: rgb(17 40 117 / 0.22);
+  background: color-mix(in oklab, var(--ink) 22%, transparent);
 }
 #game .ct-main {
   font-size: var(--type-text);

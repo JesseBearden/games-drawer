@@ -4,7 +4,7 @@ import { TANK_COLORS } from '@tank/shared';
 // downloads with it.)
 
 export function colorCss(i: number) {
-  return TANK_COLORS[i]?.css ?? '#fff';
+  return TANK_COLORS[i]?.css ?? light(1);
 }
 
 /** A name inside a sentence: escaped, and never split across two lines ("Aunt Mary" stays together). */
@@ -27,14 +27,32 @@ export function named(name: string): string {
   return c;
 }
 
-const shades = new Map<number, string>();
-/** The one shadow colour (felt.css --shade) at a strength, for drawing on a canvas. */
-export function shade(alpha: number): string {
-  let c = shades.get(alpha);
+const rgbs = new Map<string, string>();
+/** A named colour's red, green and blue ("17, 40, 117"), from its #rrggbb or, as --shade and --light are given, its numbers. */
+function rgbOf(name: string): string | undefined {
+  let c = rgbs.get(name);
   if (c === undefined) {
-    const rgb = named('shade').split(/\s+/).filter(Boolean);
-    c = rgb.length === 3 ? `rgba(${rgb.join(', ')}, ${alpha})` : `rgba(0, 0, 0, ${alpha})`;
-    if (rgb.length === 3) shades.set(alpha, c);
+    const v = named(name);
+    const hex = /^#([0-9a-f]{6})$/i.exec(v)?.[1];
+    const parts = hex ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) : v.split(/\s+/).filter(Boolean);
+    if (parts.length !== 3) return undefined;
+    c = parts.join(', ');
+    rgbs.set(name, c);
   }
   return c;
+}
+
+/** A colour from felt.css at a strength, for drawing on a canvas: tint('ink', 0.7). */
+export function tint(name: string, alpha: number, fallback = '0, 0, 0'): string {
+  return `rgba(${rgbOf(name) ?? fallback}, ${alpha})`;
+}
+
+/** The one shadow colour (felt.css --shade) at a strength, for drawing on a canvas. */
+export function shade(alpha: number): string {
+  return tint('shade', alpha);
+}
+
+/** The light from above (felt.css --light) at a strength, for drawing on a canvas. */
+export function light(alpha: number): string {
+  return tint('light', alpha, '255, 255, 255');
 }

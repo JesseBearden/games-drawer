@@ -16,7 +16,7 @@ import {
   type TankPhase,
 } from '@tank/shared';
 import type { PlayOptions, SoundName } from './audio';
-import { colorCss, escapeHtml } from './html';
+import { colorCss, escapeHtml, named } from './html';
 import { TerrainRenderer } from './terrainRenderer';
 
 /** The tank game's start-up message: config plus a full snapshot. */
@@ -459,7 +459,7 @@ export class GameState {
 
   private nameSpan(id: number) {
     const t = this.tanks.get(id);
-    const css = t ? colorCss(t.info.color) : '#c9cfdf';
+    const css = t ? colorCss(t.info.color) : 'var(--rule)';
     // The name in ink, underlined in the tank's colour (coloured text is hard to read on paper).
     return `<span class="tank-name pc-nw" style="--c:${css}">${escapeHtml(this.nameOf(id))}</span>`;
   }
@@ -484,7 +484,7 @@ export class GameState {
         y,
         vx: Math.cos(a) * v,
         vy: Math.sin(a) * v,
-        c: color !== undefined && i % 2 ? colorCss(color) : ['#bb926a', '#f2bd96', '#9c7a58', '#478653'][i % 4],
+        c: color !== undefined && i % 2 ? colorCss(color) : [named('kraft'), '#f2bd96', '#9c7a58', '#478653'][i % 4],
         s: 2 + Math.random() * 3,
       });
     }

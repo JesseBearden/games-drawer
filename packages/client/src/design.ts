@@ -3,7 +3,7 @@
 // state, drawn with the site's own stylesheets loaded in the site's order, and beside each piece
 // what it measures as built (text size and corner, from getComputedStyle), so a piece that's off
 // the lists shows. With ?frame=phone it draws a card table at a phone's size instead, for the
-// iframe on the page.
+// iframes on the page (a phone held upright and one held sideways; &id= says which).
 //
 // Pieces are made by the site's own functions where it has one (memberTagHtml, seatNameHtml,
 // cardHtml, tileSvg, tileHtml, scoreSheetHtml…). Where a piece's markup lives only inside one
@@ -22,21 +22,23 @@ import './cards.css';
 import './designTable.css';
 import './jigsaw.css';
 import './tanks.css';
-import type { MemberInfo } from '@tank/shared';
+import { PIECE_COUNTS, type MemberInfo } from '@tank/shared';
 import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
 import { fitHereNames } from './fitName';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
 import { leftOver, ttCardHtml, wildCellHtml } from './threeThirteenView';
-import { teamCellHtml } from './spadesView';
+import { bidButtonsHtml, teamCellHtml } from './spadesView';
 import { barHtml as cardBarHtml } from './cardTable';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
-import { gameCardHtml, gameTileHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
+import { CHANGE_GAME_HTML, gameCardHtml, gameTileHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
+import { GAME_RULES } from './gameRules';
 import { colorCss, escapeHtml } from './html';
 
-const isFrame = new URLSearchParams(location.search).get('frame') === 'phone';
+const query = new URLSearchParams(location.search);
+const isFrame = query.get('frame') === 'phone';
 document.documentElement.classList.add(isFrame ? 'ds-frame-root' : 'ds-root');
 
 // ------------------------------------------------------------------ the lists (DESIGN.md)
@@ -72,8 +74,8 @@ function readLists(): Lists {
   el.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
   document.body.append(el);
   const cs = getComputedStyle(el);
-  const font = (token: string) => {
-    el.style.fontSize = `var(${token})`;
+  const font = (size: string) => {
+    el.style.fontSize = size;
     return round1(parseFloat(cs.fontSize));
   };
   const corner = (token: string) => {
@@ -81,7 +83,9 @@ function readLists(): Lists {
     return round1(parseFloat(cs.borderTopLeftRadius));
   };
   const lists = {
-    text: [...TEXT_SIZES, HEADLINE].map((t) => ({ name: t.name, px: font(t.token) })),
+    // (Heading is 40 on a large layout, DESIGN.md: a way-in page's heading grows to it. It has no
+    // name in felt.css of its own yet.)
+    text: [...[...TEXT_SIZES, HEADLINE].map((t) => ({ name: t.name, px: font(`var(${t.token})`) })), { name: 'Heading, large', px: font('2.5rem') }],
     corner: CORNERS.map((c) => ({ name: c.name, px: corner(c.token) })),
   };
   el.remove();
@@ -483,6 +487,49 @@ const GROUPS: Group[] = [
     ],
   },
   {
+    title: 'Headings',
+    intro: 'Games Drawer at the top of the way in, the home page’s title, and each page’s heading.',
+    specs: [
+      {
+        title: 'Games Drawer',
+        about: 'At the top of every way-in page: the drawer and the name, Subheading on every screen.',
+        from: copiedFrom('index.html (the way in)'),
+        copied: true,
+        stage: 'pc-page',
+        html: '<a class="pc-brand" href="/design.html"><img src="/art/brand.webp" alt="" width="44" height="44" />Games Drawer</a>',
+        parts: [{ label: 'Wordmark', sel: '.pc-brand', text: [['Words', '']] }],
+      },
+      {
+        title: 'The home page’s title',
+        about: 'Headline, the only one: it grows with the window. Under it, a line of Text.',
+        from: copiedFrom('index.html (home)'),
+        copied: true,
+        stage: 'pc-page',
+        wide: true,
+        html: '<section id="page-home" class="entry-page"><div class="entry-welcome"><h1 class="pc-h1">Play a game together.</h1><p class="pc-lead">Talk and play at your own private table. Just you and the people you invite, up to six in all.</p></div></section>',
+        parts: [{ label: 'Title', sel: '.entry-welcome', text: [['Title', '.pc-h1'], ['Line', '.pc-lead']] }],
+      },
+      {
+        title: 'A way-in page’s heading',
+        about: 'Start a table and Join the table: Heading, 28 on a phone, growing with the window to 40 on a large one.',
+        from: copiedFrom('index.html (Start a table)'),
+        copied: true,
+        stage: 'pc-page',
+        html: '<section id="page-start" class="entry-page"><h1 class="pc-h2">Start a table</h1></section>',
+        parts: [{ label: 'Heading', sel: '.pc-h2', text: [['Words', '']] }],
+      },
+      {
+        title: 'A table page’s heading',
+        about: 'Your table, and Game Setup’s game (with its icon, further down): Heading, 28, on every screen, as the column is a phone’s.',
+        from: copiedFrom('lobby.ts (Game Choice)'),
+        copied: true,
+        stage: 'paper-paper',
+        html: '<div class="lobby-paper"><h1 class="pc-h2">Your table</h1></div>',
+        parts: [{ label: 'Heading', sel: '.lobby-paper > h1', text: [['Words', '']] }],
+      },
+    ],
+  },
+  {
     title: 'Name tags at the table',
     intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row (up to four across on Game Choice and Game Setup on a tablet or computer); a long name shrinks to Note, then takes a second line.',
     specs: [
@@ -626,10 +673,23 @@ const PHONE_SPEC: Spec = {
   copied: true,
   stage: 'is-bare',
   wide: true,
-  html: '<iframe class="ds-frame" src="/design.html?frame=phone" title="A card table on a phone held upright"></iframe>',
+  html: '<iframe class="ds-frame" src="/design.html?frame=phone&amp;id=upright" title="A card table on a phone held upright"></iframe>',
   parts: [],
 };
-GROUPS[GROUPS.length - 1].specs.push(PHONE_SPEC);
+/** The same card table on a phone held sideways (667 × 375), from its own iframe. */
+const SIDE_SPEC: Spec = {
+  title: 'On a phone held sideways',
+  about: 'The same table in a frame 667 × 375, so the rules for a phone on its side apply: the player across is one line along the top, between the mic tab and Messages; the players on your left and right have their tags turned on their side halfway up the edges; your name sits over Scores, beside your hand. On a phone the frame scrolls sideways. Like the upright one it’s drawn on this page’s older card table (designTable.css), which leaves your own tag too little room here (“Jes…”); the games’ own tables (cardTable.css) give your name the room its line has.',
+  from: PHONE_SPEC.from,
+  copied: true,
+  stage: 'is-bare',
+  wide: true,
+  html: '<iframe class="ds-frame is-side" src="/design.html?frame=phone&amp;id=sideways" title="A card table on a phone held sideways"></iframe>',
+  parts: [],
+};
+/** The phones, by the id each iframe sends its readouts with. */
+const FRAMES: Record<string, Spec> = { upright: PHONE_SPEC, sideways: SIDE_SPEC };
+GROUPS[GROUPS.length - 1].specs.push(PHONE_SPEC, SIDE_SPEC);
 
 GROUPS.push(
   {
@@ -755,6 +815,47 @@ GROUPS.push(
     ],
   },
   {
+    title: 'Game Setup',
+    intro: 'Once someone presses Play, everyone at the table is here together: the game, who’s here, its choices, the seats, Change game, and the I’m ready strip held at the bottom of the screen.',
+    specs: [
+      {
+        title: 'Counting down',
+        about: 'Three Thirteen with three people here (so 2 players can’t be picked) and a computer to make four. Sam is ready, so the strip counts down.',
+        from: `Built by gameTitleHtml(), hereHtml() and CHANGE_GAME_HTML in lobby.ts. ${copiedFrom('lobby.ts (LobbyView: How many players?, the seats and the strip)')}`,
+        copied: true,
+        after: fitHereNames,
+        stage: 'paper-paper',
+        wide: true,
+        html: `<div class="lobby-paper">${gameTitleHtml('threethirteen')}${hereHtml(
+          PEOPLE.slice(0, 3),
+          PEOPLE[0].id,
+          new Set(),
+          (alias) => (alias === PEOPLE[1].id ? 'off' : 'on'),
+          new Set([PEOPLE[2].id]),
+        )}<section class="tb-seats">
+          <h2 class="pc-h3">How many players?</h2><div class="tb-count" role="radiogroup" aria-label="How many players"><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button" disabled>2</button><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button">3</button><button class="pc-btn pc-btn-main" role="radio" aria-checked="true" type="button">4</button></div><p class="tb-sub">4 players: the 3 people here and a computer.</p>
+          <h2 class="pc-h3">Pick your seat</h2><div class="tb-ring">
+          <button class="tb-seat s-near is-mine" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="pc-nm">Jesse</span><small>You</small></button>
+          <button class="tb-seat s-left is-open" data-seat="1" type="button"><span class="pc-nm">Open seat</span><small>Tap to sit</small></button>
+          <button class="tb-seat s-far is-ready" data-seat="2" data-alias="sam" data-felt="peach" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="pc-nm">Sam</span><small>Ready</small></button>
+          <button class="tb-seat s-right is-open" data-seat="3" type="button"><span class="pc-nm">Open seat</span><small>Tap to sit</small></button>
+          <div class="tb-mat" aria-hidden="true"><img src="/art/games/threethirteen.webp" alt="" width="52" height="52" /></div>
+        </div><p class="tb-sub">Tap a seat to sit there. Anyone who doesn’t pick gets a free seat in play.</p></section>${CHANGE_GAME_HTML}<div class="tb-go"><p><span class="tb-next">Three Thirteen</span><span class="tb-status"><b class="pc-nw">Sam</b> is ready. Starting in 12 seconds.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>`,
+        parts: [
+          { label: 'Heading', sel: '.gs-title', text: [['Name', 'span']] },
+          TAG_PART,
+          { label: 'Section headings', sel: '.tb-seats .pc-h3', text: [['Words', '']] },
+          { label: 'How many players', sel: '.tb-count .pc-btn', text: [['Number', '']], corner: '' },
+          { label: 'Lines under the choices', sel: '.tb-sub', text: [['Words', '']] },
+          { label: 'Seats', sel: '.tb-seat', text: [['Name', '.pc-nm'], ['Note', 'small']], corner: '' },
+          { label: 'Change game', sel: '[data-act="change"]', text: [['Words', '']], corner: '' },
+          { label: 'Strip, counting down', sel: '.tb-go', text: [['Game', '.tb-next'], ['Countdown', '.tb-status']], corner: '' },
+          { label: 'I’m ready', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+    ],
+  },
+  {
     title: 'Sheets and strips',
     specs: [
       {
@@ -795,6 +896,54 @@ GROUPS.push(
           { label: 'Your own tag', sel: '.pc-tag.is-editable', text: [['Name', '.pc-nm'], ['Note', '.pc-note']], corner: '' },
           { label: 'Game sounds and each person you hear', sel: '.sound-row', text: [['Label', '.sound-name']] },
           { label: 'Cuts between parts', sel: '.sheet-part', corner: '::before' },
+        ],
+      },
+      {
+        title: 'The invite sheet',
+        about: 'From the + tag or the menu: a felt sheet with its title (Subheading), a box for their name, Send the invite, and the table code (Subheading, spaced out).',
+        from: copiedFrom('index.html (#invite)'),
+        copied: true,
+        stage: 'ds-baize is-flush',
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet" role="dialog" aria-label="Invite someone">
+          <h2 class="pc-h2">Invite someone</h2>
+          <p>Send them a link. When they open it, they come straight to this table.</p>
+          <div class="pc-field">
+            <label for="ds-invite-name">Their name <span class="pc-small">(you can leave it blank)</span></label>
+            <input id="ds-invite-name" class="pc-input" maxlength="15" placeholder="Like Penny" autocomplete="off" />
+          </div>
+          <p class="pc-small sheet-note">With a name, it’s filled in for them, so they just tap Join.</p>
+          <button class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Send the invite</button>
+          <p class="invite-code">Or tell them the table code: <b>BCDFGH</b></p>
+          <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Done</button>
+        </div></div>`,
+        parts: [
+          { label: 'Sheet', sel: '.sheet', text: [['Words', ':scope > p:not(.pc-small)'], ['Small print', '.pc-small']], corner: '' },
+          { label: 'Title', sel: '.sheet .pc-h2', text: [['Words', '']] },
+          { label: 'Label by the box', sel: '.pc-field label', text: [['Words', '']] },
+          { label: 'Box', sel: '.pc-input', text: [['Words', '']], corner: '' },
+          { label: 'Buttons', sel: '.sheet .pc-btn', text: [['Words', '']], corner: '' },
+          { label: 'Table code', sel: '.invite-code b', text: [['Letters', '']] },
+        ],
+      },
+      {
+        title: 'Game Rules',
+        about: 'From the menu in a game, or Game Rules on Game Choice’s card: short parts, each with a bold heading (Text) on its own line, then its sentences and lists.',
+        from: `The rules are GAME_RULES in gameRules.ts. ${copiedFrom('index.html (#help)')}`,
+        copied: true,
+        stage: 'ds-baize is-flush',
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet has-top help-sheet" role="dialog" aria-label="How to play Hearts">
+          <div class="sheet-top"><h2 class="pc-h3">How to play Hearts</h2><button class="pc-btn pc-btn-plain" type="button">Close</button></div>
+          <div class="sheet-body">
+            <div id="help-body">${GAME_RULES.hearts}</div>
+            <p class="pc-small">On a keyboard: Enter for messages, M for game sounds, F for full screen, Esc for the menu.</p>
+          </div>
+        </div></div>`,
+        parts: [
+          { label: 'Sheet', sel: '.sheet', text: [['Small print', '.sheet-body > .pc-small']], corner: '' },
+          { label: 'Kraft header', sel: '.sheet-top', text: [['Title', '.pc-h3']], corner: '' },
+          { label: 'Close', sel: '.sheet-top .pc-btn', text: [['Words', '']], corner: '' },
+          { label: 'Part headings', sel: '#help-body', text: [['Words', 'h3']] },
+          { label: 'Sentences and lists', sel: '#help-body', text: [['Words', 'p, li']] },
         ],
       },
       {
@@ -848,7 +997,7 @@ GROUPS.push(
     specs: [
       {
         title: 'A small score sheet',
-        about: 'One row per player, you first: the name with all the room it needs, the points each hand scored, then a bold Total. A name is one line of Text and is never shrunk; one too long for its column ends in “…”. The word (“Hand” or “Round”) is written once, over the names, and each column is headed by its number alone. The hand just ended is darker. Phones show the last 3 hands.',
+        about: 'One row per player, you first: the name with all the room that’s left, the points each hand scored, then a bold Total. A name is one line of Text and is never shrunk; one too long for its column ends in “…”. The word (“Hand” or “Round”) is written once, over the names, and each column is headed by its number alone. The hand just ended is darker. Phones show the last 3 hands.',
         from: 'Built by scoreSheetHtml() and seatRows() in scoreSheet.ts; the sheet around it is copied from heartsView.ts.',
         copied: true,
         stage: 'ds-baize',
@@ -879,6 +1028,100 @@ GROUPS.push(
           { label: 'Points', sel: '.ht-sheet td.ht-h', text: [['Numbers', '']] },
           { label: 'Totals', sel: '.ht-sheet td.ht-tot', text: [['Numbers', '']] },
         ],
+      },
+    ],
+  },
+  {
+    title: 'A game’s own controls',
+    specs: [
+      {
+        title: 'Spades: your bid',
+        about: 'In the middle of the table while you bid: the question (Strong, near-white on the green) over Nil and 1 to 13. Here at each design’s own size: a phone held upright (rows of five, Nil two wide), a phone on its side, and a tablet or computer on its side.',
+        from: `Built by bidButtonsHtml() in spadesView.ts. ${copiedFrom('spadesView.ts (the question and where the buttons go)')}`,
+        copied: true,
+        stage: 'ds-baize',
+        wide: true,
+        html: `<div class="ds-row is-top">${(['small-upright', 'small-sideways', 'large-sideways'] as const)
+          .map((d) => `<div class="ds-bids" data-design="${d}"><p class="ct-status">How many tricks will you take?</p><div class="ct-bids">${bidButtonsHtml(false)}</div></div>`)
+          .join('')}</div>`,
+        parts: [
+          { label: 'The question', sel: '.ct-status', text: [['Words', '']] },
+          { label: 'Bids, phone upright', sel: '[data-design="small-upright"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
+          { label: 'Bids, phone on its side', sel: '[data-design="small-sideways"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
+          { label: 'Bids, tablet or computer', sel: '[data-design="large-sideways"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Jigsaw: how many pieces',
+        about: 'On Jigsaw’s Game Setup: one row, all the same width (at most 80), so all six fit on a 360 px phone. The picked one is cobalt; one the picture is too small for is greyed out.',
+        from: copiedFrom('jigsawView.ts (renderSetup)'),
+        copied: true,
+        stage: 'paper-paper',
+        html: `<div class="lobby-paper"><section class="pz-part"><h2 class="pc-h3">How many pieces?</h2><div class="pz-counts">${PIECE_COUNTS.map(
+          (n) => `<button type="button" class="pz-btn${n === 50 ? ' picked' : ''}"${n === 500 ? ' disabled' : ''}>${n}</button>`,
+        ).join('')}</div></section></div>`,
+        parts: [
+          { label: 'Heading', sel: '.pz-part .pc-h3', text: [['Words', '']] },
+          { label: 'A count', sel: '.pz-counts .pz-btn:not(.picked):not(:disabled)', text: [['Number', '']], corner: '' },
+          { label: 'Picked', sel: '.pz-counts .pz-btn.picked', text: [['Number', '']], corner: '' },
+          { label: 'Too many for the picture', sel: '.pz-counts .pz-btn:disabled', text: [['Number', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Jigsaw: the tools',
+        about: 'A strip of cream felt along the bottom of the table: Picture (pressed here, so it’s cobalt), Edges, Tidy and Fit; Magnifier only on a touch screen, and ＋ and － only with a mouse, so which show depends on this device. On a phone they share one row.',
+        from: copiedFrom('jigsawView.ts (the table)'),
+        copied: true,
+        // (Flush at the sides, so on a phone the strip has about a phone's width, as in the game.)
+        stage: 'ds-dove is-flush',
+        style: 'padding-block: 22px',
+        wide: true,
+        html: `<div class="pz-tools">
+          <button class="pz-btn" type="button" aria-pressed="true">Picture</button>
+          <button class="pz-btn" type="button" aria-pressed="false">Edges</button>
+          <button class="pz-btn pz-touch" type="button" aria-pressed="false">Magnifier</button>
+          <button class="pz-btn" type="button">Tidy</button>
+          <button class="pz-btn" type="button" aria-label="Fit the table on screen">Fit</button>
+          <button class="pz-btn pz-zoom" type="button" aria-label="Zoom in">＋</button>
+          <button class="pz-btn pz-zoom" type="button" aria-label="Zoom out">－</button>
+        </div>`,
+        parts: [
+          { label: 'Strip', sel: '.pz-tools', corner: '' },
+          { label: 'Tools', sel: '.pz-tools .pz-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Tanks: the controls',
+        about: 'One strip of cream felt along the bottom on every device: move (from level 4), the turret with its angle, power, and Fire (tomato; sunflower while it says Drop, in the helicopter). The marks and Fire are Subheading, the readings Strong, their labels Note. On a phone held sideways the strip runs down the right edge instead. (Tanks is played with a phone on its side, so on a phone held upright this stage scrolls sideways.)',
+        from: copiedFrom('index.html (#touch)'),
+        copied: true,
+        stage: 'ds-air',
+        wide: true,
+        html: `<div class="ds-col ds-touch">
+          <div class="touch">
+            <div class="cs-group"><button class="tbtn" type="button" aria-label="Move left">◀</button><button class="tbtn" type="button" aria-label="Move right">▶</button></div>
+            <div class="cs-group"><button class="tbtn" type="button" aria-label="Turret left">⟲</button><div class="cs-read"><span class="aim-label">Angle</span><span>60°</span></div><button class="tbtn" type="button" aria-label="Turret right">⟳</button></div>
+            <div class="cs-group"><button class="tbtn held" type="button" aria-label="Less power">−</button><div class="cs-read"><span class="aim-label">Power</span><span>55%</span></div><button class="tbtn" type="button" aria-label="More power">+</button></div>
+            <button class="tbtn fire" type="button">Fire</button>
+          </div>
+          <div class="touch"><button class="tbtn fire drop" type="button">Drop</button></div>
+        </div>`,
+        parts: [
+          { label: 'Strip', sel: '.touch', corner: '' },
+          { label: 'Move, turret and power', sel: '.touch .tbtn:not(.fire)', text: [['Marks', '']], corner: '' },
+          { label: 'Readings', sel: '.cs-read', text: [['Label', '.aim-label'], ['Reading', 'span:last-child']] },
+          { label: 'Fire and Drop', sel: '.touch .tbtn.fire', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Cards over a game',
+        about: 'Cream felt held up over the dimmed game, its words Subheading: Tanks on a computer window too narrow for its controls, and a game that needs the phone on its side (Tanks, River Game) on a phone held upright. Reconnecting… is the same card.',
+        from: copiedFrom('index.html (#narrow, #rotate)'),
+        copied: true,
+        stage: 'ds-air is-flush',
+        wide: true,
+        html: '<div class="ds-row is-top ds-overlays"><div class="overlay narrow"><div class="overlay-card">Make this window wider to play</div></div><div class="overlay rotate"><div class="overlay-card">Turn your screen sideways to play</div></div></div>',
+        parts: [{ label: 'Card', sel: '.overlay-card', text: [['Words', '']], corner: '' }],
       },
     ],
   },
@@ -1105,10 +1348,11 @@ function pageHtml() {
 // ------------------------------------------------------------------ measuring the page
 
 let pageResults: Measured[] = [];
-let phoneResults: Measured[] = [];
+/** Each phone's readouts, by its iframe's id. */
+const phoneResults: Record<string, Measured[]> = {};
 
 function showCount() {
-  const all = [...pageResults, ...phoneResults].filter(counted);
+  const all = [...pageResults, ...Object.values(phoneResults).flat()].filter(counted);
   const on = all.filter(isOn).length;
   document.getElementById('ds-count')!.textContent = `${on} of ${all.length} pieces on the lists`;
 }
@@ -1119,7 +1363,7 @@ function measurePage() {
   for (const el of document.querySelectorAll<HTMLElement>('[data-corner]')) el.textContent = fmt(lists.corner[CORNERS.findIndex((k) => k.token === el.dataset.corner)].px);
   pageResults = [];
   ALL_SPECS.forEach((s, i) => {
-    if (s === PHONE_SPEC) return;
+    if (Object.values(FRAMES).includes(s)) return;
     const spec = document.querySelector<HTMLElement>(`[data-spec="${i}"]`)!;
     const stage = spec.querySelector<HTMLElement>('.ds-stage')!;
     s.after?.(stage);
@@ -1130,10 +1374,10 @@ function measurePage() {
   showCount();
 }
 
-function showPhone() {
-  const i = ALL_SPECS.indexOf(PHONE_SPEC);
+function showPhone(id: string) {
+  const i = ALL_SPECS.indexOf(FRAMES[id]);
   const box = document.querySelector<HTMLElement>(`[data-spec="${i}"] .ds-readout`);
-  if (box) box.innerHTML = phoneResults.map(partHtml).join('');
+  if (box) box.innerHTML = phoneResults[id].map(partHtml).join('');
   showCount();
 }
 
@@ -1152,9 +1396,9 @@ function onResize(run: () => void) {
 
 async function buildPage() {
   addEventListener('message', (e: MessageEvent) => {
-    if (e.origin !== location.origin || e.data?.ds !== 'phone') return;
-    phoneResults = e.data.parts as Measured[];
-    showPhone();
+    if (e.origin !== location.origin || e.data?.ds !== 'phone' || !(e.data.id in FRAMES)) return;
+    phoneResults[e.data.id] = e.data.parts as Measured[];
+    showPhone(e.data.id);
   });
   copyAllStates();
   document.body.insertAdjacentHTML('beforeend', pageHtml());
@@ -1227,7 +1471,7 @@ async function buildPhone() {
   const send = () => {
     fitSeatText(root);
     const lists = readLists();
-    parent.postMessage({ ds: 'phone', parts: PHONE_PARTS.map((p) => measure(document, p, lists)) }, location.origin);
+    parent.postMessage({ ds: 'phone', id: query.get('id'), parts: PHONE_PARTS.map((p) => measure(document, p, lists)) }, location.origin);
   };
   send();
   onResize(send);

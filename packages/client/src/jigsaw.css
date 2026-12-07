@@ -136,7 +136,7 @@
 #game .pz-btn[aria-pressed='true'] {
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 /* A size the picked picture is too small for: greyed out. */
 #game .pz-btn:disabled {
@@ -246,7 +246,7 @@
   width: 44px;
   padding: 0;
   border-radius: var(--radius);
-  color: #fff;
+  color: rgb(var(--light));
 }
 
 .pz-play {
@@ -614,7 +614,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--c);
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px rgb(var(--light));
   transition: scale 0.15s;
 }
 .pz-cursor span {
@@ -623,17 +623,19 @@
   top: -10px;
   white-space: nowrap;
   font: 800 13px/1.5 var(--font);
-  color: #112875;
-  /* A paper-coloured edge all round, readable on the table and on pieces. */
+  color: var(--ink);
+  /* A near-white edge all round (the words-on-a-table near-white), readable on the table and on
+     pieces. */
+  --halo: color-mix(in oklab, var(--table-words) 95%, transparent);
   text-shadow:
-    -1.5px -1.5px 0 rgb(255 252 245 / 0.95),
-    1.5px -1.5px 0 rgb(255 252 245 / 0.95),
-    -1.5px 1.5px 0 rgb(255 252 245 / 0.95),
-    1.5px 1.5px 0 rgb(255 252 245 / 0.95),
-    0 -2px 0 rgb(255 252 245 / 0.95),
-    0 2px 0 rgb(255 252 245 / 0.95),
-    -2px 0 0 rgb(255 252 245 / 0.95),
-    2px 0 0 rgb(255 252 245 / 0.95);
+    -1.5px -1.5px 0 var(--halo),
+    1.5px -1.5px 0 var(--halo),
+    -1.5px 1.5px 0 var(--halo),
+    1.5px 1.5px 0 var(--halo),
+    0 -2px 0 var(--halo),
+    0 2px 0 var(--halo),
+    -2px 0 0 var(--halo),
+    2px 0 0 var(--halo);
 }
 .pz-cursor.talking i {
   scale: 1.2;
@@ -684,8 +686,8 @@
   background-size: calc(var(--paper-size) * var(--felt-zoom, 1));
   background-position: var(--felt-x, 0px) var(--felt-y, 0px);
   --pz-area: rgb(var(--shade) / 0.025);
-  --pz-frame: #e9dac4;
-  --pz-frame-img: url('/art/felt/paper.webp');
+  --pz-frame: var(--paper);
+  --pz-frame-img: var(--paper-img);
 }
 /* While the puzzle picker (Jigsaw's Game Setup) is up, the screen is Game Setup's cream felt,
    under the bar too, as between games. */

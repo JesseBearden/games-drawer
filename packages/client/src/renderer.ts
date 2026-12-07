@@ -1,7 +1,7 @@
-import { barrelTip, HELI_TANK_OFFSET, levelsForKill, spreadReady, spreadSize, TANK_COLORS, type GameConfig } from '@tank/shared';
+import { barrelTip, HELI_TANK_OFFSET, levelsForKill, spreadReady, spreadSize, type GameConfig } from '@tank/shared';
 import type { Camera } from './camera';
 import type { Sprites } from './sprites';
-import { colorCss, shade } from './html';
+import { colorCss, light, named, shade, tint } from './html';
 import type { ClientTank, Effect, GameState } from './state';
 
 /** How many pixels the screen shakes, `t` of the way through a nuke. None with Reduce motion on. */
@@ -34,7 +34,7 @@ export class Renderer {
   ) {
     this.ctx = canvas.getContext('2d')!;
     // Felt mountains behind the battlefield, in slate blues: pale far away, deeper nearer.
-    this.far = mountains(cfg.worldWidth * 1.3, 520, 3, sprites.paper.mist, 'rgba(255, 255, 255, 0.08)', 0.55);
+    this.far = mountains(cfg.worldWidth * 1.3, 520, 3, sprites.paper.mist, light(0.08), 0.55);
     this.near = mountains(cfg.worldWidth * 1.15, 460, 9, sprites.paper.slate, null, 0.7);
     // The sky's pattern comes from a canvas copy of the felt, never the <img> itself: an image
     // pattern next to the canvases drawn each frame (hills, terrain, tanks) makes Chrome draw the
@@ -107,14 +107,14 @@ export class Renderer {
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // Sky: a sheet of muted blue felt (shown at half its pixels, like the page's felt), washed a touch lighter.
-    ctx.fillStyle = '#a3bfd9';
+    ctx.fillStyle = named('air');
     ctx.fillRect(0, 0, vw, vh);
     if (this.skyPattern) {
       this.skyPattern.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
       ctx.fillStyle = this.skyPattern;
       ctx.fillRect(0, 0, vw, vh);
     }
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillStyle = light(0.12);
     ctx.fillRect(0, 0, vw, vh);
 
     // World transform
@@ -177,7 +177,7 @@ export class Renderer {
     }
     if (cam.y + this.viewH / S > H2) {
       // Below the map: the deepest ground (charcoal felt) carries on, faded past the sides too.
-      ctx.fillStyle = '#3e3d43';
+      ctx.fillStyle = named('charcoal');
       ctx.fillRect(0, H2, W2, 3000);
       ctx.globalAlpha = 0.55;
       ctx.fillRect(-W2, H2, W2, 3000);
@@ -224,7 +224,7 @@ export class Renderer {
         for (let i = 1; i < sh.trail.length; i++) {
           const a = sh.trail[i - 1];
           const b = sh.trail[i];
-          ctx.strokeStyle = `rgba(239, 89, 67, ${(i / sh.trail.length) * 0.6})`;
+          ctx.strokeStyle = tint('card-red-light', (i / sh.trail.length) * 0.6);
           ctx.lineWidth = (1 + (i / sh.trail.length) * 2.5) / Math.max(0.6, S);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -363,11 +363,11 @@ export class Renderer {
     for (const { t, x, y, label, tag, lw, tw } of placed) {
       const p = { x, y };
       const lx = p.x - tw / 2;
-      // Ink on a paper-coloured edge: readable on the sky and on the hills.
+      // Ink on a near-white edge (--table-words): readable on the sky and on the hills.
       ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(255, 252, 245, 0.95)';
+      ctx.strokeStyle = tint('table-words', 0.95);
       ctx.strokeText(label, lx, p.y);
-      ctx.fillStyle = '#112875';
+      ctx.fillStyle = named('ink');
       ctx.fillText(label, lx, p.y);
       if (tag) {
         // Bounty: ink on a sunflower edge.
@@ -375,7 +375,7 @@ export class Renderer {
         ctx.lineWidth = 5;
         ctx.strokeStyle = '#ffcb2d';
         ctx.strokeText(tag, lx + lw / 2, p.y);
-        ctx.fillStyle = '#112875';
+        ctx.fillStyle = named('ink');
         ctx.fillText(tag, lx + lw / 2, p.y);
         ctx.textAlign = 'center';
       }
@@ -384,21 +384,21 @@ export class Renderer {
         const bx = lx - lw / 2 - 12;
         for (let i = 0; i < 3; i++) {
           const h = 5 + 6 * Math.abs(Math.sin(now / 140 + i * 1.3));
-          ctx.fillStyle = 'rgba(255, 252, 245, 0.95)';
+          ctx.fillStyle = tint('table-words', 0.95);
           ctx.fillRect(bx + i * 4 - 1, p.y - labelSize * 0.4 - h / 2 - 1, 4, h + 2);
           ctx.fillStyle = '#103db6';
           ctx.fillRect(bx + i * 4, p.y - labelSize * 0.4 - h / 2, 2.5, h);
         }
       }
       if (t.info.id === g.myTankId) {
-        // Your tank: a cobalt chevron on a paper edge (doesn't rely on the tank's colour).
+        // Your tank: a cobalt chevron on a near-white edge (doesn't rely on the tank's colour).
         const cy = p.y - labelSize - 4 + Math.sin(now / 220) * 2;
         ctx.beginPath();
         ctx.moveTo(p.x - 8, cy - 5);
         ctx.lineTo(p.x, cy + 3);
         ctx.lineTo(p.x + 8, cy - 5);
         ctx.lineWidth = 7;
-        ctx.strokeStyle = 'rgba(255, 252, 245, 0.95)';
+        ctx.strokeStyle = tint('table-words', 0.95);
         ctx.lineCap = 'round';
         ctx.stroke();
         ctx.lineWidth = 3.5;
@@ -431,7 +431,7 @@ export class Renderer {
       ctx.globalAlpha = 1 - t * t;
       ctx.font = `800 18px 'Atkinson Hyperlegible Next', system-ui, sans-serif`;
       ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(17, 40, 117, 0.85)';
+      ctx.strokeStyle = tint('ink', 0.85);
       ctx.strokeText(e.text, p.x, p.y - 30 * t);
       ctx.fillStyle = e.color;
       ctx.fillText(e.text, p.x, p.y - 30 * t);
@@ -470,7 +470,7 @@ export class Renderer {
     // White-out peaks as the server swaps in the new terrain (about 45% through), then fades.
     const white = t < 0.3 ? 0 : t < 0.45 ? (t - 0.3) / 0.15 : Math.max(0, 1 - (t - 0.45) / 0.55);
     if (white > 0) {
-      ctx.fillStyle = `rgba(255, 250, 235, ${white})`;
+      ctx.fillStyle = tint('card', white);
       ctx.fillRect(0, 0, vw, vh);
     }
   }
@@ -484,7 +484,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a);
-    ctx.fillStyle = TANK_COLORS[t.info.color]?.css ?? '#fff';
+    ctx.fillStyle = colorCss(t.info.color);
     ctx.strokeStyle = 'rgba(20, 16, 50, 0.9)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -538,7 +538,7 @@ export class Renderer {
 
     // Local tank: soft ground glow so it stands out without relying on colour.
     if (isMe) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillStyle = light(0.28);
       ctx.beginPath();
       ctx.ellipse(t.x, t.y - 2, 26, 7, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -607,7 +607,7 @@ export class Renderer {
       const dx = Math.cos(angle * DEG);
       const dy = -Math.sin(angle * DEG);
       ctx.setLineDash([4 / S, 5 / S]);
-      ctx.strokeStyle = 'rgba(17, 40, 117, 0.7)';
+      ctx.strokeStyle = tint('ink', 0.7);
       ctx.lineWidth = 2 / S;
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
@@ -687,7 +687,7 @@ function mountains(width: number, height: number, seed: number, paper: HTMLImage
   ctx.shadowColor = shade(0.3);
   ctx.shadowBlur = 12;
   ctx.shadowOffsetY = -2;
-  ctx.fillStyle = pattern ?? '#8ea6c0';
+  ctx.fillStyle = pattern ?? named('air');
   ctx.fill();
   ctx.restore();
   if (wash) {
@@ -698,7 +698,7 @@ function mountains(width: number, height: number, seed: number, paper: HTMLImage
   // The felt's top edge catches a little light.
   ctx.beginPath();
   pts.forEach((y, i) => (i ? ctx.lineTo(i * 6, y + 2) : ctx.moveTo(0, y + 2)));
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeStyle = light(0.22);
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
   ctx.stroke();

@@ -194,7 +194,7 @@
 }
 
 .overlay-card {
-  border-radius: 18px;
+  border-radius: var(--corner-l);
   padding: 18px 20px;
   max-height: 100%;
   overflow: auto;
@@ -215,7 +215,7 @@
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   color: var(--ink);
   box-shadow: var(--lift-3);
-  font: 800 1.4rem var(--font);
+  font: 800 var(--type-sub) var(--font);
 }
 
 /* The "turn sideways" card covers the bar (Tanks can't be played upright), but never the Menu, a
@@ -327,7 +327,7 @@
 :is(#menu, #chat) .seg button.active {
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 
 .menu-muted {
@@ -442,7 +442,7 @@
   height: 4px;
   border-radius: var(--corner-round);
   background: rgb(var(--shade) / 0.1);
-  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(var(--light) / 0.35);
 }
 .menu-fullscreen {
   display: grid;
@@ -488,13 +488,13 @@
   height: 14px;
   border-radius: 7px;
   background: linear-gradient(to right, var(--cobalt) var(--fill, 80%), rgb(var(--shade) / 0.1) var(--fill, 80%));
-  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(var(--light) / 0.35);
 }
 .sound-row input[type='range']::-moz-range-track {
   height: 14px;
   border-radius: 7px;
   background: rgb(var(--shade) / 0.1);
-  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(var(--light) / 0.35);
 }
 .sound-row input[type='range']::-moz-range-progress {
   height: 14px;
@@ -575,7 +575,7 @@
 }
 
 .chat-log .only-you {
-  color: #ffb3bd;
+  color: var(--blush);
   font-style: italic;
 }
 
@@ -637,7 +637,7 @@
   border-radius: var(--radius) var(--corner-s) var(--radius) var(--radius);
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 #game .chat-log li.mine .who {
   display: none;
@@ -646,7 +646,7 @@
   justify-content: flex-end;
 }
 #game .chat-log li.mine .time {
-  color: rgb(255 255 255 / 0.8);
+  color: rgb(var(--light) / 0.8);
 }
 #game .chat-log li.system .msg-text {
   display: inline;
@@ -702,7 +702,7 @@
 #game .chat-filter-btn[aria-expanded='true'] {
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 #game .chat-head {
   padding: calc(var(--safe-t)) 0 6px;

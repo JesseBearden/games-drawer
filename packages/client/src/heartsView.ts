@@ -57,23 +57,20 @@ export function notePx() {
 /**
  * The name tags around a card table: names and scores on one line. Long ones shrink to fit, to
  * Note at the least (then end in "…"). The other players' tags share one size, the smallest that
- * fits, so side by side they match; your own tag sizes itself. `scale`: how much the table is
- * enlarged on screen (Mahjong scales its table to fit). `least`: smallest sizes other than Note,
- * for a table not on DESIGN.md's lists yet (Mahjong).
+ * fits, so side by side they match; your own tag sizes itself.
  */
-export function fitSeatText(root: HTMLElement, scale = 1, least?: { name: number; score: number }) {
-  const note = least ? 0 : notePx();
-  const floor = least ?? { name: note, score: note };
-  for (const [sel, minPx] of [['.ht-nm', floor.name], ['.ht-score', floor.score]] as const) {
+export function fitSeatText(root: HTMLElement) {
+  const note = notePx();
+  for (const sel of ['.ht-nm', '.ht-score']) {
     const mine = root.querySelector<HTMLElement>(`.ht-pos-0 ${sel}`);
-    if (mine) fitOneLine(mine, minPx, scale);
-    fitTogether([1, 2, 3].flatMap((p) => [...root.querySelectorAll<HTMLElement>(`.ht-pos-${p} ${sel}`)]), minPx, scale);
+    if (mine) fitOneLine(mine, note);
+    fitTogether([1, 2, 3].flatMap((p) => [...root.querySelectorAll<HTMLElement>(`.ht-pos-${p} ${sel}`)]), note);
   }
 }
 
 /** Fits each line, then gives them all the smallest size any of them needed. */
-function fitTogether(els: HTMLElement[], minPx: number, scale = 1) {
-  for (const el of els) fitOneLine(el, minPx, scale);
+function fitTogether(els: HTMLElement[], minPx: number) {
+  for (const el of els) fitOneLine(el, minPx);
   const least = Math.min(...els.map((el) => parseFloat(getComputedStyle(el).fontSize)));
   if (Number.isFinite(least)) for (const el of els) el.style.fontSize = `${least}px`;
 }

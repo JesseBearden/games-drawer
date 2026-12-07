@@ -75,7 +75,7 @@
 #game .mahjong-view .mj-t {
   --w: var(--dw, 26px);
   /* The tile's back, showing as a sliver under its face. */
-  --edge: #22308a;
+  --edge: var(--mahjong-back);
   --deep: calc(var(--w) * 0.09);
   position: relative;
   display: inline-block;
@@ -97,7 +97,7 @@
 }
 /* Face down: the blue back on a cream edge. */
 #game .mahjong-view .mj-back {
-  --edge: #e2d4b6;
+  --edge: var(--mahjong-edge);
 }
 #game .mahjong-view .mj-mini {
   --w: 18px;
@@ -234,7 +234,7 @@
   height: 1.45em;
   border-radius: 50%;
   background: var(--ink);
-  color: #fffdf7;
+  color: var(--table-words);
   font-size: 0.8em;
   font-weight: 800;
   text-shadow: none;
@@ -252,7 +252,7 @@
 #game .mahjong-view .ht-seat.turn[data-felt] {
   --ring-w: 5px;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 1px 0 rgb(var(--light) / 0.22),
     inset 0 -1px 1px 0 rgb(var(--shade) / 0.12),
     0 0 1px 0.4px var(--fuzz),
     0 1px 1.5px 0 rgb(var(--shade) / 0.4),
@@ -518,7 +518,7 @@
 /* Words straight on the green: near-white. */
 #game .mahjong-view .mj-note {
   margin: 0;
-  color: #fffdf7;
+  color: var(--table-words);
   font-weight: 800;
   font-size: 0.9375rem;
   text-shadow: 0 -1px 0 rgb(var(--shade) / 0.5);
@@ -584,7 +584,7 @@
   flex-direction: column;
 }
 #game .mahjong-view .mj-side i {
-  --edge: #e2d4b6;
+  --edge: var(--mahjong-edge);
   display: block;
   width: var(--ws);
   height: var(--deep-t);
@@ -706,7 +706,7 @@
   filter: drop-shadow(0 2px 2px rgb(var(--shade) / 0.5));
 }
 #game .mahjong-view .mj-die rect {
-  fill: #fffdf6;
+  fill: var(--table-words);
 }
 #game .mahjong-view .mj-die circle {
   fill: var(--ink);

@@ -35,7 +35,8 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   felt mock) at whatever strength it needs; no other shadow colour is typed in by hand (user,
   2026-11-27: one type of shadow; 2026-12-06: "We should use just one shadow color"). That goes
   for what's drawn on a canvas too (Jigsaw's pieces, Tanks' hills, River Game): `shade()` in
-  `html.ts` reads `--shade`. A piece sits at one of five heights:
+  `html.ts` reads `--shade`. The light is `--light` the same way (pure white at a strength: a lit
+  top edge, the lip under pressed words; `light()` on a canvas). A piece sits at one of five heights:
   - **Laid down** (`--laid`): felt that isn't a button (user, 2026-11-22): name tags, taken
     seats, messages, status and score chips, the strips that hold buttons, the clip card on Game
     Choice, the little green table on Game Setup. A thin piece of felt lying on what's under it:
@@ -104,8 +105,9 @@ exactly one thing, so nobody has to guess.
 | Tomato | Something is off: mic muted, unread messages, mic blocked, leaving |
 
 The rest: paper (cream, the page), white, mat (grey), the green card table (`--baize`), dove
-(the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass, and River
-Game's two waters, river (the shallows) and deep (the channel). The exact
+(the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass, River
+Game's two waters, river (the shallows) and deep (the channel), and Tanks' battlefield, air (its
+sky) and charcoal (the deepest ground). The exact
 colours are the user's swatch sheet, in `felt.css`; `/felt-swatches.html` on the dev server lays
 ours out like it. Add a colour when something needs it; each one needs its own felt sheet (see
 "Where things live").
@@ -148,7 +150,7 @@ ours out like it. Add a colour when something needs it; each one needs its own f
   - Suits are classic red and black.
   - **Backs are the user's felt card backs**: 30 of them, `public/art/backs/back-01` to
     `back-30.webp`. A game picks one at random for the whole table, a new one each new game
-    (`CARD_BACK_COUNT`); maybe a chooser later. Each picture is cut tight to its card, with no
+    (`CARD_BACK_COUNT`). Each picture is cut tight to its card, with no
     see-through border, so a pile is exactly the size of a face-up card beside it and sits square
     on its place (user, 2026-12-05: the pile looked smaller than the card next to it, and off
     centre). `scripts/card-backs.cjs` cuts all 30 from the two sheets in `scripts/art/`; a new
@@ -161,7 +163,11 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 - **Illustrations** can use any colours they need, like skin tones.
 - **A colour is used by its name** (user, 2026-11-27). Nothing is typed in as a hex or rgb value
   outside the palette in `felt.css`, apart from the black and white of a cut-out mask. Two
-  colours a hair apart are one colour: use the named one, or name it once if it's new.
+  colours a hair apart are one colour: use the named one, or name it once if it's new. Beside
+  the felts, `felt.css` names what isn't felt: ink and soft ink, `--table-words` (also the boxes
+  you type into), `--light`, `--shade`, the card stock, and the dominoes' and Mahjong tiles' own
+  colours (`--domino-…`, `--mahjong-…`). On a canvas, `named()`, `tint()`, `light()` and
+  `shade()` in `html.ts` read them.
 
 ## 3. Words
 
@@ -597,8 +603,8 @@ game's file, and so does anything where a game departs from these rules on purpo
   mark on each one that is off the lists.
 - **`packages/client/layouts.html`** (dev server only): the four-layouts test page (user,
   2026-12-01). It shows the real site four times, one per layout: a phone upright (360 × 560), a
-  phone on its side (700 × 360), a tablet upright (834 × 1112) and a computer (1280 × 800), each with
-  a chooser for other sizes. It is one player seen four ways: the computer frame holds the one
+  phone on its side (700 × 360), a tablet upright (834 × 1112) and a computer (1280 × 800), each
+  with a list of other sizes to try. It is one player seen four ways: the computer frame holds the one
   connection and the other three are fed the same messages, so a tap, a key or typed text in any
   frame counts once and shows in all four. The phone frames answer as touch screens and the large
   ones as mouse-only, whatever the computer has. The four are arranged however draws them biggest

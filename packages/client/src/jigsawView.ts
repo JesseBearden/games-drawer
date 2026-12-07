@@ -27,7 +27,7 @@ import {
 } from '@tank/shared';
 import { loupeZoom } from './loupe';
 import { getSession } from './net';
-import { colorCss, escapeHtml, shade } from './html';
+import { colorCss, escapeHtml, light, named, shade } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
 import { patchHtml } from './dom';
@@ -275,7 +275,6 @@ async function shrinkPhoto(file: File): Promise<Blob> {
 interface TableLook {
   area: string;
   frame: string;
-  edge: string;
   img: HTMLImageElement | null;
   pattern: CanvasPattern | null;
 }
@@ -908,12 +907,12 @@ export class JigsawTable implements View {
     g.restore();
     // A thin dark edge and a light one just inside, so pieces read as pieces.
     g.lineWidth = Math.max(1, short * 0.025);
-    g.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    g.strokeStyle = shade(0.5);
     g.stroke(path);
     g.save();
     g.clip(path);
     g.translate(short * 0.012, short * 0.012);
-    g.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    g.strokeStyle = light(0.28);
     g.lineWidth = Math.max(1, short * 0.018);
     g.stroke(path);
     g.restore();
@@ -942,7 +941,7 @@ export class JigsawTable implements View {
     g.shadowBlur = blur * ks;
     g.shadowOffsetX = away;
     g.shadowOffsetY = drop * ks;
-    g.fillStyle = '#000';
+    g.fillStyle = shade(1);
     g.fill(path);
     return { shadow, sp };
   }
@@ -1172,20 +1171,18 @@ export class JigsawTable implements View {
   }
 
   /**
-   * How the table under the pieces looks, from the page's styles: the felt look gives the frame
-   * a sheet of felt (--pz-frame-img) and the piece area a warm tint (--pz-area); the paper look
-   * gives neither, and the frame is cream paper.
+   * How the table under the pieces looks, from the page's styles (jigsaw.css): the frame is a
+   * sheet of paper felt (--pz-frame, --pz-frame-img) and the piece area a faint shade (--pz-area).
    */
   private look: TableLook | null = null;
 
   private tableLook() {
     if (this.look) return this.look;
     const css = getComputedStyle(this.canvas.closest('#game') ?? document.documentElement);
-    const area = css.getPropertyValue('--pz-area').trim() || 'rgba(17, 40, 117, 0.06)';
-    const frame = css.getPropertyValue('--pz-frame').trim();
-    const edge = css.getPropertyValue('--pz-frame-edge').trim() || 'rgba(17, 40, 117, 0.4)';
+    const area = css.getPropertyValue('--pz-area').trim() || shade(0.025);
+    const frame = css.getPropertyValue('--pz-frame').trim() || named('paper');
     const url = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(css.getPropertyValue('--pz-frame-img'))?.[1] ?? null;
-    const look: TableLook = { area, frame, edge, img: null, pattern: null };
+    const look: TableLook = { area, frame, img: null, pattern: null };
     if (url) {
       const img = new Image();
       img.onload = () => {
@@ -1285,56 +1282,45 @@ export class JigsawTable implements View {
     const s = this.state!;
     const b = tableBounds(s.width, s.height, s.cols, s.rows);
     // On the table (the page shows through): the area pieces can go a shade darker, and the
-    // frame where the finished picture goes: sunken cream felt (felt look), or cream paper with a
-    // dashed ink edge.
+    // frame where the finished picture goes, sunken paper felt.
     const look = this.tableLook();
     ctx.fillStyle = look.area;
     ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
-    if (look.frame) {
-      // A patch of cream felt set a touch below the table: its texture tied to the board (the
-      // same size as the cloth at the whole-table view).
-      const t = 0.5 / this.fitScale();
-      look.pattern?.setTransform(new DOMMatrix([t, 0, 0, t, 0, 0]));
-      // Not quite opaque (invisible to the eye): only pieces are drawn fully opaque, which is how
-      // the browser tests find them on the canvas.
+    // A patch of cream felt set a touch below the table: its texture tied to the board (the
+    // same size as the cloth at the whole-table view).
+    const t = 0.5 / this.fitScale();
+    look.pattern?.setTransform(new DOMMatrix([t, 0, 0, t, 0, 0]));
+    // Not quite opaque (invisible to the eye): only pieces are drawn fully opaque, which is how
+    // the browser tests find them on the canvas.
+    ctx.save();
+    ctx.globalAlpha = 0.97;
+    ctx.fillStyle = look.frame;
+    ctx.fillRect(0, 0, s.width, s.height);
+    ctx.restore();
+    if (look.pattern) {
+      // The felt's grain on top, keeping the frame's own (not quite opaque) alpha.
       ctx.save();
-      ctx.globalAlpha = 0.97;
-      ctx.fillStyle = look.frame;
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = look.pattern;
       ctx.fillRect(0, 0, s.width, s.height);
       ctx.restore();
-      if (look.pattern) {
-        // The felt's grain on top, keeping the frame's own (not quite opaque) alpha.
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-atop';
-        ctx.fillStyle = look.pattern;
-        ctx.fillRect(0, 0, s.width, s.height);
-        ctx.restore();
-      }
-      // Sunken: the grey felt's edge casts a soft shadow just inside the frame, deepest along the
-      // top (light from above). A ring round the frame, clipped away, drops its shadow inward.
-      const m = 60 / zoom;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, s.width, s.height);
-      ctx.clip();
-      ctx.beginPath();
-      ctx.rect(-m, -m, s.width + 2 * m, s.height + 2 * m);
-      ctx.rect(0, 0, s.width, s.height);
-      ctx.shadowColor = shade(0.4);
-      ctx.shadowBlur = 6 * dpr;
-      ctx.shadowOffsetY = 2 * dpr;
-      ctx.fillStyle = shade(1);
-      ctx.fill('evenodd');
-      ctx.restore();
-    } else {
-      ctx.fillStyle = 'rgba(255, 252, 245, 0.8)';
-      ctx.fillRect(0, 0, s.width, s.height);
-      ctx.setLineDash([8 / zoom, 6 / zoom]);
-      ctx.strokeStyle = look.edge;
-      ctx.lineWidth = 2 / zoom;
-      ctx.strokeRect(0, 0, s.width, s.height);
-      ctx.setLineDash([]);
     }
+    // Sunken: the grey felt's edge casts a soft shadow just inside the frame, deepest along the
+    // top (light from above). A ring round the frame, clipped away, drops its shadow inward.
+    const m = 60 / zoom;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, s.width, s.height);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-m, -m, s.width + 2 * m, s.height + 2 * m);
+    ctx.rect(0, 0, s.width, s.height);
+    ctx.shadowColor = shade(0.4);
+    ctx.shadowBlur = 6 * dpr;
+    ctx.shadowOffsetY = 2 * dpr;
+    ctx.fillStyle = shade(1);
+    ctx.fill('evenodd');
+    ctx.restore();
     if (this.art.length !== s.pieces.length) return false;
     // A little extra room for the held piece's shadow.
     const margin = 30 / zoom;

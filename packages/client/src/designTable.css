@@ -352,7 +352,7 @@
 #game .hearts-view .ht-seat.turn[data-felt] {
   --ring-w: 5px;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 1px 0 rgb(var(--light) / 0.22),
     inset 0 -1px 1px 0 rgb(var(--shade) / 0.12),
     0 0 1px 0.4px var(--fuzz),
     0 1px 1.5px 0 rgb(var(--shade) / 0.4),

@@ -7,10 +7,10 @@
    colour and wash renderer.ts paints the sky with, lined up with the battlefield's top edge
    (which sits the bar's height down) so there's no seam. */
 #game[data-view='tanks'] {
-  --fc: #a3bfd9;
+  --fc: var(--air);
   background:
-    linear-gradient(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.12)),
-    #a3bfd9 url('/art/felt/air.webp') 0 calc(-48px - var(--safe-t)) / var(--paper-size);
+    linear-gradient(rgb(var(--light) / 0.12), rgb(var(--light) / 0.12)),
+    var(--air) var(--air-img) 0 calc(-48px - var(--safe-t)) / var(--paper-size);
 }
 
 #canvas {
@@ -328,7 +328,7 @@
 #game .tbtn.held {
   --fc: var(--cobalt);
   background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
   box-shadow: var(--lift-0);
 }
 /* Fire: the big tomato button. Spread ready and Drop: sunflower. Not the main button's cobalt, on
@@ -336,7 +336,7 @@
 #game .tbtn.fire {
   --fc: var(--tomato);
   background: var(--tomato) var(--tomato-img) 0 0 / var(--paper-size);
-  color: #fff;
+  color: rgb(var(--light));
 }
 #game .tbtn.fire:active {
   transform: translateY(2px);

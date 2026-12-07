@@ -10,8 +10,8 @@
          stylesheets (src/design.ts loads them in the site's order, with designTable.css for the
          older card table its name tags and phone frame sit on), with what each piece measures as
          built beside it. Not part of the build: vite.config.ts builds index.html
-         only. With ?frame=phone it draws a card table at a phone's size, for the iframe on the
-         page itself.
+         only. With ?frame=phone it draws a card table at a phone's size, for the iframes on the
+         page itself (held upright, and sideways).
 
          These styles are the page's own frame: everything is .ds-*, and the few rules that touch
          the site's classes only undo where the game screen pins a piece (position, or hiding
@@ -66,6 +66,26 @@
         top: auto;
         left: auto;
         flex: none;
+      }
+      /* Tanks' controls and Jigsaw's tools sit along the bottom of the screen in a game; a card
+         over a game shows only when it's needed. */
+      html.ds-root #game .ds-stage .touch {
+        position: relative;
+        inset: auto;
+        transform: none;
+        width: max-content;
+      }
+      html.ds-root #game .ds-stage .pz-tools {
+        position: relative;
+        left: auto;
+        bottom: auto;
+        transform: none;
+        margin-inline: auto;
+      }
+      html.ds-root #game .ds-stage .overlay {
+        position: relative;
+        inset: auto;
+        display: grid;
       }
 
       /* ------------------------------------------------------------ the page's frame */
@@ -299,6 +319,15 @@
         --fc: var(--baize);
         background: var(--baize) var(--baize-img) 0 0 / var(--paper-size);
       }
+      /* Jigsaw's light grey table, and Tanks' sky. */
+      .ds-dove {
+        --fc: var(--dove);
+        background: var(--dove) var(--dove-img) 0 0 / var(--paper-size);
+      }
+      .ds-air {
+        --fc: var(--air);
+        background: var(--air) var(--air-img) 0 0 / var(--paper-size);
+      }
       .ds-row {
         display: flex;
         flex-wrap: wrap;
@@ -347,6 +376,30 @@
         border-radius: var(--corner-l);
         box-shadow: var(--laid);
         background: var(--baize);
+      }
+      /* A phone on its side keeps its shape: on a narrower window its stage scrolls sideways. */
+      .ds-frame.is-side {
+        width: 667px;
+        height: 375px;
+      }
+      /* Spades' bids at each design's size, and Tanks' two strips, one under the other. */
+      .ds-bids {
+        display: grid;
+        gap: 8px;
+        justify-items: center;
+        width: max-content;
+      }
+      .ds-touch {
+        display: grid;
+        gap: 16px;
+        justify-items: center;
+      }
+      .ds-row.ds-overlays {
+        gap: 0;
+      }
+      .ds-overlays > .overlay {
+        flex: 1 1 260px;
+        min-height: 150px;
       }
 
       /* Specimens: a stage, then what it is and what it measures. */
