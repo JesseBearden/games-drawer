@@ -15,6 +15,9 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   pointers are page elements over the table, so the pulse doesn't redraw the puzzle.
 - **The magnifier** (touch screens) shows a single piece straight above the finger and slides
   off the top rather than moving the table. Nothing auto-scrolls except the screen-edge scroll.
+- **On a touch screen the table keeps 24 px from the sides** (6 px elsewhere): a swipe that starts
+  at a phone's edge is Back, so a piece lying there couldn't be picked up (user, 2026-12-07, from
+  the Android test).
 - **The picker**: sizes 6 to 500, the pictures in a new order each time with the first picked,
   and picking only moves the tick. Finished puzzles leave "Continue a puzzle". The sizes are a
   row of buttons the same width (48 tall, at most 80 wide), one row even on a 360 px phone; a

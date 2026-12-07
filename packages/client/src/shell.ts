@@ -34,7 +34,9 @@ export interface EntryChoice extends AsItWas {
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** The sheets that can open over the table (one at a time). */
-const SHEETS = ['menu', 'invite', 'mic-help', 'help', 'home-help', 'idle'] as const;
+const SHEETS = ['menu', 'invite', 'mic-help', 'help', 'home-help', 'idle', 'leave'] as const;
+/** The sheets a game pauses under: the menu, and Back's "Leave the table?". */
+const PAUSES: readonly Sheet[] = ['menu', 'leave'];
 /** Tell the server we're still here at most this often (more often while it's warning us). */
 const ACTIVE_EVERY_MS = 60_000;
 type Sheet = (typeof SHEETS)[number];
@@ -248,7 +250,7 @@ export class RoomApp {
     view.onSpeaking?.(this.speaking);
     this.fillHelp();
     // (The menu may have been opened while it downloaded.)
-    if (!$('menu').hidden) view.setPaused?.(true);
+    if (PAUSES.some((id) => !$(id).hidden)) view.setPaused?.(true);
     for (const m of this.waitingForView.splice(0)) view.onGameMessage?.(m);
     requestAnimationFrame(() => this.view?.resize?.());
   }
@@ -823,9 +825,10 @@ export class RoomApp {
 
   private updateRoomInfo() {
     $('invite-code').textContent = this.room.code;
-    // A table's address is its invite link.
+    // A table's address is its invite link. (Keeping the history step's state: it may be the
+    // table's extra step for Back, main.ts armBack.)
     const path = `/r/${this.room.code}`;
-    if (location.pathname !== path) history.replaceState(null, '', path);
+    if (location.pathname !== path) history.replaceState(history.state, '', path);
   }
 
   private bindUi(w: Welcome) {
@@ -907,6 +910,8 @@ export class RoomApp {
     on('invite-send', () => void this.sendInvite());
     on('invite-close', () => this.openSheet(null));
     on('mic-help-close', () => this.openSheet(null));
+    on('leave-stay', () => this.openSheet(null));
+    on('leave-go', () => this.onLeave());
     on('mic-help-retry', () => {
       this.openSheet(null);
       void this.voice.join();
@@ -1178,10 +1183,34 @@ export class RoomApp {
     this.net.send({ t: 'active' });
   }
 
-  /** Open one sheet over the table (or none). Games pause while the menu is open. */
+  /**
+   * Back was pressed at the table (Android's back swipe, an iPhone's edge swipe, the browser's
+   * button): ask before leaving, instead of leaving (main.ts armBack).
+   */
+  askLeave() {
+    if (this.disposed || this.asking()) return;
+    this.openSheet('leave');
+  }
+
+  /** "Leave the table?" is open. */
+  asking() {
+    return !$('leave').hidden;
+  }
+
+  /** Forward again, back onto the table's extra step: the question goes away. */
+  closeLeaveAsk() {
+    if (this.asking()) this.openSheet(null);
+  }
+
+  /** Called when "Leave the table?" closes without leaving: Back has to be armed again. */
+  onStay: (() => void) | null = null;
+
+  /** Open one sheet over the table (or none). Games pause under the menu and "Leave the table?". */
   private openSheet(which: Sheet | null) {
+    const was = this.openSheetName();
     for (const id of SHEETS) $(id).hidden = id !== which;
-    this.view?.setPaused?.(which === 'menu');
+    this.view?.setPaused?.(which !== null && PAUSES.includes(which));
+    if (was === 'leave' && which !== 'leave' && !this.disposed) this.onStay?.();
     if (which === 'menu') {
       this.openNameBox(false);
       this.renderMenuGame();

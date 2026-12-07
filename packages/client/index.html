@@ -334,6 +334,17 @@
           </div>
         </div>
 
+        <!-- Back at a table (Android's back swipe, an iPhone's edge swipe, the browser's button) asks
+             first: a swipe from a phone's edge is easy to make by accident, mid-drag (main.ts armBack). -->
+        <div id="leave" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet" role="alertdialog" aria-modal="true" aria-labelledby="leave-title">
+            <h2 id="leave-title" class="pc-h2">Leave the table?</h2>
+            <p>Going back takes you away from this table.</p>
+            <button id="leave-stay" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Stay at the table</button>
+            <button id="leave-go" class="pc-btn pc-btn-alert pc-btn-wide" type="button">Leave table</button>
+          </div>
+        </div>
+
         <div id="mic-help" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="mic-help-title">
             <h2 id="mic-help-title" class="pc-h2">Your mic is blocked</h2>

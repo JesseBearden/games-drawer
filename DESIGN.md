@@ -386,6 +386,12 @@ Mahjong, River Game.
 - **Everything else opens as a felt sheet over the dimmed table** (a warm shadow), one at a time:
   the menu, the invite, help. Tapping the dimmed table closes it. Sheets always open scrolled to
   the top.
+- **Back at a table asks first** (user, 2026-12-07, from the Android test): Android's back swipe,
+  an iPhone's edge swipe or the browser's Back opens **Leave the table?** ("Going back takes you
+  away from this table."), with cobalt **Stay at the table** and tomato **Leave table** under it.
+  A swipe from a phone's edge is easy to make by accident, mid-drag. Staying (the button, the
+  dimmed table or Esc) asks again next time; the game is paused while it's open, as under the
+  menu. Leaving through the menu doesn't ask: that tap already meant it.
 - **The menu is the same at every game:** the game's own "change what we're doing" actions (like
   Jigsaw's New puzzle) go at its top, above Switch game and Leave table, not in the game's tools.
   Under them, with no heading (user, 2026-11-25): everyone's name tag as on Your table, in their

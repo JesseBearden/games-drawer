@@ -174,10 +174,48 @@ $('landing').addEventListener('click', (e) => {
   }
 });
 window.addEventListener('popstate', () => {
-  if (app) return;
+  // leave() stepping off the table's extra step: that step's address is home's too now.
+  if (leavingBack) {
+    leavingBack = false;
+    history.replaceState(null, '', '/');
+    return;
+  }
+  if (app) {
+    // Back took the table's extra step: ask. (Forward onto it again: the question goes away.)
+    if ((history.state as BackStep | null)?.gdTable) app.closeLeaveAsk();
+    else app.askLeave();
+    return;
+  }
   cancelJoin();
   showPage(false);
 });
+
+/**
+ * Back at a table asks before leaving (user, 2026-12-07, from the Android test: a swipe in from a
+ * phone's edge is Android's Back, easy to make by accident while dragging a puzzle piece, and it
+ * took you out of the table). The table keeps one extra step in the browser's history at its own
+ * address; Back uses it up, and "Leave the table?" opens (shell.ts askLeave). Staying puts the
+ * step back. Called on the way in, and on the first tap after a reload put you straight back in:
+ * Chrome skips a step a page added without being touched.
+ */
+interface BackStep {
+  gdTable: true;
+}
+let tablePath: string | null = null;
+let leavingBack = false;
+function armBack() {
+  if (!app || !tablePath || (history.state as BackStep | null)?.gdTable) return;
+  // (After two Backs the address may have moved off the table: it comes back.)
+  history.replaceState(null, '', tablePath);
+  history.pushState({ gdTable: true } satisfies BackStep, '', tablePath);
+}
+document.addEventListener(
+  'pointerdown',
+  () => {
+    if (app && !app.asking()) armBack();
+  },
+  true,
+);
 
 // ------------------------------------------------------------------ starting: what happens next
 
@@ -609,6 +647,9 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
         setActive({ room: table, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople });
         enterGame();
         app = new RoomApp(msg, thisNet, sfx, device, leave, pads, entry);
+        tablePath = `/r/${msg.room.code}`;
+        app.onStay = armBack;
+        armBack();
         if (import.meta.env.DEV) (window as unknown as { __tank: RoomApp }).__tank = app;
         return;
       }
@@ -741,6 +782,13 @@ function leave() {
   net = null;
   $('game').hidden = true;
   $('landing').hidden = false;
+  tablePath = null;
+  const onBackStep = !!(history.state as BackStep | null)?.gdTable;
   history.replaceState(null, '', '/');
   showPage();
+  // Step off the table's extra step too, so Back from home doesn't land on the table's address.
+  if (onBackStep) {
+    leavingBack = true;
+    history.back();
+  }
 }

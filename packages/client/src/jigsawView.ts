@@ -38,6 +38,12 @@ const SAVES_KEY = 'gd.puzzles';
 /** Screen space the progress, toolbar and buttons cover: the table fits between them. */
 const HUD = { top: 54, bottom: 64, side: 6 };
 /**
+ * On a touch screen the table keeps further from the sides: a swipe that starts at a phone's edge
+ * is Android's Back (an iPhone's too), so a piece lying there couldn't be picked up (user,
+ * 2026-12-07, from the Android test). Android's edge is about 24 px.
+ */
+const TOUCH_SIDE = 24;
+/**
  * Holding a piece near the screen's edge scrolls the table that way (so you can carry a piece
  * across while zoomed in): within EDGE_ZONE pixels of the edge (or the toolbars), up to
  * EDGE_SPEED pixels a second, slow at first and faster right at the edge.
@@ -1135,7 +1141,7 @@ export class JigsawTable implements View {
     const tools = this.el.querySelector('.pz-tools')?.getBoundingClientRect();
     const top = status?.height ? Math.max(HUD.top, status.bottom - c.top + 10) : HUD.top;
     const bottom = tools?.height ? Math.max(HUD.bottom, c.bottom - tools.top + 10) : HUD.bottom;
-    const boxes = { hud: { top, bottom, side: HUD.side }, felt };
+    const boxes = { hud: { top, bottom, side: this.touchScreen ? TOUCH_SIDE : HUD.side }, felt };
     // (Not on screen yet: nothing worth remembering.)
     if (c.width) this.boxes = boxes;
     return boxes;

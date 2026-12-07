@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
 import { expect, test } from './fixtures';
 import { E2E_ADMIN_PASSWORD } from './testPassword';
-import { at, createRoom, enterName, newPlayer, tapBar, watchErrors } from './helpers';
+import { at, createRoom, enterName, joinByInvite, newPlayer, tapBar, watchErrors } from './helpers';
 
 test('home: start a table or type a code; starting lists the games @smoke', async ({ page }) => {
   const errors = watchErrors(page);
@@ -193,6 +193,55 @@ test('the bar: Help explains the game, Messages shows only while closed, and lea
   await page.locator('#menu-leave').click();
   await expect(page.locator('#page-home')).toBeVisible();
   await expect(page).toHaveURL(/\/(\?|$)/);
+});
+
+test('Back at a table asks first: staying keeps you there, Leave table goes home', async ({ page, browser }) => {
+  // (User, 2026-12-07, from the Android test: a back swipe from a phone's edge, easy to make by
+  // accident mid-drag, took you away from the table.) A friend who came by the link has no page of
+  // ours to go back to, so Back would have left the site altogether.
+  const code = await createRoom(page, 'Gus');
+  const friend = await newPlayer(browser, page);
+  const errors = watchErrors(friend);
+  await joinByInvite(friend, code, 'Lou');
+  const table = new RegExp(`/r/${code}$`);
+  await expect(friend).toHaveURL(table);
+  const ask = friend.locator('#leave');
+  await friend.goBack();
+  await expect(ask).toBeVisible();
+  await expect(friend.locator('#leave-title')).toHaveText('Leave the table?');
+  await expect(friend).toHaveURL(table);
+  // Staying (the button, Esc, the dimmed table) keeps you at the table, and Back asks again.
+  await friend.locator('#leave-stay').click();
+  await expect(ask).toBeHidden();
+  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
+  await expect(friend).toHaveURL(table);
+  await friend.goBack();
+  await expect(ask).toBeVisible();
+  await friend.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await friend.goBack();
+  await expect(ask).toBeVisible();
+  await friend.locator('#leave').click({ position: { x: 5, y: 5 } });
+  await expect(ask).toBeHidden();
+  await friend.goBack();
+  await expect(ask).toBeVisible();
+  // Leave table: home, and the table knows you've gone.
+  await friend.locator('#leave-go').click();
+  await expect(friend.locator('#page-home')).toBeVisible();
+  await expect(friend).toHaveURL(/\/(\?|$)/);
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveCount(1);
+  expect(errors).toEqual([]);
+  await friend.context().close();
+
+  // Leaving through the menu doesn't ask (that tap meant it), and Back from home doesn't bring
+  // back the table's address.
+  await tapBar(page, '#btn-menu');
+  await page.locator('#menu-leave').click();
+  await expect(page.locator('#page-home')).toBeVisible();
+  await expect(page.locator('#leave')).toBeHidden();
+  await page.goBack();
+  await expect(page).not.toHaveURL(table);
+  await expect(page.locator('#game')).toBeHidden();
 });
 
 test('on a phone that can’t go full screen, Full screen explains the home screen icon', async ({ page }) => {

@@ -31,6 +31,9 @@
 .pz-image {
   display: flex;
   flex-direction: column;
+  /* Its name as wide as the tile, so a long one ends in "…": older Chrome (Android's 124) lines a
+     button's insides up at the left and let the name run on into the next tile. */
+  align-items: stretch;
   gap: 4px;
   padding: 4px 4px 6px;
   text-align: left;
