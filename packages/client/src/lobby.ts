@@ -1,6 +1,7 @@
 import { isOffered, choosesPlayers, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, type GameId, type MemberInfo, type TableSetup } from '@tank/shared';
 import { patchHtml } from './dom';
 import { personFelt } from './felts';
+import { fitHereNames } from './fitName';
 import { GAME_RULES } from './gameRules';
 import { escapeHtml } from './html';
 import { onStaging } from './staging';
@@ -458,7 +459,7 @@ export class LobbyView implements View {
     // Redrawn whenever anyone moves: keep the keyboard or controller on the same button.
     const focused = document.activeElement as HTMLElement | null;
     const key = focused && this.el.contains(focused) ? focusKey(focused) : null;
-    patchHtml(this.el, html);
+    if (patchHtml(this.el, html)) fitHereNames(this.el);
     if (key && !this.el.contains(document.activeElement)) this.el.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
     this.clips.settle(this.el.querySelector<HTMLElement>('.gc-clips'));
   }

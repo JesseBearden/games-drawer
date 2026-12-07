@@ -262,8 +262,9 @@
 .sheet ul {
   margin: 0;
 }
+/* A sheet's title is Subheading (Invite someone, Still playing?: user, 2026-12-06). */
 .sheet .pc-h2 {
-  font-size: 1.75rem;
+  font-size: var(--type-sub);
 }
 .sheet-actions {
   display: grid;
@@ -280,21 +281,32 @@
 .sheet-note {
   margin-top: -6px !important;
 }
+/* The menu's sound part (user, 2026-12-06): a column of labels, Game sounds and then each person
+   you can hear, each with its slider beside it; all the way left is off. The labels line up, and
+   a long name ends in "…". */
+.menu-sound {
+  gap: 14px;
+}
+.menu-voices {
+  display: contents;
+}
 .sound-row {
   display: flex;
   align-items: center;
   gap: 14px;
 }
-/* One width whether it says "Turn sound off" or "Turn sound on", so the slider beside it never
-   shifts (user, 2026-11-25). */
-.sound-row #btn-sound {
+.sound-name {
   flex: none;
-  width: 10.5em;
+  width: 8.2em;
   padding-inline: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--type-text);
+  font-weight: 800;
 }
 .invite-code b {
-  font-size: 1.3rem;
+  font-size: var(--type-sub);
   letter-spacing: 0.18em;
 }
 .help-steps {
@@ -435,8 +447,9 @@
 .menu-fullscreen {
   display: grid;
 }
+/* Close: 44 tall, as Messages' Close is (user, 2026-12-06). */
 .sheet-top .pc-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 16px;
 }
 
@@ -455,10 +468,11 @@
   min-height: 48px;
 }
 
-/* The volume slider: a groove cut into the felt, filled with cobalt felt up to the volume, and a
+/* A volume slider: a groove cut into the felt, filled with cobalt felt up to the volume, and a
    white felt knob lying on it. It runs the full width of its space. (--fill: shell.ts.) */
 .sound-row input[type='range'] {
   flex: 1;
+  min-width: 0;
   accent-color: var(--cobalt);
   -webkit-appearance: none;
   appearance: none;
@@ -992,16 +1006,51 @@
   width: 44px;
   height: 44px;
 }
+/* Who's here (Game Choice, Game Setup, Jigsaw's picker and the menu): every tag one size (user,
+   2026-12-06, from pictures). Two to a row, every row as tall as the tallest tag in the list, the
+   + tag too. A long name shrinks to Note, then takes a second line (fitHereNames, fitName.ts), so
+   a tag is at most three lines tall: two of name and one of You. */
 .lobby-people {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.tb-here > .lobby-people {
+  justify-self: stretch;
+}
 .lobby-people .pc-tag {
   min-width: 0;
+  align-content: center;
+}
+.lobby-people .pc-tag-btn {
+  height: 100%;
+  align-content: center;
+}
+.lobby-people .pc-nm.is-note {
+  font-size: var(--type-note);
+}
+.lobby-people .pc-nm.is-two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* On a tablet or a computer, Game Choice's and Game Setup's tags spread wider than the column,
+   centred on it: up to four across, about 210 each (user, 2026-12-06, from pictures). The menu
+   keeps two to a row. */
+@media (min-width: 700px) {
+  #game:not(.phone, .compact) .lobby-paper .tb-here > .lobby-people {
+    --here-w: min(870px, 100vw - 64px);
+    width: var(--here-w);
+    margin-inline: calc((100% - var(--here-w)) / 2);
+    grid-template-columns: repeat(auto-fit, minmax(200px, 210px));
+    justify-content: center;
+  }
 }
 
 .lobby-paper h2 {
@@ -1136,9 +1185,9 @@
   }
 }
 
-/* Invite someone, as the next name tag: empty, with a big +, standing up as a button does. */
+/* Invite someone, as the next name tag: empty, with a big +, standing up as a button does. The
+   same size as the others. */
 .pc-tag.pc-tag-add {
-  min-width: 96px;
   padding: 0;
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
@@ -1168,6 +1217,23 @@
 @media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact) .lobby-view {
     padding-top: 56px;
+    padding-bottom: 0;
+  }
+  /* The strip held sideways is a slim band flush with the bottom edge (user, 2026-12-06, from
+     pictures): 56 tall with a 44 button, its bottom corners square, so more of the page shows
+     above it. (The page's own room at the bottom goes, so it sits on the edge at the end of the
+     page too.) */
+  #game:is(.phone, .compact) .lobby-paper {
+    padding-bottom: 0;
+  }
+  #game:is(.phone, .compact) .tb-go {
+    bottom: 0;
+    padding: 6px 8px calc(6px + var(--safe-b)) 16px;
+    border-radius: var(--corner-l) var(--corner-l) 0 0;
+  }
+  #game:is(.phone, .compact) .tb-go .pc-btn {
+    min-height: 44px;
+    padding-block: 4px;
   }
 }
 

@@ -24,6 +24,7 @@ import './jigsaw.css';
 import './tanks.css';
 import type { MemberInfo } from '@tank/shared';
 import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
+import { fitHereNames } from './fitName';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
 import { leftOver, ttCardHtml, wildCellHtml } from './threeThirteenView';
 import { teamCellHtml } from './spadesView';
@@ -483,12 +484,13 @@ const GROUPS: Group[] = [
   },
   {
     title: 'Name tags at the table',
-    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic.',
+    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row (up to four across on Game Choice and Game Setup on a tablet or computer); a long name shrinks to Note, then takes a second line.',
     specs: [
       {
         title: 'Each person’s felt',
         about: 'Sky, lilac, peach and mint first, then blush, kraft, white and dove.',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         wide: true,
         html: tags(PEOPLE.map((m) => memberTagHtml(m, [], false, { mic: 'on' })).join('')),
@@ -497,6 +499,7 @@ const GROUPS: Group[] = [
       {
         title: 'You',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on' })),
         parts: [TAG_PART],
@@ -505,6 +508,7 @@ const GROUPS: Group[] = [
         title: 'Mic off, and your own muted',
         about: 'Struck through: grey when off, tomato when it’s your own and muted.',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[1], [], false, { mic: 'off' }) + memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'muted' })),
         parts: [TAG_PART],
@@ -513,6 +517,7 @@ const GROUPS: Group[] = [
         title: 'Ready',
         about: 'On Game Setup, a cobalt tick on the tag’s corner.',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[2], ['Ready'], false, { mic: 'on', extraClass: ' is-ready' })),
         parts: [TAG_PART, { label: 'The tick', sel: '.pc-tag', corner: '::after' }],
@@ -521,6 +526,7 @@ const GROUPS: Group[] = [
         title: 'Talking',
         about: 'Rings of the tag’s own colour ripple out.',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[3], [], true, { mic: 'on' })),
         parts: [TAG_PART],
@@ -529,6 +535,7 @@ const GROUPS: Group[] = [
         title: 'Away',
         about: 'Still there, faded.',
         from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(person('Mory', 4, false), ['Away'], false, { mic: 'off' })),
         parts: [TAG_PART],
@@ -537,6 +544,7 @@ const GROUPS: Group[] = [
         title: 'Invite someone',
         about: 'The next tag along: empty, with a big cobalt +. A button, so it stands up.',
         from: 'Built by inviteTagHtml() in lobby.ts.',
+        after: fitHereNames,
         stage: 'paper-paper',
         html: tags(memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on' }) + inviteTagHtml()),
         parts: [{ label: 'Invite tag', sel: '.pc-tag-add', corner: '' }],
@@ -751,8 +759,9 @@ GROUPS.push(
     specs: [
       {
         title: 'The menu',
-        about: 'A felt sheet over the dimmed table, with its title and Close on a raised strip of kraft. Narrow cuts in the felt lie between its parts; your own tag is a button here (tap it to change your name).',
+        about: 'A felt sheet over the dimmed table, with its title and Close on a raised strip of kraft. Narrow cuts in the felt lie between its parts; your own tag is a button here (tap it to change your name). The sound part is a column of labels, Game sounds and then each person you can hear while you’re on the mic, each with a slider: all the way left is off.',
         from: `${copiedFrom('index.html (the menu)')} The name tags are built by memberTagHtml() and inviteTagHtml() in lobby.ts.`,
+        after: fitHereNames,
         copied: true,
         stage: 'ds-baize is-flush',
         wide: true,
@@ -767,8 +776,9 @@ GROUPS.push(
               <ul class="lobby-people">${memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on', edit: true })}${memberTagHtml(PEOPLE[1], [], false, { mic: 'on' })}${memberTagHtml(PEOPLE[2], [], false, { mic: 'off' })}${inviteTagHtml()}</ul>
               <div class="menu-mic"><button class="pc-btn pc-btn-plain" type="button">Turn my mic off</button><p class="pc-small">Headphones keep game sounds out of your mic.</p></div>
             </section>
-            <section class="sheet-part">
-              <div class="sound-row"><button id="btn-sound" class="pc-btn pc-btn-plain" type="button">Turn sound off</button><input type="range" min="0" max="100" step="5" value="80" aria-label="Volume" style="--fill: 80%" /></div>
+            <section class="sheet-part menu-sound">
+              <label class="sound-row"><span class="sound-name">Game sounds</span><input type="range" min="0" max="100" step="5" value="80" style="--fill: 80%" /></label>
+              <div class="menu-voices"><label class="sound-row" data-peer="mom"><span class="sound-name">Mom</span><input type="range" min="0" max="100" step="5" value="60" style="--fill: 60%" /></label></div>
             </section>
             <section class="sheet-part">
               <div class="menu-fullscreen"><button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Full screen</button></div>
@@ -783,6 +793,7 @@ GROUPS.push(
           { label: 'Close', sel: '.sheet-top .pc-btn', text: [['Words', '']], corner: '' },
           { label: 'Menu rows', sel: '.sheet-body .pc-btn', text: [['Words', '']], corner: '' },
           { label: 'Your own tag', sel: '.pc-tag.is-editable', text: [['Name', '.pc-nm'], ['Note', '.pc-note']], corner: '' },
+          { label: 'Game sounds and each person you hear', sel: '.sound-row', text: [['Label', '.sound-name']] },
           { label: 'Cuts between parts', sel: '.sheet-part', corner: '::before' },
         ],
       },

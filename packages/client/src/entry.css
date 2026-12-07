@@ -67,13 +67,14 @@
   box-sizing: border-box;
 }
 
+/* Games Drawer at the top of the way in: Subheading on every screen (user, 2026-12-06). */
 .pc-brand {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 64px;
   color: var(--ink);
-  font-size: 1.5rem;
+  font-size: var(--type-sub);
   font-weight: 800;
   letter-spacing: -0.02em;
   text-decoration: none;
@@ -226,7 +227,6 @@
   }
   .pc-brand {
     min-height: 56px;
-    font-size: 1.3rem;
   }
   .entry-page {
     gap: 14px;
@@ -248,9 +248,11 @@
 #page-home .pc-h1 {
   font-size: clamp(2rem, min(7vw, 7.5dvh), 4.5rem);
 }
+/* Start a table's and the invite page's heading: Heading (28) on a phone, as every page's is
+   (user, 2026-12-06; it went down to 25.6), growing on a bigger screen. */
 #page-start .pc-h2,
 #page-join .pc-h2 {
-  font-size: clamp(1.6rem, min(4.5vw, 5.5dvh), 2.5rem);
+  font-size: clamp(var(--type-head), min(4.5vw, 5.5dvh), 2.5rem);
 }
 #page-home .entry-welcome .pc-lead {
   margin-top: clamp(4px, 1.4dvh, 14px);
@@ -265,7 +267,6 @@
 @media (max-height: 760px) {
   .pc-brand {
     min-height: 48px;
-    font-size: 1.25rem;
   }
   .pc-brand img {
     width: 36px;

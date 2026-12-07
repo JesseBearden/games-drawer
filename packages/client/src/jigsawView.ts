@@ -31,6 +31,7 @@ import { colorCss, escapeHtml, shade } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
 import { patchHtml } from './dom';
+import { fitHereNames } from './fitName';
 import { CHANGE_GAME_HTML, gameTitleHtml, hereHtml } from './lobby';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -739,7 +740,7 @@ export class JigsawTable implements View {
     const here = this.el.querySelector<HTMLElement>('.pz-here');
     if (!here) return;
     const s = this.shell;
-    patchHtml(here, hereHtml(s.members(), s.alias, this.speaking, (alias) => s.voice.micOf(alias)));
+    if (patchHtml(here, hereHtml(s.members(), s.alias, this.speaking, (alias) => s.voice.micOf(alias)))) fitHereNames(here);
   }
 
   /** "Continue a puzzle", above the rest: people coming back want their puzzle first. */

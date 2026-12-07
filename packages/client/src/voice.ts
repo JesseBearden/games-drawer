@@ -30,6 +30,12 @@ import {
  *   2. A noise gate: we only transmit while your mic level is above a speech threshold.
  *   3. Self-mute, and per-player mute on the listening side.
  *
+ * How loud each person is for you (user, 2026-12-06): a level from off to normal, set on this
+ * device only and never sent. Each voice plays through its own audio element, whose volume is the
+ * level, so the browser's echo cancellation covers it as before. Where an element's volume can't
+ * be set (iPhones and iPads: volumeIsFixed), a voice turned part way down plays through Web Audio
+ * instead, at its level, with its element kept playing but silent.
+ *
  * Voice belongs to the room, not a game: it keeps running when the room switches games, and
  * after a dropped connection it rejoins by itself (the mic stays open).
  *
@@ -56,6 +62,8 @@ interface PeerLink {
   audio: HTMLAudioElement;
   analyser: AnalyserNode | null;
   source: MediaStreamAudioSourceNode | null;
+  /** Where an element's volume can't be set: the voice at its level, through Web Audio (applyLevel). */
+  gain: GainNode | null;
   /** ICE candidates that arrived before the remote description. */
   pending: RTCIceCandidateInit[];
   route: VoiceRoute;
@@ -86,6 +94,28 @@ const MAX_TRIMS = 3;
 function forceRelay(): boolean {
   try {
     return new URLSearchParams(location.search).get('relay') === '1' || localStorage.getItem('tank.voiceRelay') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this browser ignores an audio element's volume. iPhones and iPads leave volume to the
+ * buttons on the side: setting it does nothing, and it always reads back as 1. Tested on a new
+ * element rather than by the device's name, so an iPad that says it's a Mac is caught too, and a
+ * browser that lets volume be set keeps the plain element. `?voicegain=1` in the page's address
+ * (or tank.voiceGain = 1 in localStorage) takes the iPhone's route anywhere, to test it.
+ */
+export function volumeIsFixed(): boolean {
+  try {
+    if (new URLSearchParams(location.search).get('voicegain') === '1' || localStorage.getItem('tank.voiceGain') === '1') return true;
+  } catch {
+    /* tested below */
+  }
+  try {
+    const probe = document.createElement('audio');
+    probe.volume = 0.5;
+    return Math.abs(probe.volume - 0.5) > 0.01;
   } catch {
     return false;
   }
@@ -145,6 +175,10 @@ export class Voice {
   peers: VoicePeer[] = [];
   private links = new Map<string, PeerLink>();
   private muted = new Set<string>();
+  /** How loud each person is for you, 0 (off) to 1 (normal, as everyone starts), by alias. */
+  private levels = new Map<string, number>();
+  /** Element volume can't be set here: a level part way goes through Web Audio (applyLevel). */
+  private readonly fixedVolume = volumeIsFixed();
   private mic: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private micAnalyser: AnalyserNode | null = null;
@@ -458,7 +492,49 @@ export class Voice {
     if (muted) this.muted.add(alias);
     else this.muted.delete(alias);
     const link = this.links.get(alias);
-    if (link) link.audio.muted = muted;
+    if (link) this.applyLevel(alias, link);
+  }
+
+  /** Whether a level has been set for someone (shell.ts fills in the one this device kept for their name). */
+  hasPeerLevel(alias: string) {
+    return this.levels.has(alias);
+  }
+
+  /** How loud someone is for you: 0 (off) to 1 (normal). */
+  peerLevel(alias: string) {
+    return this.levels.get(alias) ?? 1;
+  }
+
+  /** Set how loud someone is for you, 0 (off) to 1 (normal). Only ever this device's. */
+  setPeerLevel(alias: string, level: number) {
+    this.levels.set(alias, Math.max(0, Math.min(1, level)));
+    const link = this.links.get(alias);
+    if (link) this.applyLevel(alias, link);
+  }
+
+  /**
+   * Plays someone's voice at what it should be for you: silent while they're muted (a message's
+   * Mute) or turned all the way down, else at their level. Where element volume works that's the
+   * element's own volume. Where it doesn't (fixedVolume), normal is the element as it always was,
+   * and a level part way is the voice through a gain node in the voice's audio context, with the
+   * element muted (it keeps the stream flowing).
+   */
+  private applyLevel(alias: string, link: PeerLink) {
+    const level = this.muted.has(alias) ? 0 : this.peerLevel(alias);
+    const viaGain = this.fixedVolume && level > 0 && level < 1 && !!link.source && !!this.ctx;
+    link.audio.muted = level === 0 || viaGain;
+    if (!this.fixedVolume && level > 0) link.audio.volume = level;
+    if (viaGain) {
+      if (!link.gain) {
+        link.gain = this.ctx!.createGain();
+        link.source!.connect(link.gain).connect(this.ctx!.destination);
+      }
+      link.gain.gain.value = level;
+    } else if (link.gain) {
+      link.source?.disconnect(link.gain);
+      link.gain.disconnect();
+      link.gain = null;
+    }
   }
 
   /** Server says who is in voice now. */
@@ -517,12 +593,12 @@ export class Voice {
     const audio = new Audio();
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
-    audio.muted = this.muted.has(alias);
     const link: PeerLink = {
       pc: this.newConnection([]),
       audio,
       analyser: null,
       source: null,
+      gain: null,
       pending: [],
       route: 'connecting',
       reported: null,
@@ -538,6 +614,7 @@ export class Voice {
       timer: undefined,
     };
     this.links.set(alias, link);
+    this.applyLevel(alias, link);
     if (!link.offers) this.waitForOffers(alias, link);
     return link;
   }
@@ -635,6 +712,7 @@ export class Voice {
         link.source.connect(a);
         link.analyser = a;
       }
+      this.applyLevel(alias, link);
     };
     pc.onconnectionstatechange = () => this.onState(alias, link, pc);
   }
@@ -648,6 +726,8 @@ export class Voice {
     link.source?.disconnect();
     link.source = null;
     link.analyser = null;
+    link.gain?.disconnect();
+    link.gain = null;
   }
 
   private onState(alias: string, link: PeerLink, pc: RTCPeerConnection) {

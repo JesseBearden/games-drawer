@@ -122,6 +122,55 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   await friend.context().close();
 });
 
+test('who’s here is tags all one size, the + too: two to a row on a phone, up to four across on a computer', async ({ page: host, browser, isMobile }) => {
+  const code = await createTable(host, 'Hana', null);
+  const others = [];
+  for (const name of ['Bo', 'Maximilian Ross']) {
+    const p = await newPlayer(browser, host);
+    await joinByInvite(p, code, name);
+    others.push(p);
+  }
+  const boxes = (list: string) =>
+    host.locator(`${list} > li`).evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const nm = el.querySelector<HTMLElement>('.pc-nm');
+        return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), name: nm?.textContent ?? '+', size: nm ? getComputedStyle(nm).fontSize : '', two: !!nm?.classList.contains('is-two') };
+      }),
+    );
+  const here = '#lobby-view .lobby-people';
+  await expect(host.locator(`${here} > li`)).toHaveCount(4);
+  // (Names are fitted a frame after they're drawn.)
+  await expect.poll(async () => (await boxes(here)).find((b) => b.name === 'Maximilian Ross')?.size).toBe(isMobile ? '15px' : '16px');
+  const tags = await boxes(here);
+  expect(new Set(tags.map((t) => t.w)).size).toBe(1);
+  expect(new Set(tags.map((t) => t.h)).size).toBe(1);
+  const perRow = tags.filter((t) => t.y === tags[0].y).length;
+  if (isMobile) {
+    // Two to a row in the phone's column. The long name shrank to Note and took a second line,
+    // so its tag is the tallest, and every other tag is as tall (checked above).
+    expect(perRow).toBe(2);
+    expect(tags.find((t) => t.name === 'Maximilian Ross')?.two).toBe(true);
+  } else {
+    // Four across, wider than the 480 column and centred on it.
+    expect(perRow).toBe(4);
+    expect(tags[0].w).toBeGreaterThanOrEqual(200);
+    const column = await host.locator('#lobby-view .lobby-paper').boundingBox();
+    const left = tags[0].x;
+    const right = tags[3].x + tags[3].w;
+    expect(right - left).toBeGreaterThan(column!.width);
+    expect(Math.abs((left + right) / 2 - (column!.x + column!.width / 2))).toBeLessThan(2);
+  }
+  // The menu's are two to a row everywhere, one size too.
+  await tapBar(host, '#btn-menu');
+  const menu = await boxes('#menu-people');
+  expect(menu).toHaveLength(4);
+  expect(new Set(menu.map((t) => t.w)).size).toBe(1);
+  expect(new Set(menu.map((t) => t.h)).size).toBe(1);
+  expect(menu.filter((t) => t.y === menu[0].y)).toHaveLength(2);
+  for (const p of others) await p.context().close();
+});
+
 test('browsing Game Choice is yours alone; Play takes the table to Game Setup, and Change game brings it back', async ({ page: host, browser }) => {
   const errors = watchErrors(host);
   const code = await createTable(host, 'Hana', null);

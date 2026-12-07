@@ -504,6 +504,8 @@ const MIN_GAP_MS: Partial<Record<SoundName, number>> = {
 const VARY_PITCH = new Set<SoundName>(['fire', 'explosion', 'land', 'tick', 'cardDeal', 'cardPlay', 'cardPass', 'trickTake', 'dominoPlay', 'dominoDraw', 'dominoKnock']);
 
 const PREFS_KEY = 'tank.sound';
+/** Game sounds' level to start with, and to come back to when turned on from all the way down. */
+const DEFAULT_VOLUME = 0.8;
 /** A sound that wouldn't download is tried again after this long. */
 const LOAD_RETRY_MS = 10_000;
 
@@ -526,7 +528,9 @@ export class Sfx {
   private picks: Partial<Record<SfxSlot, string>>;
   private preload: readonly SoundName[];
   private ambienceRequested = false;
-  volume = 0.8;
+  /** How loud the game's sounds are, 0..1: kept while they're off, for turning them on again. */
+  volume = DEFAULT_VOLUME;
+  /** Game sounds off (the menu's slider all the way left, or M). */
   muted = false;
 
   constructor(opts: SfxOptions = {}) {
@@ -538,6 +542,12 @@ export class Sfx {
       if (saved && typeof saved.muted === 'boolean') this.muted = saved.muted;
     } catch {
       /* defaults */
+    }
+    // (From before the slider was the switch: turned right down was "on" at nothing. It's off now,
+    // and turning it on again brings the usual level.)
+    if (this.volume < 0.05) {
+      this.muted = true;
+      this.volume = DEFAULT_VOLUME;
     }
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
@@ -646,8 +656,28 @@ export class Sfx {
 
   toggleMute() {
     this.muted = !this.muted;
+    // (Coming back from a slide all the way down, which passed through the faintest steps on its
+    // way: the usual level, not a whisper.)
+    if (!this.muted && this.volume <= 0.1) this.volume = DEFAULT_VOLUME;
     this.apply();
     return this.muted;
+  }
+
+  /** Where the menu's Game sounds slider sits, 0..1: all the way left while they're off. */
+  get level() {
+    return this.muted ? 0 : this.volume;
+  }
+
+  /**
+   * The Game sounds slider moved (user, 2026-12-06: no separate off button, the slider is the
+   * switch). All the way left turns them off and keeps the level they had, so M brings it back;
+   * anywhere else is that level, on.
+   */
+  setLevel(v: number) {
+    if (v <= 0) {
+      this.muted = true;
+      this.apply();
+    } else this.setVolume(v);
   }
 
   // ---- Sample picks (used by the sound lab; the game only needs the defaults) ----

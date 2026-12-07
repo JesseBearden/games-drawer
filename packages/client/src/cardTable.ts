@@ -1,5 +1,6 @@
 import { patchHtml } from './dom';
 import { seatFelts } from './felts';
+import { fitNameLines } from './fitName';
 import { suitSvg, type Suit } from './paperArt';
 
 /**
@@ -493,43 +494,14 @@ export function oneLineName(design: CardDesignName | undefined, bar: boolean, yo
  * all done by cardTable.css, so there's nothing to fit. At a table with the bar, so is your own
  * name on a phone held sideways, where your tag is the slim line under the bar (oneLineName). On a
  * tablet or a computer your own tag there is 48 tall, as before the bar, and its name is fitted as
- * every other tag's is.
+ * every other tag's is. (The fitting itself is shared with the who's-here tags: fitName.ts.)
  */
 export function fitTagName(nm: HTMLElement) {
-  nm.classList.remove('ct-note', 'ct-two');
-  nm.style.inlineSize = '';
-  if (!nm.textContent || oneLineOnly(nm) || oneLineFits(nm)) return;
-  nm.classList.add('ct-note');
-  if (oneLineFits(nm)) return;
-  nm.classList.add('ct-two');
-  // Two lines leave the name's box as wide as all its room, which would leave the mark after it
-  // adrift: the box hugs the longer line instead.
-  const vertical = isVertical(nm);
-  const lines = [...textRange(nm).getClientRects()].map((r) => (vertical ? r.height : r.width));
-  const box = nm.getBoundingClientRect();
-  const onScreen = vertical ? box.height : box.width;
-  const own = vertical ? nm.offsetHeight : nm.offsetWidth;
-  if (lines.length && onScreen > 0) nm.style.inlineSize = `${Math.ceil((Math.max(...lines) * own) / onScreen)}px`;
+  fitNameLines(nm, 'ct-note', 'ct-two', oneLineOnly(nm));
 }
-
-const isVertical = (el: HTMLElement) => getComputedStyle(el).writingMode.startsWith('vertical');
 
 /** Whether the name keeps to one line where it is (oneLineName). */
 const oneLineOnly = (nm: HTMLElement) => {
   const stage = nm.closest<HTMLElement>('.ct-stage');
   return oneLineName(stage?.dataset.design as CardDesignName | undefined, !!stage?.classList.contains('ct-has-bar'), !!nm.closest('.ct-pos-0'));
 };
-
-function textRange(el: HTMLElement) {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  return range;
-}
-
-/** Whether the name's one line fits its room, to the fraction of a pixel (up or down a tag turned on its side). */
-function oneLineFits(nm: HTMLElement) {
-  const text = textRange(nm).getBoundingClientRect();
-  const box = nm.getBoundingClientRect();
-  // (Both on screen, scaled alike, so the table's scale doesn't matter.)
-  return isVertical(nm) ? text.height <= box.height + 0.05 : text.width <= box.width + 0.05;
-}

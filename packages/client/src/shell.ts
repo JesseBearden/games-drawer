@@ -4,11 +4,13 @@ import { fetchGameView, gameViewNow } from './gameViews';
 import { inviteTagHtml, LobbyView, memberTagHtml } from './lobby';
 import { PING_MS, type Net } from './net';
 import { patchHtml } from './dom';
+import { fitHereNames } from './fitName';
 import { colorCss, escapeHtml } from './html';
 import { reloadIfSiteAnswers } from './reload';
 import type { AsItWas } from './resume';
 import type { Device, MicMark, ShellApi, View } from './views';
 import { micUnsupportedText, Voice } from './voice';
+import { savedVoiceLevel, saveVoiceLevel } from './voiceLevels';
 import { moveFocus, type Gamepads, type PadButton, type PadPress } from './gamepad';
 
 type Welcome = Extract<ServerMessage, { t: 'welcome' }>;
@@ -316,6 +318,7 @@ export class RoomApp {
         this.membersList = msg.members;
         this.view?.onMembers?.(msg.members);
         this.renderMenuPeople();
+        this.renderMenuVoices();
         return;
       case 'table':
         this.tableState = msg.table;
@@ -323,6 +326,9 @@ export class RoomApp {
         this.view?.onTable?.(msg.table);
         return;
       case 'voice':
+        // Someone new on the mic comes in at the level this device keeps for their name (before
+        // their voice can arrive).
+        for (const p of msg.peers) if (p.id !== this.alias && !this.voice.hasPeerLevel(p.id)) this.voice.setPeerLevel(p.id, savedVoiceLevel(p.name));
         this.voice.onPeers(msg.peers);
         // The first word of who's on the mic: now it's known whether Messages starts open.
         if (this.chatStartPending) {
@@ -430,8 +436,8 @@ export class RoomApp {
 
   /**
    * The menu's "At the table": everyone here as on Your table, each in their own felt, you too,
-   * with the rings that ripple out while someone talks (yours as well). They wrap onto more rows
-   * when they don't fit across.
+   * with the rings that ripple out while someone talks (yours as well). Two to a row, all one size
+   * (user, 2026-12-06).
    */
   private renderMenuPeople() {
     const v = this.voice;
@@ -444,7 +450,37 @@ export class RoomApp {
         return memberTagHtml(m, notes, this.speaking.has(m.id), { mic: this.micOf(m.id), edit: me });
       })
       .join('');
-    patchHtml($('menu-people'), html + inviteTagHtml('btn-share'));
+    if (patchHtml($('menu-people'), html + inviteTagHtml('btn-share'))) fitHereNames($('menu-people').parentElement!);
+  }
+
+  /**
+   * The menu's sound part, under Game sounds (user, 2026-12-06): a slider for each person you can
+   * hear, while you're on the mic and someone else is. All the way left is off, all the way right
+   * is normal (as everyone starts); never louder. It's for you alone: the level is only this
+   * device's (voiceLevels.ts), never sent. Someone muted from a message has no slider: they're
+   * under "People you muted", and Unmute brings them back here at the level they had.
+   */
+  private renderMenuVoices() {
+    const v = this.voice;
+    const box = $('menu-voices');
+    const hear = v.inVoice ? v.peers.filter((p) => p.id !== this.alias && !this.mutedPlayers.has(p.id)) : [];
+    // (In the order of the name tags above, by the names they have now.)
+    const order = (id: string) => {
+      const i = this.membersList.findIndex((m) => m.id === id);
+      return i < 0 ? Infinity : i;
+    };
+    hear.sort((a, b) => order(a.id) - order(b.id));
+    const nameOf = (p: VoicePeer) => this.membersList.find((m) => m.id === p.id)?.name ?? p.name;
+    const html = hear
+      .map((p) => `<label class="sound-row" data-peer="${escapeHtml(p.id)}"><span class="sound-name">${escapeHtml(nameOf(p))}</span><input type="range" min="0" max="100" step="5" /></label>`)
+      .join('');
+    patchHtml(box, html);
+    for (const row of box.querySelectorAll<HTMLElement>('[data-peer]')) {
+      const input = row.querySelector('input')!;
+      const value = String(Math.round(v.peerLevel(row.dataset.peer!) * 100));
+      if (input.value !== value) input.value = value;
+      input.style.setProperty('--fill', `${value}%`);
+    }
   }
 
   /** Someone's mic for their name tag; null where there's no voice at all. */
@@ -493,9 +529,10 @@ export class RoomApp {
     btn.textContent = label;
     btn.classList.toggle('pc-btn-main', v.inVoice && !v.selfMuted);
     btn.classList.toggle('pc-btn-alert', !v.inVoice || v.selfMuted);
-    // The lobby shows mic state too, and so do the menu's name tags.
+    // The lobby shows mic state too, and so do the menu's name tags and its sliders.
     this.view?.onVoiceChanged?.();
     this.renderMenuPeople();
+    this.renderMenuVoices();
     let html = '';
     if (!v.supported) {
       html += `<p>${micUnsupportedText()}</p>`;
@@ -761,10 +798,10 @@ export class RoomApp {
     setTimeout(() => el.remove(), ms);
   }
 
-  private updateSoundButton() {
-    $('btn-sound').textContent = this.sfx.muted ? 'Turn sound on' : 'Turn sound off';
+  /** The Game sounds slider: all the way left while they're off. */
+  private updateSoundSlider() {
     const volume = $<HTMLInputElement>('menu-volume');
-    volume.value = String(Math.round(this.sfx.volume * 100));
+    volume.value = String(Math.round(this.sfx.level * 100));
     // How far along the slider is filled (styles draw the filled part from this).
     volume.style.setProperty('--fill', `${volume.value}%`);
   }
@@ -871,26 +908,37 @@ export class RoomApp {
     };
     inviteName.addEventListener('keydown', inviteEnter);
     this.cleanups.push(() => inviteName.removeEventListener('keydown', inviteEnter));
-    on('btn-sound', () => {
-      this.sfx.unlock();
-      this.sfx.toggleMute();
-      this.updateSoundButton();
-    });
+    // Game sounds: the games' sound effects and background sounds, never anyone's voice. All the
+    // way left turns them off (user, 2026-12-06: the slider is the switch; M still flips it).
     const volume = $<HTMLInputElement>('menu-volume');
     const onVolume = () => {
       this.sfx.unlock();
-      this.sfx.setVolume(Number(volume.value) / 100);
-      this.updateSoundButton();
+      this.sfx.setLevel(Number(volume.value) / 100);
+      this.updateSoundSlider();
     };
     volume.addEventListener('input', onVolume);
     this.cleanups.push(() => volume.removeEventListener('input', onVolume));
+    // Each person you can hear: their level, for you alone, kept on this device by their name.
+    const voices = $('menu-voices');
+    const onVoiceLevel = (e: Event) => {
+      const input = e.target as HTMLInputElement;
+      const alias = input.closest<HTMLElement>('[data-peer]')?.dataset.peer;
+      if (!alias) return;
+      const level = Number(input.value) / 100;
+      input.style.setProperty('--fill', `${input.value}%`);
+      this.voice.setPeerLevel(alias, level);
+      const name = this.membersList.find((m) => m.id === alias)?.name ?? this.voice.peers.find((p) => p.id === alias)?.name;
+      if (name) saveVoiceLevel(name, level);
+    };
+    voices.addEventListener('input', onVoiceLevel);
+    this.cleanups.push(() => voices.removeEventListener('input', onVoiceLevel));
     // Browsers (iPhone especially) only start audio after a tap or key press.
     const unlock = () => this.sfx.unlock();
     for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) {
       window.addEventListener(ev, unlock, { passive: true });
       this.cleanups.push(() => window.removeEventListener(ev, unlock));
     }
-    this.updateSoundButton();
+    this.updateSoundSlider();
     on('menu-close', () => this.openSheet(null));
     on('menu-game', (e) => {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-menu-item]')?.dataset.menuItem;
@@ -985,8 +1033,9 @@ export class RoomApp {
         if (!this.chatOpen) this.setChatOpen(true);
         $<HTMLInputElement>('chat-input').focus();
       } else if (e.code === 'KeyM' && !withModifier(e)) {
+        // Game sounds off, or back on where they were.
         this.sfx.toggleMute();
-        this.updateSoundButton();
+        this.updateSoundSlider();
       } else if (e.code === 'KeyF' && !withModifier(e)) {
         this.toggleFullscreen();
       } else if (e.key === 'Escape') {

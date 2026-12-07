@@ -196,7 +196,8 @@ Mahjong, River Game.
   wrapped). On a name tag the name is Text; a long one shrinks to Note and no further, then takes
   a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
   both lines, so it keeps its size whoever sits down. Hearts', Spades', Three Thirteen's and
-  Dominoes' tables work this way now; Mahjong's tags still keep a name to one line
+  Dominoes' tables work this way now, and so do the who's-here tags at the table, all one size
+  (user, 2026-12-06); Mahjong's tags still keep a name to one line
   (`fitOneLine`) until they move to it. Names side by side share one size.
   **A score sheet is a one-line place on purpose:** a name there is Text and is never shrunk;
   one too long for its column ends in "…" (user, 2026-12-05, from pictures, over shrinking and
@@ -228,7 +229,7 @@ Mahjong, River Game.
   | Note, `--type-note` | 15 | a name tag's second line (points, You, Ready), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
   | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
   | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box |
-  | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading |
+  | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading, Games Drawer at the top of the way in, the table code in the invite |
   | Heading, `--type-head` | 28, and 40 on a large layout | a page's heading (Your table, Start a table) |
   | Headline, `--type-headline` | grows with the window's width and height | the home page's title only |
 
@@ -282,7 +283,8 @@ Mahjong, River Game.
     three across, then one card lying flat with the game's clip, its name, its one line and Game
     Rules (Tanks' card has its full name, Tank You for Being a Friend, while its tile and strip
     say Tanks: user, 2026-12-06), and at the bottom a strip held up over the page with the game's
-    name, its players line and **Play <game>**, the page's main button. Tapping a tile changes
+    name, its players line and **Play <game>**, the page's main button (on a phone held sideways,
+    a slim band 56 tall flush with the bottom edge, with a 44 button: user, 2026-12-06). Tapping a tile changes
     only your own card and strip: browsing is yours alone. Jigsaw is shown first; after a game, the game just played.
   - **Play** picks the game for the whole table, and everyone moves to Game Setup together (anyone
     who joins lands there too). **Tanks has no Game Setup**: Play Tanks starts it at once.
@@ -303,8 +305,10 @@ Mahjong, River Game.
     first I'm ready starts 15 seconds; at the end the game starts, anyone without a seat gets a
     free one and the computer plays the rest. Everyone ready sooner starts it at once. Change game
     cancels it; nobody ready stops it; changing a choice the whole table shares starts it again.
-  - On tablets and computers both pages are the phone's column, centred, at most 480 px wide; on
-    a phone held sideways they scroll. A game's own page (`/dominoes`) opens the table on Game
+  - On tablets and computers both pages are the phone's column, centred, at most 480 px wide,
+    except who's here: its tags (two to a row on a phone) spread up to four across there, about
+    210 each, centred on the column (user, 2026-12-06, from pictures). On a phone held sideways
+    the pages scroll. A game's own page (`/dominoes`) opens the table on Game
     Setup with that game picked (`/tanks` on Game Choice, showing Tanks). Switch game in the menu
     ends a game and brings everyone back to Game Choice.
 - **A known name goes straight to the table** (user, 2026-11-27, built 2026-12-05). Start a table
@@ -367,14 +371,20 @@ Mahjong, River Game.
 - **The menu is the same at every game:** the game's own "change what we're doing" actions (like
   Jigsaw's New puzzle) go at its top, above Switch game and Leave table, not in the game's tools.
   Under them, with no heading (user, 2026-11-25): everyone's name tag as on Your table, in their
-  own felt, you included, rippling while they talk, wrapping onto more rows on a phone. Each tag
+  own felt, you included, rippling while they talk, two to a row and all one size. Each tag
   has a mic mark (on, or struck through: grey when off, tomato when it's your own and muted), so
   who's on the mic is part of who's here, not a second list. **Tap your own tag to change your
   name** (it's a button there, standing up, with a pencil before the mic mark). **Invite is the
   next tag along**: an empty white one with a big cobalt +, here and on Your table. Then turning
-  your mic on or off; then sound; then full screen and **Game Rules** (it was Help). No headings
+  your mic on or off; then sound (user, 2026-12-06): a column of labels, **Game sounds** (the
+  games' sound effects and background sounds, never anyone's voice) and, while you're on the mic
+  with others, each person you can hear, each with a slider; all the way left is off (no Turn
+  sound off button; M still turns game sounds off and on). A person's slider goes from off to
+  normal, never louder, is yours alone and is kept on your device by their name. Someone muted
+  from a message has no slider until you unmute them. Then full screen and **Game Rules** (it was Help). No headings
   for those: **a thin strip of kraft felt** lies between the menu's parts. Muting someone else
-  just for you isn't offered there (user: it might confuse); it's still in a message's Mute.
+  just for you (their messages and their voice) isn't offered there (user: it might confuse); it's
+  still in a message's Mute. A slider all the way left only silences their voice.
 - **The menu and Game Rules have a header:** the title and Close on a raised strip of kraft felt.
   Only the body under it scrolls.
 - **One scroll bar for the whole site** (user, 2026-12-05: "make that the standard everywhere

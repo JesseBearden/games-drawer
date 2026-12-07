@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { createRoom, joinByInvite, newPlayer, toLobby, tapBar } from './helpers';
+import { createRoom, createTable, joinByInvite, newPlayer, sendChat, toLobby, tapBar } from './helpers';
 
 // Browsers with fake microphones on this machine; deployed copies are tested by hand.
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
@@ -19,6 +19,85 @@ test('two people who join with their mics on can hear each other', async ({ page
   // Connected: no "Connecting…" or "Couldn't connect" under their name.
   await expect(peer).not.toContainText('onnect', { timeout: 20_000 });
   await friend.context().close();
+});
+
+test('the menu has a slider for each person you can hear, under Game sounds: all the way left is off', async ({ page: host, browser }) => {
+  // Every voice's audio element, to see what a slider does to it.
+  await host.addInitScript(() => {
+    const kept: HTMLAudioElement[] = [];
+    Object.assign(window, { __audios: kept });
+    window.Audio = class extends window.Audio {
+      constructor(src?: string) {
+        super(src);
+        kept.push(this);
+      }
+    };
+  });
+  const played = () => host.evaluate(() => (window as unknown as { __audios: HTMLAudioElement[] }).__audios.map((a) => ({ muted: a.muted, volume: Math.round(a.volume * 100) / 100 })));
+  const code = await createTable(host, 'Vera', null, 'on');
+  await tapBar(host, '#btn-menu');
+  // Game sounds is always there (no separate off button: the slider is the switch). Nobody else
+  // is on the mic yet, so there's no one to hear.
+  const gameSounds = host.getByRole('slider', { name: 'Game sounds' });
+  await expect(gameSounds).toHaveValue('80');
+  await expect(host.getByRole('button', { name: /sound/i })).toHaveCount(0);
+  const voices = host.locator('#menu-voices .sound-row');
+  await expect(voices).toHaveCount(0);
+  // M turns game sounds off (all the way left) and back on where they were.
+  await host.keyboard.press('m');
+  await expect(gameSounds).toHaveValue('0');
+  await host.keyboard.press('m');
+  await expect(gameSounds).toHaveValue('80');
+  await host.locator('#menu-close').click();
+
+  // Vic joins on the mic, Wes with his mic off: only Vic can be heard.
+  const vic = await newPlayer(browser, host);
+  await joinByInvite(vic, code, 'Vic', 'on');
+  const wes = await newPlayer(browser, host);
+  await joinByInvite(wes, code, 'Wes', 'off');
+  await tapBar(host, '#btn-menu');
+  await expect(voices).toHaveText(['Vic']);
+  const vicLevel = host.getByRole('slider', { name: 'Vic' });
+  await expect(vicLevel).toHaveValue('100');
+  await expect.poll(played).toEqual([{ muted: false, volume: 1 }]);
+  // Part way down: quieter. All the way left: off.
+  await vicLevel.fill('40');
+  await expect.poll(played).toEqual([{ muted: false, volume: 0.4 }]);
+  await vicLevel.fill('0');
+  await expect.poll(played).toEqual([{ muted: true, volume: 0.4 }]);
+  // Wes turns his mic on: a slider for him too, at normal.
+  await wes.locator('#btn-mic').click();
+  await expect(voices).toHaveText(['Vic', 'Wes']);
+  await expect(host.getByRole('slider', { name: 'Wes' })).toHaveValue('100');
+  await host.locator('#menu-close').click();
+
+  // Muting Vic from a message takes his slider away (he's under People you muted); Unmute brings
+  // it back where it was.
+  await sendChat(vic, 'can you hear me');
+  if (!(await host.locator('#chat-input').isVisible())) await tapBar(host, '#btn-chat');
+  await host.locator('#chat-log li.reportable', { hasText: 'can you hear me' }).click();
+  await host.getByRole('button', { name: 'Mute Vic' }).click();
+  await tapBar(host, '#btn-menu');
+  await expect(voices).toHaveText(['Wes']);
+  await host.getByRole('button', { name: 'Unmute Vic' }).click();
+  await expect(voices).toHaveText(['Vic', 'Wes']);
+  await expect(vicLevel).toHaveValue('0');
+
+  // Kept on this device: after a reload Vic is still off, and Wes still normal.
+  await host.reload();
+  await expect(host.locator('#btn-mic')).toHaveText('Mute mic');
+  await tapBar(host, '#btn-menu');
+  await expect(voices).toHaveText(['Vic', 'Wes'], { timeout: 20_000 });
+  await expect(vicLevel).toHaveValue('0');
+  await expect(host.getByRole('slider', { name: 'Wes' })).toHaveValue('100');
+  await expect.poll(played).toContainEqual({ muted: true, volume: 1 });
+  expect(await host.evaluate(() => localStorage.getItem('tank.voiceLevels'))).toBe('{"vic":0}');
+
+  // With your own mic off you hear nobody: no sliders but Game sounds.
+  await host.locator('#menu-mic [data-v="leave"]').click();
+  await expect(voices).toHaveCount(0);
+  await expect(gameSounds).toBeVisible();
+  for (const p of [vic, wes]) await p.context().close();
 });
 
 test('"with mic on" turns the mic on, and the bar mutes and unmutes it', async ({ page }) => {
