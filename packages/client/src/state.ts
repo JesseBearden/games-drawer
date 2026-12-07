@@ -177,7 +177,11 @@ export class GameState {
         this.applyHelis(msg.tick, msg.helis);
         return;
       case 'events':
-        for (const e of msg.events) if (e.tick > this.snapshotTick) this.queue.push(e);
+        // What happened up to the snapshot is already in it. A shot stamped with the snapshot's
+        // own tick may not be, though: a computer's shot in the step after it is stamped a tick
+        // early (World.fire), and so is a person's fired after it, before the next step. Taking
+        // the shot again is harmless if it was (the same shell, from the same place).
+        for (const e of msg.events) if (e.tick > this.snapshotTick || (e.type === 'fire' && e.tick === this.snapshotTick)) this.queue.push(e);
         return;
       case 'info':
         for (const info of msg.tanks) {
@@ -210,7 +214,7 @@ export class GameState {
       const t = this.tanks.get(id);
       if (!t) continue;
       // States left out were repeats: it stood where it was until a state ago, not sliding here all along.
-      const last = t.samples.at(-1);
+      const last = t.samples[t.samples.length - 1];
       const before = tick - this.cfg.stateEvery;
       if (last && before > last.tick) t.samples.push({ ...last, tick: before });
       t.samples.push({ tick, x, y, angle, phase: PHASES[phase], tilt });
@@ -257,8 +261,12 @@ export class GameState {
         sh.simTick++;
         sh.trail.push({ x: sh.s.x, y: sh.s.y });
         if (sh.trail.length > 24) sh.trail.shift();
-        // Safety: the explode event normally removes the shell first.
-        if (sh.simTick - rt > 600 || sh.s.y > this.cfg.worldHeight + 200) this.shells.delete(sh.id);
+        // Safety: the explode or shellGone event normally removes the shell first. Gravity brings
+        // every shell down, so one whose event never came is let go once it's below the world.
+        if (sh.s.y > this.cfg.worldHeight + 200) {
+          this.shells.delete(sh.id);
+          break;
+        }
       }
     }
 

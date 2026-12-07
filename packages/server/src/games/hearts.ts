@@ -11,7 +11,7 @@ import {
   type HandResult,
   type HeartsView,
 } from '@tank/shared';
-import { botPlays, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 
 /** A finished trick stays on the table this long so everyone sees who took it. */
 export const TRICK_PAUSE_MS = 1400;
@@ -89,6 +89,11 @@ export class HeartsGame implements ServerGame {
    */
   private peopleStillPassing() {
     return this.seats.some((_, i) => !this.botControls(i) && !this.round.passes[i]);
+  }
+
+  /** Everyone there at the start has sat down: the computers take the colours nobody has (types.ts colourSeats). */
+  seated() {
+    colourSeats(this.host, this.seats);
   }
 
   addPlayer(m: Member, seat?: number): boolean {

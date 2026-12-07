@@ -19,7 +19,7 @@ const pickable = () => GAMES.filter((g) => isOffered(g.id, onStaging())).sort((a
 /** "Liz", "Liz and Sam", "Liz, Sam and Mory": each name kept on one line. */
 const namesHtml = (names: string[]) => {
   const b = names.map((n) => `<b class="pc-nw">${escapeHtml(n)}</b>`);
-  return b.length <= 1 ? (b[0] ?? '') : `${b.slice(0, -1).join(', ')} and ${b.at(-1)}`;
+  return b.length <= 1 ? (b[0] ?? '') : `${b.slice(0, -1).join(', ')} and ${b[b.length - 1]}`;
 };
 
 /**

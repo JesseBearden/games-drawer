@@ -42,7 +42,7 @@ function runPairs(t: MjTile): [MjTile, MjTile][] {
 function pairsText(t: MjTile): string {
   const suit = SUIT_WORDS[Math.floor(mjIndex(t) / 9)];
   const parts = runPairs(t).map(([a, b]) => `${(mjIndex(a) % 9) + 1} and ${(mjIndex(b) % 9) + 1}`);
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, or ${parts.at(-1)}` : parts[0];
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}` : parts[0];
   return `${list} ${suit}`;
 }
 
@@ -194,7 +194,7 @@ export function mjMissedClaim(options: MjOptions | null, tile: MjTile, hand: rea
     could.push(`a Chow with your ${run.map((t) => (mjIndex(t) % 9) + 1).join(' and ')} ${suit}`);
   }
   if (!could.length) return null;
-  return `You could have made ${could.length > 1 ? `${could.slice(0, -1).join(', ')}, or ${could.at(-1)}` : could[0]}.`;
+  return `You could have made ${could.length > 1 ? `${could.slice(0, -1).join(', ')}, or ${could[could.length - 1]}` : could[0]}.`;
 }
 
 /** You threw a tile away when you could have declared a Kong: what it would have been (null: none). */

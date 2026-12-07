@@ -47,6 +47,8 @@ export interface TeamHandResult {
   bid: number;
   /** Tricks the team took, nil bidders included. */
   tricks: number;
+  /** Tricks toward the bid: its bidders' (a nil bidder's tricks are bags, never toward it). */
+  won: number;
   /** Points this hand, after any bag penalty. */
   points: number;
   /** Bags collected this hand. */
@@ -99,8 +101,19 @@ export function scoreSpadesHand(bids: number[], tricks: number[], bagsBefore: nu
       points -= BAG_PENALTY;
       bagPenalty = true;
     }
-    return { bid, tricks: seats.reduce((n, s) => n + tricks[s], 0), points, bags, bagsAfter, set, bagPenalty, nils };
+    return { bid, tricks: seats.reduce((n, s) => n + tricks[s], 0), won, points, bags, bagsAfter, set, bagPenalty, nils };
   });
+}
+
+/**
+ * The tricks a team has taken toward its bid so far this hand (the bar's "3 of 5 won"): its
+ * bidders'. A nil bidder's tricks don't help the partner's bid, unless the whole team bid nil: then
+ * it's every trick they took ("1 won").
+ */
+export function tricksTowardBid(bids: readonly (number | null)[], tricks: readonly number[], team: number): number {
+  const seats = [team, team + 2];
+  const bidders = seats.filter((s) => bids[s] !== 0);
+  return (bidders.length ? bidders : seats).reduce((n, s) => n + tricks[s], 0);
 }
 
 /** Which teams have won once scores are in, or null if the game goes on. */
@@ -325,7 +338,7 @@ export interface SpadesSeatView {
 export interface SpadesTeamView {
   score: number;
   bags: number;
-  /** This hand: combined bid so far (nil counts 0) and tricks taken. */
+  /** This hand: combined bid so far (nil counts 0), and the tricks taken toward it (tricksTowardBid). */
   bid: number;
   tricks: number;
 }

@@ -182,7 +182,7 @@ function dieSvg(n: number) {
 
 /** "A", "A and B", "A, B and C". */
 function joinNames(names: string[]): string {
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**
@@ -1573,6 +1573,7 @@ function newSet(prev: MahjongView, v: MahjongView): { seat: number; index: numbe
 function prevOffer(v: MahjongView, made: { seat: number; index: number }): MjTile | null {
   const m = v.seats[made.seat].melds[made.index];
   if (m.from === null) return null;
-  const taken = v.log.filter((d) => d.taken && d.seat === m.from).at(-1);
+  const offers = v.log.filter((d) => d.taken && d.seat === m.from);
+  const taken = offers[offers.length - 1];
   return taken ? taken.tile : null;
 }

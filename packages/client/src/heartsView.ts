@@ -359,7 +359,7 @@ export class HeartsTable implements View {
     }
     if (prev.phase === 'passing' && v.phase === 'playing' && v.received.length) play('cardPass');
     if (v.trick.length > prev.trick.length) {
-      const card = v.trick.at(-1)!.card;
+      const card = v.trick[v.trick.length - 1].card;
       play(card === 'QS' ? 'queenSpades' : 'cardPlay');
     }
     if (!prev.heartsBroken && v.heartsBroken) play('heartsBroken');

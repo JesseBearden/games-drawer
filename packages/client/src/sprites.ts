@@ -25,16 +25,30 @@ const NAMES: SpriteName[] = [
   'windsock-calm',
 ];
 
-/** The felt sheets Tanks is made of (public/art/felt): sky, mountains and the ground's layers. */
-export const PAPERS = ['sky', 'lilac', 'mint', 'grass', 'kraft', 'peach', 'butter', 'blush', 'air', 'mist', 'slate', 'olive', 'orange', 'rust', 'charcoal'] as const;
-export type PaperName = (typeof PAPERS)[number];
+/** The felt sheets Tanks is made of (public/art/felt). The sky and the mountains (renderer.ts): */
+const SKY_PAPERS = ['air', 'mist', 'slate'] as const;
+/** The felt ground's layers (terrainRenderer.ts GROUNDS.felt): */
+const GROUND_PAPERS = ['kraft', 'olive', 'orange', 'rust', 'charcoal'] as const;
+/**
+ * And the ground's other looks' (?ground=…, in development only: terrainRenderer.ts), which only
+ * development loads: each sheet is about 590 KB of pixels kept all game, and the battlefield waits
+ * for every one.
+ */
+const DEV_GROUND_PAPERS = ['grass', 'peach', 'butter'] as const;
+type SkyPaper = (typeof SKY_PAPERS)[number];
+export type PaperName = SkyPaper | (typeof GROUND_PAPERS)[number] | (typeof DEV_GROUND_PAPERS)[number];
+
+/** The felt sheets to fetch: the battlefield's own, and in development the other looks' too. */
+export function tankPapers(dev: boolean): readonly PaperName[] {
+  return [...SKY_PAPERS, ...GROUND_PAPERS, ...(dev ? DEV_GROUND_PAPERS : [])];
+}
 
 export interface Sprites {
   img: Record<SpriteName, HTMLImageElement>;
   /** Tinted tank body and turret per palette colour. */
   bodies: HTMLCanvasElement[];
   turrets: HTMLCanvasElement[];
-  paper: Record<PaperName, HTMLImageElement>;
+  paper: Record<SkyPaper | (typeof GROUND_PAPERS)[number], HTMLImageElement> & Partial<Record<PaperName, HTMLImageElement>>;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -47,12 +61,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 export async function loadSprites(): Promise<Sprites> {
+  const names = tankPapers(import.meta.env.DEV);
   const [imgs, papers] = await Promise.all([
     Promise.all(NAMES.map((n) => loadImage(`/sprites/${n}.png`))),
-    Promise.all(PAPERS.map((n) => loadImage(`/art/felt/${n}.webp`))),
+    Promise.all(names.map((n) => loadImage(`/art/felt/${n}.webp`))),
   ]);
   const img = Object.fromEntries(NAMES.map((n, i) => [n, imgs[i]])) as Record<SpriteName, HTMLImageElement>;
-  const paper = Object.fromEntries(PAPERS.map((n, i) => [n, papers[i]])) as Record<PaperName, HTMLImageElement>;
+  const paper = Object.fromEntries(names.map((n, i) => [n, papers[i]])) as Sprites['paper'];
   setGroundPapers(paper);
   return {
     img,
@@ -62,23 +77,27 @@ export async function loadSprites(): Promise<Sprites> {
   };
 }
 
-/** The ground's papers as pixels (half size, the scale they're shown at), for TerrainRenderer. */
+/**
+ * The ground's papers as pixels (half size, the scale they're shown at), for TerrainRenderer. (The
+ * sky's are drawn as pictures, so they need no copy.)
+ */
 export interface PaperPixels {
   data: Uint8ClampedArray;
   size: number;
 }
-let groundPapers: Record<PaperName, PaperPixels> | null = null;
+let groundPapers: Partial<Record<PaperName, PaperPixels>> | null = null;
 
-function setGroundPapers(paper: Record<PaperName, HTMLImageElement>) {
+function setGroundPapers(paper: Sprites['paper']) {
   const size = 384;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  const out = {} as Record<PaperName, PaperPixels>;
-  for (const n of PAPERS) {
+  const out: Partial<Record<PaperName, PaperPixels>> = {};
+  for (const [n, img] of Object.entries(paper) as [PaperName, HTMLImageElement][]) {
+    if ((SKY_PAPERS as readonly string[]).includes(n)) continue;
     ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(paper[n], 0, 0, size, size);
+    ctx.drawImage(img, 0, 0, size, size);
     out[n] = { data: ctx.getImageData(0, 0, size, size).data, size };
   }
   groundPapers = out;

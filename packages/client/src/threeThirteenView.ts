@@ -1,5 +1,5 @@
 import './cardTable.css';
-import { CARD_SOUNDS } from './audio';
+import { THREE_THIRTEEN_SOUNDS } from './audio';
 import { isJoker, isWild, ttSuit, type GameServerMessage, type TTCard, type TTSeatView, type ThreeThirteenView } from '@tank/shared';
 import { cardFaceSvg, feltBackHtml, type Rank, type Suit } from './paperArt';
 import { patchHtml, syncKeyed } from './dom';
@@ -171,7 +171,7 @@ export class ThreeThirteenTable implements View {
     hand.addEventListener('pointercancel', this.onCancel);
     // iPhones sometimes never send the finger lifting; losing the pointer ends the drag too.
     hand.addEventListener('lostpointercapture', this.onCancel);
-    shell.sfx.preloadSounds(CARD_SOUNDS);
+    shell.sfx.preloadSounds(THREE_THIRTEEN_SOUNDS);
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string) {

@@ -137,7 +137,8 @@ export class TankView implements View {
     });
     this.state.touch = this.shell.device.touch;
     this.applySpeaking();
-    const last = this.state.me?.samples.at(-1);
+    const samples = this.state.me?.samples;
+    const last = samples && samples[samples.length - 1];
     if (last) this.input.angle = last.angle;
     // (Coming back already says "You have your place back": shell.ts.)
     if (init.tankId < 0) this.shell.toast('Four tanks are playing. You’re watching, and you’ll get a tank when one frees up.');
@@ -325,7 +326,8 @@ export class TankView implements View {
   // ------------------------------------------------------------------ actions
 
   private tryDrop(): boolean {
-    if (this.state?.me?.samples.at(-1)?.phase === 'carried') {
+    const samples = this.state?.me?.samples;
+    if (samples && samples[samples.length - 1]?.phase === 'carried') {
       this.shell.sendGame({ t: 'drop' });
       return true;
     }

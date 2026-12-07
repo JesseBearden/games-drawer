@@ -135,6 +135,39 @@ describe('after a gap in frames', () => {
   });
 });
 
+describe('shells', () => {
+  const shot = (tick: number, shell: { id: number; vy: number }) => ({
+    type: 'fire',
+    tick,
+    tank: 1,
+    shells: [{ id: shell.id, x: 100, y: 400, vx: 40, vy: shell.vy }],
+    spread: false,
+    controller: 'bot',
+    level: 0,
+  });
+
+  it('a computer’s shot in the step right after the snapshot is seen and heard (it’s stamped with the snapshot’s tick)', () => {
+    const b = battle(); // the snapshot is tick 0
+    b.events([shot(0, { id: 7, vy: -300 })]);
+    for (let tick = 3; tick <= 30; tick += 3) {
+      b.server(tick, 100);
+      b.playTo(tick);
+    }
+    expect(b.state.shells.has(7)).toBe(true);
+    expect(b.shown.sounds).toContain('fire');
+  });
+
+  it('one whose explosion never comes is let go once it falls below the world', () => {
+    const b = battle();
+    b.events([shot(1, { id: 8, vy: 0 })]);
+    for (let tick = 3; tick <= 900; tick += 3) {
+      b.server(tick, 100);
+      b.playTo(tick);
+    }
+    expect(b.state.shells.size).toBe(0);
+  });
+});
+
 describe('a still battlefield', () => {
   it('time keeps running between its few states', () => {
     const b = battle();

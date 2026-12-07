@@ -130,6 +130,49 @@ describe('someone who left long ago', () => {
   });
 });
 
+describe('the computers’ colours (their felts on the page: client felts.ts)', () => {
+  type Seated = { seatOf(s: string): number | null; viewFor(s: string | null): { seats: { bot: boolean; color: number; playing?: boolean }[] } };
+  const computers = (g: Seated) =>
+    g
+      .viewFor('jesse')
+      .seats.filter((s) => s.bot && s.playing !== false)
+      .map((s) => s.color);
+
+  it('are the first ones nobody has, whichever seats the people take (sky, lilac, peach, mint first)', () => {
+    for (const game of ['hearts', 'spades', 'threethirteen', 'dominoes', 'mahjong'] as const) {
+      const t = table();
+      t.join('jesse'); // colour 0
+      t.join('mom'); // colour 1
+      // Mom sits in the last seat, Jesse wherever's free: the two computers are 2 and 3.
+      t.start(game, () => t.room.handle('mom', { t: 'sit', seat: 3 }));
+      expect(computers(t.room.game as unknown as Seated), game).toEqual([2, 3]);
+    }
+  });
+
+  it('Dominoes for two: the computer playing is the first colour nobody has (the empty seats take none)', () => {
+    const t = table();
+    t.join('jesse');
+    t.start('dominoes', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    expect(computers(t.room.game as DominoesGame)).toEqual([1]);
+  });
+
+  it('stay with their seats when someone sits down mid-game, or leaves', () => {
+    const t = table();
+    t.join('jesse');
+    t.start('hearts');
+    const g = t.room.game as unknown as Seated;
+    const colours = () => g.viewFor('jesse').seats.map((s) => s.color);
+    expect(colours()).toEqual([0, 1, 2, 3]);
+    // Mom arrives (colour 1) and takes the first computer's seat; the others don't change.
+    t.join('mom');
+    expect(g.seatOf('mom')).toBe(1);
+    expect(colours()).toEqual([0, 1, 2, 3]);
+    // Jesse leaves for good: a computer takes his seat in the next colour nobody had.
+    t.room.game!.removePlayer(t.room.players.get('jesse')!);
+    expect(g.viewFor('mom').seats.map((s) => s.color)).toEqual([4, 1, 2, 3]);
+  });
+});
+
 describe('the tile that wins Dominoes', () => {
   function won(result: { winner: number | null; blocked: boolean; points: number }) {
     const t = table();

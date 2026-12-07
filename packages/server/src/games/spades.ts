@@ -10,11 +10,12 @@ import {
   SPADES_TARGET,
   partnerOf,
   teamOf,
+  tricksTowardBid,
   type GameInput,
   type SpadesView,
   type TeamHandResult,
 } from '@tank/shared';
-import { botPlays, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS, TRICK_PAUSE_MS } from './hearts';
 
 /** Bots (and bots covering for disconnected players) think this long. */
@@ -84,6 +85,11 @@ export class SpadesGame implements ServerGame {
 
   private nameOf(seat: number) {
     return this.memberAt(seat)?.name ?? this.seats[seat].botName;
+  }
+
+  /** Everyone there at the start has sat down: the computers take the colours nobody has (types.ts colourSeats). */
+  seated() {
+    colourSeats(this.host, this.seats);
   }
 
   addPlayer(m: Member, seat?: number): boolean {
@@ -307,7 +313,7 @@ export class SpadesGame implements ServerGame {
         score: this.scores[t],
         bags: this.bags[t],
         bid: [t, t + 2].reduce((n, s) => n + (r.bids[s] ?? 0), 0),
-        tricks: r.tricks[t] + r.tricks[t + 2],
+        tricks: tricksTowardBid(r.bids, r.tricks, t),
       })),
       cards: seat !== null && live ? [...r.hands[seat]] : [],
       legal: seat !== null && this.collectAt === null ? r.legal(seat) : [],

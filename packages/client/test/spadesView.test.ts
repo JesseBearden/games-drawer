@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { bidButtonsHtml, seatLine, teamCellHtml } = await import('../src/spadesView');
+const { bidButtonsHtml, handResultHtml, seatLine, teamCellHtml, teamName } = await import('../src/spadesView');
 
 /** The words, without the markup. */
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -51,6 +51,39 @@ describe('Us and Them, a cell each in the bar', () => {
   });
 });
 
+describe('a team’s name', () => {
+  const seats = ['Mom', 'Sam', 'Liz', 'Bob'].map((name) => ({ name }));
+
+  it('is Us or Them to a player', () => {
+    expect([0, 1].map((t) => teamName({ seat: 0, seats } as never, t))).toEqual(['Us', 'Them']);
+    expect([0, 1].map((t) => teamName({ seat: 3, seats } as never, t))).toEqual(['Them', 'Us']);
+  });
+
+  it('is its players to someone watching, never Us for seat 0’s team (review 2026-12-07)', () => {
+    expect(words(teamName({ seat: null, seats } as never, 0))).toBe('Mom & Liz');
+    expect(words(teamName({ seat: null, seats } as never, 1))).toBe('Sam & Bob');
+    // Escaped, each name kept on one line.
+    expect(teamName({ seat: null, seats: [{ name: '<b>' }, { name: 'x' }, { name: 'y' }, { name: 'z' }] } as never, 0)).toBe('<span class="pc-nw">&lt;b&gt;</span> & <span class="pc-nw">y</span>');
+  });
+
+  it('in the bar, names end in "…" where they don’t fit, and the score after them always shows', () => {
+    const html = teamCellHtml('Mom &amp; Liz', { score: 120, bags: 2, bid: 5, tricks: 3 }, 'playing', true);
+    expect(html).toBe('<b class="ct-main ct-named"><span class="ct-team">Mom &amp; Liz</span><span class="ct-num">&nbsp;120<span class="ct-bags"> · 2 bags</span></span></b> <span class="ct-sub">3 of 5 won</span>');
+  });
+});
+
+describe('the line after a hand', () => {
+  const name = (s: number) => ['Mom', 'Sam', 'Liz', 'Bob'][s];
+  const result = { bid: 3, tricks: 3, won: 2, points: -129, bags: 1, bagsAfter: 1, set: true, bagPenalty: false, nils: [{ seat: 2, made: false }] };
+
+  it('counts only the bidders’ tricks toward the bid: a partner’s missed nil isn’t "took 3"', () => {
+    expect(words(handResultHtml(result, name))).toBe('bid 3, took 2: set, Liz missed nil → -129');
+  });
+
+  it('says a made bid without "set", with any bag penalty', () => {
+    expect(words(handResultHtml({ ...result, won: 4, set: false, points: 31 - 100, bagPenalty: true, nils: [] }, name))).toBe('bid 3, took 4, 10 bags: −100 → -69');
+  });
+});
 describe('the bid buttons', () => {
   it('are Nil, then 1 to 13, all plain white buttons (no cobalt main button among them)', () => {
     const html = bidButtonsHtml(false);

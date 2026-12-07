@@ -110,6 +110,30 @@ test('the score sheet covers the whole hand', async ({ page }) => {
   expect(under).toBe(true);
 });
 
+test('behind the score sheet the strip under the tabs dims too, and the tabs still work', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await createRoom(page, 'Margaret Ellen', 'hearts');
+  const collapse = page.locator('#chat-collapse');
+  if (await collapse.isVisible()) await collapse.click();
+  // The strip's dimming: the arena's ::before, the strip's height (the table starts under it).
+  const strip = () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.getElementById('arena')!, '::before');
+      return s.content === 'none' ? null : { height: s.height, background: s.backgroundColor };
+    });
+  expect(await strip()).toBeNull();
+  await page.locator('#hearts-view .ct-scores').click();
+  await expect(page.locator('#hearts-view .ht-panel')).toBeVisible();
+  // (No band of bright felt left above the sheet, deep test 2026-12-07.)
+  const top = (await page.locator('#hearts-view').boundingBox())!.y;
+  expect(top).toBeGreaterThan(0);
+  const dim = await page.locator('#hearts-view .ht-overlay').evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await strip()).toEqual({ height: `${top}px`, background: dim });
+  // The tabs stay on top and work.
+  await page.locator('#btn-menu').click();
+  await expect(page.locator('#menu')).toBeVisible();
+});
+
 test('Hearts is a fixed design scaled to the window, with no words under Note', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 640 });
   await createRoom(page, 'Wendy Woodworth', 'hearts');

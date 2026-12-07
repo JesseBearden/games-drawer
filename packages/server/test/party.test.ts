@@ -872,6 +872,15 @@ describe('spades in a room', () => {
     expect(spadesViews(a.conn).at(-1)!.seats[1].bid).toBe(0);
   });
 
+  it('a team’s tricks toward its bid leave out a nil bidder’s (review 2026-12-07)', () => {
+    const { game } = spadesRoom();
+    Object.assign(game.round, { bids: [3, 4, 0, 4], tricks: [2, 5, 1, 5], phase: 'playing' });
+    expect(game.viewFor('session-aaaa').teams.map((t) => [t.tricks, t.bid])).toEqual([
+      [2, 3],
+      [10, 8],
+    ]);
+  });
+
   it('each player only ever sees their own cards', () => {
     const { a, game } = spadesRoom();
     const raw = JSON.stringify(a.conn.sent);

@@ -78,7 +78,8 @@ East and west mirror each other (never a pinwheel).
     cards have theirs: 44 px wide on a phone held upright, 56 on a computer, 60 on a tablet held
     upright, and 28 on a phone held sideways (a size smaller there, as before, to leave the chip
     room). Seven always fit at full size; more than fit share the row evenly, smaller (a hand only
-    grows by drawing: 14 is as many as a starting 7 can grow to with two or three playing).
+    grows by drawing: with three playing it can grow to 14, and with two a long draw, the
+    boneyard's 14 tiles with nothing fitting till the last, can take it to about 20).
   - **After a hand** you can put the sheet away and look at the board (See the board): the line
     says the hand is over, and Scores becomes the cobalt Back to scores, on two lines, in Scores'
     own place and size (`CardTable.scoresButton`).

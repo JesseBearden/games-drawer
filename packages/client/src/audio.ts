@@ -89,6 +89,12 @@ export const CARD_SOUNDS: SoundName[] = [
   'lobbyJoin',
 ];
 
+/** Of those, what Spades plays: no passing, and no queen of spades sound. */
+export const SPADES_SOUNDS: SoundName[] = ['cardDeal', 'cardPlay', 'trickTake', 'heartsBroken', 'yourTurn', 'handEnd', 'lobbyJoin'];
+
+/** And what Three Thirteen plays: nothing is broken, passed or a queen of spades there. */
+export const THREE_THIRTEEN_SOUNDS: SoundName[] = ['cardDeal', 'cardPlay', 'trickTake', 'yourTurn', 'handEnd', 'lobbyJoin'];
+
 /** Mahjong's tiles: the clack is made in code; the shuffle is a sample (Dominoes' busy wash). */
 export const TILE_SOUNDS: SoundName[] = ['tileClack', 'tileShuffle'];
 

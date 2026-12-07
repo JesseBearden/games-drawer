@@ -18,15 +18,32 @@ export function personFelt(color: number): PersonFelt {
 }
 
 /**
- * The felt for each seat in a game: a person keeps their own (even while away and a computer
- * plays for them); computer players take the felts nobody at the table has, in order, so four
- * players usually get the first four. Worked out from the game's view, so everyone sees the same.
+ * The felt for each seat in a card or tile game, River Game's rule (boatFelts): a person keeps their
+ * own (even while away and a computer plays for them), and a computer keeps the felt of the colour
+ * the game gave it. The game gives computers the colours nobody has once everyone there at the start
+ * has sat down (server games/types.ts colourSeats), so four players usually get the first four, and
+ * a computer's felt doesn't change when someone sits down or leaves mid-game. Only if a person has
+ * that felt too (someone arriving later, or table colours past the eighth coming round again) does
+ * it take the first one nobody has; the other computers stay as they are. A seat not in play
+ * (`playing: false`: Dominoes or Three Thirteen for two or three) takes no part. Worked out from the
+ * game's view, so everyone sees the same.
  */
-export function seatFelts(seats: readonly { bot: boolean; color: number }[]): PersonFelt[] {
-  const taken = new Set(seats.filter((s) => !s.bot).map((s) => personFelt(s.color)));
-  const spare = PERSON_FELTS.filter((f) => !taken.has(f));
-  let next = 0;
-  return seats.map((s) => (s.bot ? spare[next++ % spare.length] : personFelt(s.color)));
+export function seatFelts(seats: readonly { bot: boolean; color: number; playing?: boolean }[]): PersonFelt[] {
+  const felts = seats.map((s) => personFelt(s.color));
+  const counts = (i: number) => seats[i].playing !== false;
+  const taken = new Set(felts.filter((_, i) => counts(i) && !seats[i].bot));
+  const moving: number[] = [];
+  seats.forEach((s, i) => {
+    if (!s.bot || !counts(i)) return;
+    if (taken.has(felts[i])) moving.push(i);
+    else taken.add(felts[i]);
+  });
+  for (const i of moving) {
+    const f = PERSON_FELTS.find((x) => !taken.has(x)) ?? felts[i];
+    taken.add(f);
+    felts[i] = f;
+  }
+  return felts;
 }
 
 /**

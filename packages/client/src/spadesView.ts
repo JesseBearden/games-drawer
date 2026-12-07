@@ -1,6 +1,6 @@
 import './cardTable.css';
-import { CARD_SOUNDS } from './audio';
-import { suitOf, type Card, type GameServerMessage, type SpadesSeatView, type SpadesTeamView, type SpadesView } from '@tank/shared';
+import { SPADES_SOUNDS } from './audio';
+import { suitOf, type Card, type GameServerMessage, type SpadesSeatView, type SpadesTeamView, type SpadesView, type TeamHandResult } from '@tank/shared';
 import { patchHtml } from './dom';
 import { showHand, showTrick } from './heartsView';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
@@ -38,10 +38,36 @@ export function seatLine(s: Pick<SpadesSeatView, 'bid' | 'tricks'>, phase: Phase
  * they're on the score sheet), and once play starts, under it, the tricks it has won of the ones it
  * bid ("3 of 5 won"; a team that bid nothing but nil just counts them). Until then it's one line.
  */
-export function teamCellHtml(label: string, t: SpadesTeamView, phase: Phase): string {
+export function teamCellHtml(label: string, t: SpadesTeamView, phase: Phase, names = false): string {
   const bags = t.bags ? `<span class="ct-bags"> · ${t.bags} ${t.bags === 1 ? 'bag' : 'bags'}</span>` : '';
   const won = counting(phase) ? ` <span class="ct-sub">${t.bid ? `${t.tricks} of ${t.bid} won` : `${t.tricks} won`}</span>` : '';
+  // `names`: the label is the team's players (someone watching). They end in "…" where they don't
+  // fit (cardTable.css), so the score always shows.
+  if (names) return `<b class="ct-main ct-named"><span class="ct-team">${label}</span><span class="ct-num">&nbsp;${num(t.score)}${bags}</span></b>${won}`;
   return `<b class="ct-main">${label} ${num(t.score)}${bags}</b>${won}`;
+}
+
+/**
+ * What a team is called (safe HTML): Us and Them to a player, and to someone watching, who's on it
+ * ("Mom & Liz"), the way Hearts, Three Thirteen and Dominoes name the players to someone watching
+ * instead of saying "You".
+ */
+export function teamName(v: Pick<SpadesView, 'seat' | 'seats'>, team: number): string {
+  if (v.seat !== null) return team === v.seat % 2 ? 'Us' : 'Them';
+  return [team, team + 2].map((s) => nameHtml(v.seats[s].name)).join(' & ');
+}
+
+/**
+ * How a team's hand went, on the sheet after it (safe HTML): "bid 3, took 2: set, Liz missed nil
+ * → −129". The tricks taken are the ones toward the bid: a nil bidder's are told apart, as their
+ * nil made or missed.
+ */
+export function handResultHtml(r: TeamHandResult, name: (seat: number) => string): string {
+  const parts: string[] = [];
+  if (r.bid > 0) parts.push(r.set ? `bid ${r.bid}, took ${r.won}: set` : `bid ${r.bid}, took ${r.won}`);
+  for (const n of r.nils) parts.push(`${nameHtml(name(n.seat))} ${n.made ? 'made' : 'missed'} nil`);
+  if (r.bagPenalty) parts.push('10 bags: −100');
+  return `${parts.join(', ')} → <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${r.points}</b>`;
 }
 
 /** The bar's cells (cardTable.ts TableParts.bar): Us, then Them, each said aloud when it changes. */
@@ -91,7 +117,7 @@ export class SpadesTable implements View {
     );
     this.el.addEventListener('click', this.onClick);
     // Card sounds aren't loaded with the tank ones; fetch them now so the first deal has them.
-    shell.sfx.preloadSounds(CARD_SOUNDS);
+    shell.sfx.preloadSounds(SPADES_SOUNDS);
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string) {
@@ -192,7 +218,7 @@ export class SpadesTable implements View {
     return this.view!.seats[seat].name;
   }
 
-  /** "Us" is the team of the person looking (seat 0's team when watching). */
+  /** "Us", the team of the person looking. Someone watching sees it from seat 0's place, so seat 0's team comes first. */
   private myTeam() {
     return (this.view?.seat ?? 0) % 2;
   }
@@ -205,10 +231,11 @@ export class SpadesTable implements View {
     // Each player's own felt (the one their name has on Your table), name, bid and tricks won.
     this.table.tags(v.seats, v.seat, v.turn, (seat) => seatLine(v.seats[seat], v.phase));
 
-    // Us and Them, in the bar.
+    // Us and Them, in the bar (to someone watching, each team's players).
     const mine = this.myTeam();
-    patchHtml(this.q('.ct-us'), teamCellHtml('Us', v.teams[mine], v.phase));
-    patchHtml(this.q('.ct-them'), teamCellHtml('Them', v.teams[1 - mine], v.phase));
+    const watching = v.seat === null;
+    patchHtml(this.q('.ct-us'), teamCellHtml(teamName(v, mine), v.teams[mine], v.phase, watching));
+    patchHtml(this.q('.ct-them'), teamCellHtml(teamName(v, 1 - mine), v.teams[1 - mine], v.phase, watching));
 
     // Trick: each card sits toward the player who played it.
     showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
@@ -268,7 +295,8 @@ export class SpadesTable implements View {
     box.hidden = !show;
     if (!show) return;
     const mine = this.myTeam();
-    const teamName = (t: number) => (t === mine ? 'Us' : 'Them');
+    const watching = v.seat === null;
+    const label = (t: number) => teamName(v, t);
     const players = (t: number) => [t, t + 2].map((s) => nameHtml(this.name(s)));
     let title = 'Scores';
     if (v.phase === 'gameOver') {
@@ -281,23 +309,21 @@ export class SpadesTable implements View {
     if (v.result && v.phase !== 'bidding' && v.phase !== 'playing') {
       before += '<ul class="sp-result">';
       for (const t of [mine, 1 - mine]) {
-        const r = v.result[t];
-        const parts: string[] = [];
-        if (r.bid > 0) parts.push(r.set ? `bid ${r.bid}, took ${r.tricks}: set` : `bid ${r.bid}, took ${r.tricks}`);
-        for (const n of r.nils) parts.push(`${nameHtml(this.name(n.seat))} ${n.made ? 'made' : 'missed'} nil`);
-        if (r.bagPenalty) parts.push('10 bags: −100');
-        before += `<li><b>${teamName(t)}</b> <small>(${players(t).join(' & ')})</small>: ${parts.join(', ')} → <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${r.points}</b></li>`;
+        // (Someone watching sees the players' names as the team's, so not twice.)
+        const who = watching ? `<b>${label(t)}</b>` : `<b>${label(t)}</b> <small>(${players(t).join(' & ')})</small>`;
+        before += `<li>${who}: ${handResultHtml(v.result[t], (s) => this.name(s))}</li>`;
       }
       before += '</ul>';
     }
+    const bags = (t: number) => `${watching ? label(t) : t === mine ? 'us' : 'them'} ${v.teams[t].bags}`;
     const html = sheetPanelHtml({
       title,
       before,
       sheet: scoreSheetHtml(
-        [mine, 1 - mine].map((t) => ({ label: teamName(t), history: v.history.map((h) => h[t]), total: v.teams[t].score })),
+        [mine, 1 - mine].map((t) => ({ label: label(t), history: v.history.map((h) => h[t]), total: v.teams[t].score })),
         v.phase === 'handEnd' || v.phase === 'gameOver',
       ),
-      note: `First team to ${v.target} wins. Bags: us ${v.teams[mine].bags}, them ${v.teams[1 - mine].bags} (10 cost 100).`,
+      note: `First team to ${v.target} wins. Bags: ${bags(mine)}, ${bags(1 - mine)} (10 cost 100).`,
       actions: v.phase === 'gameOver' ? gameOverActions(v.seat !== null) : this.scoresOpen ? CLOSE_SCORES_HTML : '',
     });
     patchHtml(box, html);

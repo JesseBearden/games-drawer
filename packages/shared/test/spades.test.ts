@@ -9,6 +9,7 @@ import {
   spadesTrickWinner,
   spadesWinners,
   suitOf,
+  tricksTowardBid,
 } from '../src/index';
 
 const t = (...cards: string[]) => cards.map((card, seat) => ({ seat, card }));
@@ -68,6 +69,21 @@ describe('spades scoring', () => {
     expect(missed).toMatchObject({ points: -58, bags: 2, nils: [{ seat: 0, made: false }] });
   });
 
+  it('a nil bidder’s tricks don’t count toward the partner’s bid (review 2026-12-07)', () => {
+    // You bid 3 and take 2; your partner bids nil and takes 1. The hand is set: -30, the nil
+    // missed -100, its trick a bag +1.
+    const [us] = scoreSpadesHand([3, 4, 0, 4], [2, 5, 1, 5], [0, 0]);
+    expect(us).toMatchObject({ bid: 3, tricks: 3, won: 2, set: true, points: -129, nils: [{ seat: 2, made: false }] });
+    // So the bar says 2 of 3 won all hand long, not 3 of 3.
+    expect(tricksTowardBid([3, 4, 0, 4], [2, 5, 1, 5], 0)).toBe(2);
+    expect(tricksTowardBid([3, 4, 0, 4], [2, 5, 1, 5], 1)).toBe(10);
+  });
+
+  it('a team that bid nothing but nil counts every trick it took; before the bids, all count', () => {
+    expect(tricksTowardBid([0, 4, 0, 4], [1, 5, 0, 7], 0)).toBe(1);
+    expect(tricksTowardBid([null, null, null, null], [0, 0, 0, 0], 0)).toBe(0);
+    expect(scoreSpadesHand([0, 4, 0, 4], [1, 5, 0, 7], [0, 0])[0]).toMatchObject({ bid: 0, won: 0, tricks: 1 });
+  });
   it('every 10 bags costs 100', () => {
     const [a] = scoreSpadesHand([2, 3, 2, 3], [4, 3, 3, 3], [8, 0]);
     expect(a).toMatchObject({ bags: 3, bagsAfter: 1, bagPenalty: true, points: 40 + 3 - 100 });

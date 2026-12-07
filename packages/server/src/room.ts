@@ -985,6 +985,8 @@ export class Room {
     for (const m of members) if (chosen(m) !== undefined) this.game.addPlayer(m, chosen(m));
     const now = this.deps.now();
     for (const m of members) if (chosen(m) === undefined && !leftLongAgo(m, now)) this.game.addPlayer(m);
+    // Everyone's seated: the computers take the colours nobody has, and keep them all game.
+    this.game.seated?.();
     for (const m of members) if (m.conn && m.welcomed) this.game.sendInit(m, false);
     if (note) this.systemChat(note);
     this.log('game_start', { game: id, humans: this.humansConnected() });

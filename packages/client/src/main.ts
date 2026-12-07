@@ -312,7 +312,7 @@ function showStartPage() {
  *  people), and never split across two lines. */
 const namesHtml = (people: string[]) => {
   const b = people.map((n) => `<b class="pc-nw">${escapeHtml(n)}</b>`);
-  return b.length <= 1 ? (b[0] ?? '') : `${b.slice(0, -1).join(', ')} and ${b.at(-1)}`;
+  return b.length <= 1 ? (b[0] ?? '') : `${b.slice(0, -1).join(', ')} and ${b[b.length - 1]}`;
 };
 
 /** How each game reads in "Join Jesse for …". */

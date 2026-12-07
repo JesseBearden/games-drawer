@@ -238,12 +238,15 @@ export class TanksGame implements ServerGame {
       case 'move':
       case 'drop': {
         if (!tank) return;
-        // Any gameplay press while carried is consumed as the drop. Aim isn't a press: it streams
-        // while an aim key is held (say, through a respawn), and would drop you where the
-        // helicopter comes in. A fresh press of an aim key arrives as 'drop' (TankView.tryDrop).
+        // While carried, only 'drop' drops you. The page sends it for any gameplay press while it
+        // sees you carried (TankView.tryDrop). Nothing else is a press: aim streams while an aim
+        // key is held, and 'move' also goes out when a move key, a touch arrow or a pad bumper is
+        // let go, or the page loses focus (Input.releaseAll). Either would drop you wherever the
+        // helicopter happens to be. A fire or move sent before the page knew you were carried is
+        // ignored too; the next press drops you.
         if (tank.phase === 'carried') {
           if (msg.t === 'aim') w.setAim(id, msg.angle, msg.power);
-          else w.requestDrop(id);
+          else if (msg.t === 'drop') w.requestDrop(id);
           return;
         }
         if (msg.t === 'aim') w.setAim(id, msg.angle, msg.power);

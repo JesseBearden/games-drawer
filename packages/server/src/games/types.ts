@@ -83,6 +83,26 @@ export function watchersTakeSeats(host: GameHost, seats: { session: string | nul
   return moved;
 }
 
+/**
+ * The seats' colours for computers, once everyone there at the start has sat down (Room.startGame
+ * calls the game's `seated`). The computers take the first colours nobody here has, in seat order,
+ * so a table usually gets the first felts (client felts.ts: sky, lilac, peach, mint). A seat a
+ * person holds gets the next free one, for a computer that takes it over later. Each stays with its
+ * seat from then on, and the page dresses a computer in its colour's felt (felts.ts seatFelts), so a
+ * computer's felt doesn't change when someone sits down or leaves mid-game. Seats not in play keep
+ * theirs (they don't show).
+ */
+export function colourSeats(host: GameHost, seats: { session: string | null; botColor: number }[], inPlay: readonly number[] = seats.map((_, i) => i)): void {
+  const used = new Set(host.members().map((m) => m.color));
+  let next = 0;
+  const computersFirst = [...inPlay.filter((i) => seats[i].session === null), ...inPlay.filter((i) => seats[i].session !== null)];
+  for (const i of computersFirst) {
+    while (used.has(next)) next++;
+    seats[i].botColor = next;
+    used.add(next);
+  }
+}
+
 /** One of several messages going out together (GameHost.broadcastTogether). */
 export interface Outgoing {
   msg: GameServerMessage;
@@ -137,6 +157,11 @@ export interface ServerGame {
   /** A member joined the room, or was there when the game started (at the seat they picked,
    *  for games with seats). False if there's no seat. */
   addPlayer(m: Member, seat?: number): boolean;
+  /**
+   * For games with seats: everyone there when the game started has sat down (Room.startGame), so
+   * the computers can take the colours nobody has (colourSeats). Their first views follow.
+   */
+  seated?(): void;
   /** For games with seats: which one this member has (null if none, or watching). */
   seatOf?(session: string): number | null;
   /** A member came back on a new connection. True if they got their old seat back. */

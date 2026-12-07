@@ -96,7 +96,7 @@ function armById(l: Layout, id: string) {
 
 /** The pip a line's next tile must match. */
 function needs(l: Layout, arm: Arm): number {
-  if (arm.tiles.length) return arm.tiles.at(-1)!.outer;
+  if (arm.tiles.length) return arm.tiles[arm.tiles.length - 1].outer;
   if (arm.from === 'root') {
     const r = l.root!;
     if (r.inner === r.outer) return r.inner;
@@ -134,12 +134,12 @@ export function endCount(l: Layout): number {
   if (l.spinner === 'root') {
     // The spinner counts as one double end while either main side is still empty.
     if (!e.tiles.length && !w.tiles.length) sum += r.outer * 2;
-    else for (const a of [e, w]) sum += a.tiles.length ? endValue(a.tiles.at(-1)!) : r.outer * 2;
+    else for (const a of [e, w]) sum += a.tiles.length ? endValue(a.tiles[a.tiles.length - 1]) : r.outer * 2;
   } else {
-    for (const a of [e, w]) sum += a.tiles.length ? endValue(a.tiles.at(-1)!) : a.id === 'w' ? r.inner : r.outer;
+    for (const a of [e, w]) sum += a.tiles.length ? endValue(a.tiles[a.tiles.length - 1]) : a.id === 'w' ? r.inner : r.outer;
   }
   // Other lines (the spinner's extra sides) count once they have tiles.
-  for (const a of l.arms) if (a.id !== 'e' && a.id !== 'w' && a.tiles.length) sum += endValue(a.tiles.at(-1)!);
+  for (const a of l.arms) if (a.id !== 'e' && a.id !== 'w' && a.tiles.length) sum += endValue(a.tiles[a.tiles.length - 1]);
   return sum;
 }
 

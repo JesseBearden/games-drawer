@@ -137,14 +137,6 @@
   text-align: center;
 }
 
-@keyframes pulse {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.06);
-  }
-}
 #game .spread-badge {
   --fc: var(--sunflower);
   background: var(--sunflower) var(--sunflower-img) 0 0 / 200px;
@@ -368,6 +360,14 @@
 }
 #game .narrow {
   z-index: 33;
+}
+/* Behind the card asking a phone held upright to turn sideways, the control strip doesn't fit and
+   its cut-off ends would peek out at the sides: it hides until the phone turns (deep test,
+   2026-12-07). Hidden, not taken out, so the battlefield is framed the same (tankView.stripInset). */
+@media (orientation: portrait) and (pointer: coarse) {
+  #game .tank-view .touch {
+    visibility: hidden;
+  }
 }
 
 .scores {

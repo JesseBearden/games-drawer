@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Sfx } from '../src/audio';
+import { CARD_SOUNDS, SHARED_SOUNDS, Sfx, SOUND_NAMES, SPADES_SOUNDS, THREE_THIRTEEN_SOUNDS, type SoundName } from '../src/audio';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -66,5 +67,36 @@ describe('the Game sounds slider', () => {
     expect(sfx.muted).toBe(true);
     sfx.toggleMute();
     expect(sfx.level).toBe(0.8);
+  });
+});
+
+describe('what a card table fetches when it opens', () => {
+  /** Every sound a view's code plays by name (the ones always loaded aside). */
+  const played = (view: string) => {
+    const src = readFileSync(new URL(`../src/${view}`, import.meta.url), 'utf8');
+    const names = new Set<string>();
+    for (const call of src.matchAll(/play\(([^;]*)\);/g)) for (const q of call[1].matchAll(/'(\w+)'/g)) names.add(q[1]);
+    return [...names].filter((n) => SOUND_NAMES.includes(n as SoundName) && !SHARED_SOUNDS.includes(n as SoundName)).sort();
+  };
+  // (Plus the knock when someone arrives, which the table itself plays in any game.)
+  const fetched = (list: SoundName[]) => list.filter((n) => n !== 'lobbyJoin').sort();
+
+  it('is what that game plays: Spades never passes or plays the queen of spades sound', () => {
+    expect(fetched(SPADES_SOUNDS)).toEqual(played('spadesView.ts'));
+    expect(SPADES_SOUNDS).not.toContain('cardPass');
+    expect(SPADES_SOUNDS).not.toContain('queenSpades');
+  });
+
+  it('is what that game plays: Three Thirteen breaks nothing, passes nothing and has no queen of spades sound', () => {
+    expect(fetched(THREE_THIRTEEN_SOUNDS)).toEqual(played('threeThirteenView.ts'));
+    for (const n of ['heartsBroken', 'cardPass', 'queenSpades'] as const) expect(THREE_THIRTEEN_SOUNDS).not.toContain(n);
+  });
+
+  it('Hearts plays every card sound', () => {
+    expect(fetched(CARD_SOUNDS)).toEqual(played('heartsView.ts'));
+  });
+
+  it('each includes the knock when someone arrives', () => {
+    for (const list of [CARD_SOUNDS, SPADES_SOUNDS, THREE_THIRTEEN_SOUNDS]) expect(list).toContain('lobbyJoin');
   });
 });

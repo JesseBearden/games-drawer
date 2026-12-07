@@ -11,7 +11,7 @@ import {
   type DominoesView,
   type GameInput,
 } from '@tank/shared';
-import { botPlays, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS } from './hearts';
 
 /** Bots (and bots covering for disconnected players) think this long. */
@@ -96,6 +96,11 @@ export class DominoesGame implements ServerGame {
 
   private nameOf(seat: number) {
     return this.memberAt(seat)?.name ?? this.seats[seat].botName;
+  }
+
+  /** Everyone there at the start has sat down: the computers take the colours nobody has (types.ts colourSeats). */
+  seated() {
+    colourSeats(this.host, this.seats, this.active);
   }
 
   addPlayer(m: Member, seat?: number): boolean {

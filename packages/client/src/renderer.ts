@@ -26,6 +26,8 @@ export class Renderer {
   private near: HTMLCanvasElement;
   private clouds: { x: number; y: number; s: number; v: number }[] = [];
   private lastNow = performance.now();
+  /** Reduce motion (asked once: the answer follows the setting by itself, and a nuke reads it every frame). */
+  private lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -124,7 +126,7 @@ export class Renderer {
     let shakeY = 0;
     if (nuke) {
       const t = (now - nuke.t0) / nuke.dur;
-      const amp = nukeShake(t, matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const amp = nukeShake(t, this.lessMotion.matches);
       shakeX = (Math.random() * 2 - 1) * amp;
       shakeY = (Math.random() * 2 - 1) * amp;
     }

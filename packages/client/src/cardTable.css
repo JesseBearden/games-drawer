@@ -213,6 +213,17 @@
 #game .hearts-view:has(.ht-overlay:not([hidden])) .ct-status {
   visibility: hidden;
 }
+/* While the Scores sheet is open, the strip of felt under the tabs dims too, as the table does
+   behind it (table.css, the same shade), so no band stays bright above the sheet (deep test,
+   2026-12-07). The table starts below the strip and keeps what it holds inside, so the strip gets
+   its own dimming. The tabs stay on top and work. */
+#game .arena:has(> .view:not([hidden]) > .ct-stage ~ .ht-overlay:not([hidden]))::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--tabs-h);
+  background: rgb(var(--shade) / 0.4);
+}
 /* Once a suit is broken (Hearts, Spades: cardTable.ts brokenHtml), a mark: the suit and "broken",
    in the line's near-white and bold but at Text, on a line of its own (20 tall) centred under
    what's happening (user, 2026-12-03: at the end of the sentence it read as part of it). Each
@@ -814,6 +825,22 @@
 #game .ct-sub {
   font-size: var(--type-note);
   font-weight: 400;
+}
+/* Spades to someone watching: a team's cell is named for its players ("Mom & Liz 120"), not Us or
+   Them. Names stay on one line and end in "…" where they don't fit; the score always shows. */
+#game .ct-named {
+  display: flex;
+  max-width: 100%;
+}
+#game .ct-team {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#game .ct-num {
+  flex: none;
+  white-space: nowrap;
 }
 #game .ct-bar .ct-scores {
   flex: none;

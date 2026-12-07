@@ -15,7 +15,7 @@ import {
   type MjPhase,
   type MjRules,
 } from '@tank/shared';
-import { botPlays, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS } from './hearts';
 
 /** The shuffle and the wall being built (the pages animate it meanwhile). */
@@ -139,6 +139,11 @@ export class MahjongGame implements ServerGame {
 
   private nameOf(seat: number) {
     return this.memberAt(seat)?.name ?? this.seats[seat].botName;
+  }
+
+  /** Everyone there at the start has sat down: the computers take the colours nobody has (types.ts colourSeats). */
+  seated() {
+    colourSeats(this.host, this.seats);
   }
 
   addPlayer(m: Member, seat?: number): boolean {

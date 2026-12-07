@@ -11,7 +11,10 @@ test('a table playing Tanks shows the battle @smoke', async ({ page }) => {
     await expect(page.locator('#rotate')).toBeVisible();
     // It names what you're holding (an iPad says iPad).
     await expect(page.locator('#rotate')).toHaveText('Turn your phone sideways to play');
+    // The controls don't fit upright: none of them peeks out at the sides behind the card.
+    await expect(page.locator('#touch')).toBeHidden();
     await page.setViewportSize({ width: 711, height: 393 });
+    await expect(page.locator('#touch')).toBeVisible();
   }
   await expect(page.locator('#canvas')).toBeVisible();
   await expect(page.locator('#wind-speed')).not.toBeEmpty();
