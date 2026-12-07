@@ -884,6 +884,10 @@
    its name (Strong; a long name takes two lines, evened out), and any note under that. */
 .lobby-games.pc-choices {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Every row as tall as the tallest, so a name on two lines ("Three Thirteen" on a phone)
+     doesn't make its row taller than the rest; each tile centres its icon and name (user,
+     2026-12-07). */
+  grid-auto-rows: 1fr;
   gap: 10px;
 }
 .lobby-games button.pc-choice {
