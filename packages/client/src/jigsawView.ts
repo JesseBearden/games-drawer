@@ -27,7 +27,7 @@ import {
 } from '@tank/shared';
 import { loupeZoom } from './loupe';
 import { getSession } from './net';
-import { colorCss, escapeHtml } from './html';
+import { colorCss, escapeHtml, shade } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
 import { patchHtml } from './dom';
@@ -937,7 +937,7 @@ export class JigsawTable implements View {
     // off to the left, and let only its shadow fall back into view.
     const away = shadow.width + 100;
     g.setTransform(ks, 0, 0, ks, sp * ks - away, sp * ks);
-    g.shadowColor = 'rgba(34, 26, 18, 0.55)';
+    g.shadowColor = shade(0.55);
     g.shadowBlur = blur * ks;
     g.shadowOffsetX = away;
     g.shadowOffsetY = drop * ks;
@@ -1319,10 +1319,10 @@ export class JigsawTable implements View {
       ctx.beginPath();
       ctx.rect(-m, -m, s.width + 2 * m, s.height + 2 * m);
       ctx.rect(0, 0, s.width, s.height);
-      ctx.shadowColor = 'rgba(34, 26, 18, 0.4)';
+      ctx.shadowColor = shade(0.4);
       ctx.shadowBlur = 6 * dpr;
       ctx.shadowOffsetY = 2 * dpr;
-      ctx.fillStyle = 'rgb(34, 26, 18)';
+      ctx.fillStyle = shade(1);
       ctx.fill('evenodd');
       ctx.restore();
     } else {
@@ -1465,7 +1465,7 @@ export class JigsawTable implements View {
 
   private paintHeldShadow(ctx: CanvasRenderingContext2D, pieces: number[], dpr: number) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowColor = shade(0.55);
     ctx.shadowBlur = 14 * dpr;
     ctx.shadowOffsetY = 6 * dpr;
     for (const i of pieces) {

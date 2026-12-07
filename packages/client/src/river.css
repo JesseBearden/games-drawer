@@ -1,6 +1,8 @@
-/* River Game: the river fills the screen; your scoreboard lies along the bottom left, everyone
-   else's score along the bottom right, as felt laid on the water. Sizes, corners and colours are
-   DESIGN.md's lists (felt.css): nothing here is typed in by hand. */
+/*
+ * River Game: the river fills the screen; your scoreboard lies along the bottom left, everyone
+ * else's score along the bottom right, as felt laid on the water. Sizes, corners and colours are
+ * DESIGN.md's lists (felt.css): nothing here is typed in by hand.
+ */
 
 /* The strip under the bar's tabs is the river's grass bank, not the grey mat (user, 2026-12-05). */
 #game[data-view='river'] {
@@ -15,6 +17,12 @@
   background: var(--river);
 }
 
+/* A phone's browser with its bars still showing (riverView canSwipe): a swipe up on the river
+   tucks them away, as in Tanks. */
+#game .river-view.can-swipe .rv-canvas {
+  touch-action: pan-y;
+}
+
 #game .rv-canvas {
   position: absolute;
   inset: 0;
@@ -24,12 +32,6 @@
   display: block;
   touch-action: none;
   cursor: pointer;
-}
-
-/* A phone's browser with its bars still showing (riverView canSwipe): a swipe up on the river
-   tucks them away, as in Tanks. */
-#game .river-view.can-swipe .rv-canvas {
-  touch-action: pan-y;
 }
 
 #game .rv-hud,
@@ -44,6 +46,14 @@
 #game .rv-hud {
   left: max(10px, env(safe-area-inset-left));
   align-items: stretch;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-hud,
+  #game:is(.phone, .compact) .rv-others {
+    gap: 6px;
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
 }
 
 #game .rv-others {
@@ -91,6 +101,13 @@
   color: var(--table-words);
 }
 
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-card {
+    gap: 10px;
+    padding: 4px 10px 5px;
+  }
+}
+
 #game .rv-stat,
 #game .rv-last {
   display: grid;
@@ -105,8 +122,25 @@
   white-space: nowrap;
 }
 
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-stat b {
+    font-size: var(--type-strong);
+  }
+}
+
 #game .rv-best b {
   font-size: var(--type-strong);
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-best,
+  #game:is(.phone, .compact) .rv-longest,
+  #game:is(.phone, .compact) .rv-last .rv-label {
+    display: none;
+  }
+  #game:is(.phone, .compact) .rv-best b {
+    font-size: var(--type-text);
+  }
 }
 
 #game .rv-label {
@@ -120,6 +154,13 @@
   display: block;
   width: 44px;
   height: 44px;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-last img {
+    width: 34px;
+    height: 34px;
+  }
 }
 
 /* "Next piece": what it's worth if you tap it now, and a bar running out until that drops. */
@@ -164,6 +205,13 @@
   align-items: center;
 }
 
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-none {
+    min-height: 34px;
+    font-size: var(--type-note);
+  }
+}
+
 /* Everyone else's tag, in their own felt (felts.ts): the colour their rider wears on the river. */
 #game .rv-tag {
   --fc: var(--tag, var(--paper));
@@ -179,17 +227,37 @@
   font-size: var(--type-text);
 }
 
+#game .rv-tag span {
+  font-size: var(--type-note);
+  color: var(--ink);
+}
+
+#game .rv-tag i {
+  font-style: normal;
+  white-space: nowrap;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-tag {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+    width: 150px;
+    padding: 3px 10px 4px;
+  }
+  #game:is(.phone, .compact) .rv-tag b {
+    width: 100%;
+    font-size: var(--type-note);
+  }
+}
+
 /* The name, and a computer player's small computer screen after it (the name gives way first). */
 #game .rv-who-line {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-}
-
-#game .rv-tag span {
-  font-size: var(--type-note);
-  color: var(--ink);
 }
 
 /* What just happened to your run, in the middle near the top. */
@@ -210,16 +278,17 @@
   border-radius: var(--corner-m);
   pointer-events: none;
 }
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-banner {
+    top: 58px;
+    font-size: var(--type-text);
+  }
+}
 
 #game .rv-tag-clock {
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
-}
-
-#game .rv-tag i {
-  font-style: normal;
-  white-space: nowrap;
 }
 
 /* A timed round: the time left, top middle (the bar's tabs sit in the corners). */
@@ -245,6 +314,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A phone held sideways (the same test as everywhere else: table.css): everything smaller, so the
+   river keeps most of the screen. Best and Longest wait for the results; the others' tags keep
+   their points and clock on one line. Nothing goes under Note. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-time {
+    top: 6px;
+    padding: 2px 12px 3px;
+  }
+  #game:is(.phone, .compact) .rv-time b {
+    font-size: var(--type-strong);
+  }
+}
+
 /* The round's results: a sheet held up over the dimmed river. */
 #game .rv-results {
   position: absolute;
@@ -254,10 +336,6 @@
   padding: 16px;
   background: rgb(var(--shade) / 0.25);
   z-index: 5;
-}
-
-#game .rv-results[hidden] {
-  display: none;
 }
 
 #game .rv-results-card {
@@ -274,8 +352,11 @@
   border-radius: var(--corner-l);
 }
 
-#game .rv-results-card h2 {
-  margin: 0;
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-results-card {
+    gap: 6px;
+    padding: 10px 14px;
+  }
 }
 
 #game .rv-results-table {
@@ -316,6 +397,12 @@
   background: var(--mint) var(--mint-img) 0 0 / var(--paper-size);
 }
 
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .rv-results-table td {
+    padding: 3px 8px;
+  }
+}
+
 #game .rv-place {
   font-weight: 800;
   width: 1.5em;
@@ -325,72 +412,4 @@
   margin: 0;
   font-size: var(--type-text);
   color: var(--ink-soft);
-}
-
-#game .rv-last-art {
-  display: none;
-}
-
-/* A phone held sideways (the same test as everywhere else: table.css): everything smaller, so the
-   river keeps most of the screen. Best and Longest wait for the results; the others' tags keep
-   their points and clock on one line. Nothing goes under Note. */
-@media (max-height: 500px) and (orientation: landscape) {
-  #game:is(.phone, .compact) .rv-time {
-    top: 6px;
-    padding: 2px 12px 3px;
-  }
-  #game:is(.phone, .compact) .rv-time b {
-    font-size: var(--type-strong);
-  }
-  #game:is(.phone, .compact) .rv-results-card {
-    gap: 6px;
-    padding: 10px 14px;
-  }
-  #game:is(.phone, .compact) .rv-results-table td {
-    padding: 3px 8px;
-  }
-  #game:is(.phone, .compact) .rv-best,
-  #game:is(.phone, .compact) .rv-longest,
-  #game:is(.phone, .compact) .rv-last .rv-label {
-    display: none;
-  }
-  #game:is(.phone, .compact) .rv-tag {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 6px;
-    width: 150px;
-    padding: 3px 10px 4px;
-  }
-  #game:is(.phone, .compact) .rv-tag b {
-    width: 100%;
-    font-size: var(--type-note);
-  }
-  #game:is(.phone, .compact) .rv-hud,
-  #game:is(.phone, .compact) .rv-others {
-    gap: 6px;
-    bottom: max(6px, env(safe-area-inset-bottom));
-  }
-  #game:is(.phone, .compact) .rv-none {
-    min-height: 34px;
-    font-size: var(--type-note);
-  }
-  #game:is(.phone, .compact) .rv-stat b {
-    font-size: var(--type-strong);
-  }
-  #game:is(.phone, .compact) .rv-best b {
-    font-size: var(--type-text);
-  }
-  #game:is(.phone, .compact) .rv-card {
-    gap: 10px;
-    padding: 4px 10px 5px;
-  }
-  #game:is(.phone, .compact) .rv-last img {
-    width: 34px;
-    height: 34px;
-  }
-  #game:is(.phone, .compact) .rv-banner {
-    top: 58px;
-    font-size: var(--type-text);
-  }
 }

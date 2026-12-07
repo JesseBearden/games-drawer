@@ -1,18 +1,99 @@
 /*
- * The way in (home, start a table, join a table) in the Cut Paper look. The pieces themselves
- * (buttons, fields, game tiles) come from paper.css; this file only lays the pages out.
+ * The way in: home, Start a table (and a game's own address, like /jigsaw), joining a table
+ * (/r/CODE), and the Privacy and House rules pages. The pieces themselves (buttons, boxes you type
+ * into, game tiles) are in felt.css; this file lays the pages out.
  */
 
-/* The way in's sentences are Text, like the rest of the site (a trial, user 2026-11-27): the
-   pages' own words (--page-text, paper.css .pc-page) and the line under a page's heading
-   (--lead-text, .pc-lead). This is the one place to change them back: they were 1.125rem, and
-   clamp(1.125rem, 2.2vw, 1.3rem) under the heading (18 px on a phone, about 21 on a laptop). */
-:root {
-  --page-text: var(--type-text);
-  --lead-text: var(--type-text);
+/*
+ * The line under what you tapped on the home page: "Joining room…" while it tries, then why it
+ * didn't work. It slides open once and changes in place, so the page doesn't jump around.
+ */
+#landing-error {
+  overflow: hidden;
+  animation: notice-in 0.22s ease-out;
+  transition:
+    color 0.2s,
+    background-color 0.2s,
+    border-color 0.2s,
+    opacity 0.2s;
+}
+
+#landing-error.pending {
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  animation:
+    notice-in 0.22s ease-out,
+    notice-wait 1.1s ease-in-out 0.22s infinite alternate;
+}
+
+/* An old complaint, while trying again. */
+#landing-error.retrying {
+  opacity: 0.4;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    max-height: 0;
+    margin-top: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  to {
+    max-height: 6em;
+  }
+}
+
+@keyframes notice-wait {
+  to {
+    opacity: 0.55;
+  }
+}
+
+.pc-page {
+  margin: 0;
+  min-height: 100dvh;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  color: var(--ink);
+  font: 400 var(--type-text)/1.5 var(--font);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.pc-page *,
+.pc-page *::before,
+.pc-page *::after {
+  box-sizing: border-box;
+}
+
+.pc-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+/* The drawer: the user's cut-paper art (art/brand.webp), with its own soft shadow. */
+.pc-brand img {
+  width: 44px;
+  height: 44px;
+}
+
+/* A picture sitting straight on the page: cut out (a transparent image), so the paper shows
+   around it. (Blending a white background away doesn't work in iPad Safari's scrolling pages.)
+   It keeps its own shape and is never cropped. */
+.pc-hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 /* The name we already know ("Your name  Liz  Change") stays Strong, like the label by a box
-   (paper.css .pc-field), whatever the sentences are. */
+   (.pc-field, felt.css), whatever the sentences are. */
 .pc-page .pc-namerow {
   font-size: var(--type-strong);
 }
@@ -25,9 +106,6 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-}
-.entry[hidden] {
-  display: none;
 }
 /* If the page does scroll (a phone held sideways, big text), its felt goes with it, instead of
    the words sliding over a cloth that stays put. */
@@ -51,19 +129,6 @@
   width: min(100%, var(--col));
   justify-self: center;
 }
-.entry-page[hidden] {
-  display: none;
-}
-
-/* ------------------------------------------------------------------ home */
-
-/* The picture keeps its own shape (never cropped), at most this wide. */
-.entry-page .pc-hero {
-  width: min(100%, 980px);
-  height: auto;
-  aspect-ratio: 1536 / 498;
-  justify-self: center;
-}
 .entry-page .pc-hero img {
   object-fit: contain;
 }
@@ -76,8 +141,6 @@
 }
 .entry-home-actions {
   display: grid;
-  gap: 22px;
-  margin-top: 4px;
 }
 .entry-code {
   display: grid;
@@ -89,10 +152,7 @@
 }
 .entry-row .pc-input {
   flex: 1;
-  min-width: 0;
 }
-
-/* ------------------------------------------------------------------ start and join */
 
 /* Back to home: under the page's own buttons, smaller and centred, so it reads as the way out. */
 .entry-page > .entry-home {
@@ -107,16 +167,14 @@
 }
 .entry-form {
   display: grid;
-  gap: 22px;
 }
 .entry-mic {
   display: grid;
   gap: 12px;
 }
-/* The sentence under a page's heading starts at the left, so each line runs full and only a
-   last word left on its own is avoided. (paper.css evens out .pc-lead's lines, which suits
-   centred words like home's welcome, but breaks a left-hand sentence early and leaves a ragged
-   edge.) */
+/* The sentence under a page's heading starts at the left, so each line runs full and only a last
+   word left on its own is avoided. (felt.css evens out .pc-lead's lines, which suits centred words
+   like home's welcome, but breaks a left-hand sentence early and leaves a ragged edge.) */
 .entry-detail {
   margin: -4px 0 0;
   text-wrap: pretty;
@@ -141,8 +199,6 @@
   height: 26px;
 }
 
-/* ------------------------------------------------------------------ messages */
-
 .entry-error {
   width: min(100%, 560px);
   justify-self: center;
@@ -158,18 +214,12 @@
 /* "Joining…": a quiet note, not an alarm. */
 .entry-error.pending {
   --fc: var(--sky);
-  background: var(--sky) var(--sky-img) 0 0 / var(--paper-size);
-  color: var(--ink);
-}
-.entry-error.retrying {
-  opacity: 0.5;
 }
 /* The foot of every way-in page: Privacy · House rules, centred. */
 .entry-fine {
   margin: 28px auto 0;
   text-align: center;
 }
-
 @media (max-width: 600px) {
   .entry-wrap {
     padding-top: 0;
@@ -182,18 +232,17 @@
     gap: 14px;
   }
 }
-
-/* ------------------------------------------------------------------ fitting the screen
-   Each page fits one screen, so its main button shows without scrolling on a phone, an iPad
-   (either way up) and a computer: the picture, the heading and the spacing size themselves from
-   the screen's height as well as its width. The picture is the same size on all three, so going
-   from home to Start a table (or a table's invite) doesn't jump (user, 2026-11-20). */
 #page-home,
 #page-start,
 #page-join {
   gap: clamp(8px, 2dvh, 18px);
 }
+
+/* The picture keeps its own shape (never cropped), at most this wide. */
 .entry-page .pc-hero {
+  height: auto;
+  aspect-ratio: 1536 / 498;
+  justify-self: center;
   width: min(100%, 980px, calc(27dvh * 1536 / 498));
 }
 #page-home .pc-h1 {
@@ -209,7 +258,6 @@
 .entry-home-actions,
 .entry-form {
   gap: clamp(10px, 2.4dvh, 22px);
-  margin-top: 0;
 }
 /* Short screens (an iPad on its side in Safari, about 690 px tall; a laptop): a little less of
    everything, so Start a table, the tallest page, fits too. The picture shrinks the same on every
@@ -236,6 +284,7 @@
     padding-bottom: 12px;
   }
 }
+
 /* Shorter still (an iPad mini on its side in Safari, about 600 px): a smaller picture again. */
 @media (max-height: 640px) {
   .entry-page .pc-hero {
@@ -245,8 +294,6 @@
     padding-bottom: 6px;
   }
 }
-
-/* ------------------------------------------------------------------ Privacy and House rules */
 
 /* Plain reading pages: no picture, headings and lists at a comfortable reading width. */
 .entry-doc h2 {

@@ -1,38 +1,117 @@
 /*
- * Jigsaw's controls in the Cut Paper look: the puzzle picker, the picture tiles, the tool bar,
- * the progress tag and the "Finished!" note. The puzzle pictures stay as they are; the board
- * itself is the blue mat (jigsawView draws the frame as cream paper). Rules start with #game
- * so they win over room.css.
+ * Jigsaw: its Game Setup (the puzzle picker and your own photo), the table, the tool bar, the
+ * picture, the magnifier, everyone's pointers and the finished puzzle. The board itself is drawn
+ * by jigsawView.ts.
  */
 
-#game[data-view='jigsaw'] .arena {
-  background: none;
+/* The puzzle picker, Jigsaw's Game Setup: a page over the puzzle table, scrolling like Game Setup
+   (it's a .lobby-view too, which gives it the rest). */
+.jigsaw-view .pz-setup {
+  position: absolute;
+  inset: 0;
 }
 #game .jigsaw-view {
   color: var(--ink);
   font-family: var(--font);
 }
 
-/* ------------------------------------------------------------------ the puzzle picker */
+.pz-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+}
 
-/* Jigsaw's Game Setup (user, 2026-12-06), laid out like every Game Setup (lobby.ts, table.css):
-   the same column, heading, name tags, Change game and strip. Each of its parts is a heading at
-   Game Setup's size ("Pick your seat"'s) over its choices. */
-#game .pz-here,
-#game .pz-saves-box {
-  display: contents;
+@media (max-width: 640px) {
+  .pz-images {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
 }
-#game .pz-part {
-  display: grid;
-  gap: 12px;
-}
-/* What you'd get ("Toy shop: 6 pieces, 3 across and 2 down."), then whose picture it is. */
-#game .pz-about {
-  display: grid;
+
+.pz-image {
+  display: flex;
+  flex-direction: column;
   gap: 4px;
+  padding: 4px 4px 6px;
+  text-align: left;
 }
 
-/* Choices (piece counts, tools): small white paper pills; the chosen one cobalt. */
+.pz-image img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  display: block;
+}
+
+.pz-image span {
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pz-image {
+    padding: 3px 3px 4px;
+  }
+}
+#game .pz-image img {
+  border-radius: 6px;
+}
+
+/* A picked picture or card: lifted, with a cobalt tick on its corner for the picture. */
+#game .pz-image {
+  border: 0;
+  border-radius: 10px;
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  font: 800 0.8rem var(--font);
+  transition:
+    transform 0.15s var(--settle),
+    box-shadow 0.15s;
+  position: relative;
+}
+#game .pz-image.picked {
+  transform: translateY(-2px);
+  box-shadow: var(--lift-2);
+}
+#game .pz-image.picked::after {
+  content: '';
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--cobalt)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 18px no-repeat;
+  box-shadow: var(--lift-1);
+}
+
+.pz-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pz-btn {
+  padding: 6px 14px;
+}
+
+.pz-btn svg {
+  vertical-align: -4px;
+}
+
+@media (max-width: 640px) {
+  .pz-btn {
+    padding: 6px 10px;
+  }
+}
+
+/* Choices (piece counts, tools): small white felt buttons; the chosen one cobalt. */
 #game .pz-btn {
   min-height: 48px;
   min-width: 48px;
@@ -40,9 +119,6 @@
   border-radius: 999px;
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow:
-    0 0 0 2px var(--cobalt),
-    var(--lift-1);
   color: var(--cobalt);
   font: 800 1rem var(--font);
 }
@@ -60,147 +136,42 @@
   opacity: 0.55;
 }
 @media (hover: hover) {
-  #game .pz-btn:hover:not(:disabled) {
-    box-shadow:
-      0 0 0 2px var(--cobalt),
-      var(--lift-2);
+  #game .pz-btn:hover {
+    box-shadow: var(--lift-2);
   }
 }
 
-/* Pictures: each one a print on white paper; the chosen one on a bigger piece of cobalt. */
-#game .pz-image {
-  border: 0;
-  border-radius: 10px;
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
-  color: var(--ink);
-  font: 800 0.8rem var(--font);
-  transition:
-    transform 0.15s var(--settle),
-    box-shadow 0.15s;
-}
-#game .pz-image img {
-  border-radius: 6px;
-}
-#game .pz-image.picked {
-  transform: translateY(-2px);
-  box-shadow:
-    0 0 0 3px var(--cobalt),
-    var(--lift-2);
-}
-
-/* Your own photos: the table's photos sit in the grid with the rest, after a "Your own photo"
-   tile (a dashed space with a camera, where a picture would be). */
-#game .pz-own {
-  display: contents;
-}
-#game .pz-upload-art {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  aspect-ratio: 3 / 2;
-  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
-  border-radius: 6px;
-  color: var(--cobalt);
-}
-#game .pz-upload:disabled {
-  cursor: progress;
-  opacity: 0.75;
-}
-
-/* What happens to your photo, shown before you choose one. */
-#game .pz-photo-note {
+.pz-saves {
+  list-style: none;
+  padding: 0;
   margin: 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-  color: var(--ink);
-  font: 600 0.95rem/1.4 var(--font);
-}
-#game .pz-photo-note[hidden] {
-  display: none;
-}
-#game .pz-photo-note p {
-  margin: 0 0 8px;
-}
-#game .pz-photo-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 8px;
-  margin-top: 4px;
-}
-#game .pz-photo-actions label {
-  cursor: pointer;
-}
-#game .pz-photo-note [hidden] {
-  display: none;
-}
-#game .pz-photo-note .pz-photo-refused {
-  font-weight: 800;
 }
 
-/* While your photo is being added: a small copy of it (a camera until it's ready), what's
-   happening, and a bar of cobalt felt sunk into the paper. */
-#game .pz-photo-work {
+.pz-saves li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 2px 0 12px;
+  gap: 10px;
+  padding: 6px 8px;
 }
-#game .pz-photo-thumb {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  overflow: hidden;
-  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
-  border-radius: 8px;
-  color: var(--cobalt);
-}
-#game .pz-photo-thumb img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+
+.pz-saves img {
+  width: 64px;
+  height: 44px;
   object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
 }
-#game .pz-photo-what {
-  flex: 1;
-  min-width: 0;
+
+.pz-saves span {
+  display: flex;
+  flex-direction: column;
 }
-#game .pz-photo-note .pz-photo-step {
-  margin: 0 0 8px;
-  font-weight: 800;
-}
-#game .pz-photo-bar {
-  height: 14px;
+
+.pz-saves b {
   overflow: hidden;
-  border-radius: 7px;
-  background: color-mix(in oklab, var(--ink) 10%, transparent);
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.3);
-}
-#game .pz-photo-bar span {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  transition: width 0.3s linear;
-}
-/* The steps that can't be measured glide toward their mark: getting it ready, then the check. */
-#game .pz-photo-bar[data-step='ready'] span {
-  transition-duration: 2.5s;
-  transition-timing-function: ease-out;
-}
-#game .pz-photo-bar[data-step='check'] span {
-  transition-duration: 4s;
-  transition-timing-function: ease-out;
+  text-overflow: ellipsis;
 }
 
 /* Puzzles to continue: pieces of white felt lying on the sheet (the grey read too dark for the
@@ -248,6 +219,7 @@
     padding: 6px 10px;
   }
 }
+
 /* The narrowest phones: no room for the little picture as well (the name says which puzzle). */
 @media (max-width: 380px) {
   #game .pz-saves li {
@@ -257,23 +229,62 @@
   #game .pz-saves img {
     display: none;
   }
-  #game .pz-saves .pz-forget {
-    width: 40px;
-  }
 }
+
 /* Remove: a raised tomato button with a bin on it. */
 #game .pz-saves .pz-forget {
-  flex: none;
   width: 44px;
   padding: 0;
   border-radius: var(--radius);
   color: #fff;
 }
-#game .pz-forget svg {
+
+.pz-play {
+  position: absolute;
+  inset: 0;
+}
+
+.pz-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
   display: block;
 }
 
-/* ------------------------------------------------------------------ playing */
+.pz-status {
+  position: absolute;
+  top: calc(12px + var(--safe-t));
+  left: calc(12px + var(--safe-l));
+  max-width: calc(100% - 260px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pz-status b {
+  font-size: 18px;
+}
+
+@media (max-width: 640px) {
+  .pz-status {
+    max-width: calc(100% - 210px);
+    font-size: 13px;
+  }
+
+  .pz-status span {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  #game:is(.phone, .compact) .pz-status {
+    top: 54px;
+  }
+}
 
 /* How far along: a paper tag at the top left. */
 #game .pz-status {
@@ -293,6 +304,19 @@
   color: var(--ink-soft);
 }
 
+.pz-tools {
+  position: absolute;
+  left: 50%;
+  bottom: calc(12px + var(--safe-b));
+  transform: translateX(-50%);
+  width: max-content;
+  display: flex;
+}
+
+.pz-tools .pz-btn {
+  flex-shrink: 0;
+}
+
 /* The tools: a strip of paper along the bottom. When it's short of room it wraps onto a second
    row (nothing is ever hidden off the edge). */
 #game .pz-tools {
@@ -307,28 +331,30 @@
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--laid);
 }
-#game .pz-tools .pz-btn {
-  min-height: 48px;
-}
 /* Phones: the five tools share one row (a little smaller), stretched across the strip. */
 @media (max-width: 640px) {
   #game .pz-tools {
     flex-wrap: nowrap;
-    justify-content: center;
     width: calc(100% - 16px);
     max-width: none;
     gap: 5px;
     padding: 6px;
-    overflow: visible;
   }
   #game .pz-tools .pz-btn {
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 48px;
     padding: 4px clamp(4px, 1.8vw, 10px);
     font-size: clamp(0.8rem, 3.9vw, 0.95rem);
     white-space: nowrap;
   }
+}
+
+.pz-preview {
+  position: absolute;
+  right: calc(12px + var(--safe-r));
+  bottom: calc(72px + var(--safe-b));
+  width: min(320px, 40vw);
+  pointer-events: none;
 }
 
 /* The finished picture, held up like a print. */
@@ -336,6 +362,16 @@
   border: 6px solid var(--white);
   border-radius: 6px;
   box-shadow: var(--lift-3);
+}
+
+.pz-loading,
+.pz-done {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  padding: 14px 20px;
+  text-align: center;
 }
 
 #game .pz-loading,
@@ -350,17 +386,194 @@
 #game .pz-loading {
   font-weight: 800;
 }
+
+.pz-done {
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100% - 24px);
+}
+#game .pz-done {
+  top: 12px;
+}
 #game .pz-done b {
   font: 800 1.5rem var(--font);
   color: var(--ink);
 }
 
-/* The magnifier: a lens with a paper rim. */
+/* The magnifier above a finger dragging a piece (the view sets its size and place). */
+.pz-loupe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.6;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    scale 0.12s,
+    visibility 0s 0.12s;
+}
+
+.pz-loupe.on {
+  opacity: 1;
+  scale: 1;
+  visibility: visible;
+  transition:
+    opacity 0.12s,
+    scale 0.12s;
+}
+/* The magnifier: a lens with a white felt rim. */
 #game .pz-loupe {
   box-shadow:
     0 0 0 4px var(--white),
-    0 0 0 6px var(--cobalt),
     var(--lift-3);
+}
+
+/* Pinch zooms on a touch screen. */
+@media (pointer: coarse) {
+  .pz-zoom {
+    display: none;
+  }
+}
+
+/* The magnifier's button is only for touch screens. */
+.pz-touch {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .pz-touch {
+    display: inline-block;
+  }
+}
+
+/* Jigsaw's Game Setup (user, 2026-12-06), laid out like every Game Setup (lobby.ts, table.css):
+   the same column, heading, name tags, Change game and strip. Each of its parts is a heading at
+   Game Setup's size ("Pick your seat"'s) over its choices. */
+#game .pz-here,
+#game .pz-saves-box {
+  display: contents;
+}
+#game .pz-part {
+  display: grid;
+  gap: 12px;
+}
+/* What you'd get ("Toy shop: 6 pieces, 3 across and 2 down."), then whose picture it is. */
+#game .pz-about {
+  display: grid;
+  gap: 4px;
+}
+
+/* Your own photos: the table's photos sit in the grid with the rest, after a "Your own photo"
+   tile (a dashed space with a camera, where a picture would be). */
+#game .pz-own {
+  display: contents;
+}
+#game .pz-upload-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
+  border-radius: 6px;
+  color: var(--cobalt);
+}
+#game .pz-upload:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+/* What happens to your photo, shown before you choose one. */
+#game .pz-photo-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+  color: var(--ink);
+  font: 600 0.95rem/1.4 var(--font);
+}
+#game .pz-photo-note p {
+  margin: 0 0 8px;
+}
+#game .pz-photo-note .pz-photo-refused {
+  font-weight: 800;
+}
+#game .pz-photo-note .pz-photo-step {
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+#game .pz-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* While your photo is being added: a small copy of it (a camera until it's ready), what's
+   happening, and a bar of cobalt felt sunk into the paper. */
+#game .pz-photo-work {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 12px;
+}
+#game .pz-photo-thumb {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
+  border-radius: 8px;
+  color: var(--cobalt);
+}
+#game .pz-photo-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#game .pz-photo-what {
+  flex: 1;
+  min-width: 0;
+}
+#game .pz-photo-bar {
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--ink) 10%, transparent);
+  box-shadow: inset 0 1px 3px rgb(var(--shade) / 0.3);
+}
+#game .pz-photo-bar span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
+  transition: width 0.3s linear;
+}
+/* The steps that can't be measured glide toward their mark: getting it ready, then the check. */
+#game .pz-photo-bar[data-step='ready'] span {
+  transition-duration: 2.5s;
+  transition-timing-function: ease-out;
+}
+#game .pz-photo-bar[data-step='check'] span {
+  transition-duration: 4s;
+  transition-timing-function: ease-out;
+}
+#game .pz-forget svg {
+  display: block;
 }
 
 /* Everyone else's pointer: a dot in their colour with their name beside it (jigsawView.ts
@@ -437,18 +650,36 @@
     opacity: 0;
   }
 }
+
 /* Less motion: a steady ring instead of ripples. */
 @media (prefers-reduced-motion: reduce) {
   .pz-cursor.talking i::before {
-    animation: none;
     scale: 2;
     opacity: 0.7;
   }
   .pz-cursor.talking i::after {
     display: none;
   }
-  /* The photo bar steps rather than glides. */
-  #game .pz-photo-bar span {
-    transition: none;
-  }
+}
+
+/* The puzzle table: a light, calm grey felt (the grey mat was too dark and busy), with a small
+   shadow under every loose piece so light pieces still stand out. Also tried: kraft, sage, sky. Like the card table, it zooms and pans with the puzzle (jigsawView.moveFelt). The frame
+   where the finished picture goes is a patch of cream felt sunk a touch below it, with no edge
+   line (drawn by jigsawView from --pz-frame and --pz-frame-img). */
+#game[data-view='jigsaw'] {
+  --jig-table: var(--dove);
+  --jig-table-img: var(--dove-img);
+  --fc: var(--jig-table);
+  background: var(--jig-table) var(--jig-table-img) 0 0 / var(--paper-size);
+  background-size: calc(var(--paper-size) * var(--felt-zoom, 1));
+  background-position: var(--felt-x, 0px) var(--felt-y, 0px);
+  --pz-area: rgb(var(--shade) / 0.025);
+  --pz-frame: #e9dac4;
+  --pz-frame-img: url('/art/felt/paper.webp');
+}
+/* While the puzzle picker (Jigsaw's Game Setup) is up, the screen is Game Setup's cream felt,
+   under the bar too, as between games. */
+#game[data-view='jigsaw']:has(.pz-setup:not([hidden])) {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
 }

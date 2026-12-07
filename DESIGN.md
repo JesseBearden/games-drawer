@@ -32,7 +32,9 @@ was until its own fixes.
 - **Light comes from above, and there is one shadow colour.** Shadows fall downward. Every
   shadow, shaded edge and dimmed table uses `--shade` (the warm dark measured from the user's
   felt mock) at whatever strength it needs; no other shadow colour is typed in by hand (user,
-  2026-11-27: one type of shadow). A piece sits at one of five heights:
+  2026-11-27: one type of shadow; 2026-12-06: "We should use just one shadow color"). That goes
+  for what's drawn on a canvas too (Jigsaw's pieces, Tanks' hills, River Game): `shade()` in
+  `html.ts` reads `--shade`. A piece sits at one of five heights:
   - **Laid down** (`--laid`): felt that isn't a button (user, 2026-11-22): name tags, taken
     seats, messages, status and score chips, the strips that hold buttons, the clip card on Game
     Choice, the little green table on Game Setup. A thin piece of felt lying on what's under it:
@@ -223,7 +225,7 @@ Mahjong, River Game.
   | Size | Pixels | For |
   | --- | --- | --- |
   | Note, `--type-note` | 15 | a name tag's second line (points, You, Ready), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
-  | Text, `--type-text` | 16 | sentences (on the way in too: a trial, user 2026-11-27), messages, boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
+  | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
   | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box |
   | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading |
   | Heading, `--type-head` | 28, and 40 on a large layout | a page's heading (Your table, Start a table) |
@@ -551,10 +553,20 @@ game's file, and so does anything where a game departs from these rules on purpo
     lie flat at the sides, as before.
 ## Where things live
 
-- **`packages/client/src/felt.css`** (loaded last): the felt colours, sheets, shadows and heights,
-  and each person's felt. It restyles the shared pieces from **`paper.css`** (buttons, fields,
-  name tags, cards, dominoes, messages), the Cut Paper look felt replaced, which still holds their
-  shapes.
+- **The stylesheets** (`packages/client/src/`): one look, each piece styled in one place.
+  - **`page.css`** comes first: the page under every screen (box sizing, the page pinned to the
+    screen, plain buttons and boxes you type into, `[hidden]`, a controller's focus ring).
+  - **`felt.css`** next: the named values (the felt colours and sheets, `--shade` and the five
+    heights, the text sizes, the corners, each person's felt), words pressed into the felt, the
+    scroll bars, and the pieces every screen shares (headings, buttons, boxes you type into, name
+    tags and talking rings, game tiles, sheets). The layouts page (`layouts.html`) loads it alone.
+  - **`entry.css`** lays out the way in (home, Start a table, join, Privacy and House rules).
+  - **`table.css`** styles the table around the games: the bar, the menu and sheets, Messages,
+    toasts, and Your table (Game Choice and Game Setup).
+  - **`cards.css`**, **`jigsaw.css`**, **`tanks.css`** and **`river.css`** style each game;
+    **`cardTable.css`** (the card table) and **`mahjong.css`** load with their games.
+  - **`designTable.css`** (design page only): the older reflowing card table that the design
+    page's name tags and phone frame still draw; the games themselves use `cardTable.css`.
 - **`packages/client/src/paperArt.ts`:** suits and playing cards, drawn as SVG. Dominoes are
   drawn by `tileSvg` in `dominoLayout.ts`.
 - **`packages/client/design.html`** (dev server only, like the sound lab): the design page. It
@@ -575,10 +587,6 @@ game's file, and so does anything where a game departs from these rules on purpo
   frames: scrolling, hover, dragging on Jigsaw's table, choosing a file, and the browser's Back
   button. It can't stand in for a real phone: fingers, Safari and real screen sharpness still need
   one.
-- **`entry.css`** lays out the way in (home, Start a table, join). **`table.css`** styles the table
-  around the games: the bar, sheets, Messages and Your table. **`cards.css`**, **`jigsaw.css`**
-  and **`tanks.css`** style each game. They override the older `room.css` and `styles.css`, which
-  still hold some layout.
 - **`packages/client/public/art/felt/`:** one seamless felt sheet per colour, made by
   `scripts/felt-textures.cjs` to match the user's swatch sheet. Don't recompress them: it smooths
   the grain away.

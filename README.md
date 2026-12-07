@@ -75,8 +75,10 @@ Everything is made of felt: pieces lie on the table in layers with real thicknes
 shadows, words look pressed in, card and tile games are played on green baize, and the puzzle
 on calm grey. [DESIGN.md](DESIGN.md) has the rules (words, sizes, layouts, what goes where).
 
-- `packages/client/src/felt.css` loads last and turns the base styles (`paper.css`, the earlier
-  Cut Paper look) into felt.
+- `packages/client/src/felt.css` holds the named values (colours, felt sheets, text sizes,
+  corners, heights) and the pieces every screen shares; `page.css` (the page under it),
+  `entry.css` (the way in), `table.css` (the table around the games) and a file per game do the
+  rest ([DESIGN.md](DESIGN.md#where-things-live)).
 - The felt sheets are drawn by `scripts/felt-textures.cjs` (fibre by fibre, matched to a
   photographed swatch sheet; `/felt-swatches.html` on the dev server shows them side by side).
 - Tanks' felt sprites are cut from `scripts/art/felt-sprite-sheet.webp` by

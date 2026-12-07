@@ -7,8 +7,9 @@
     <link rel="icon" href="/art/drawer.svg" type="image/svg+xml" />
     <!-- Dev-only page (like sfx-lab.html and felt-swatches.html): the felt design system's named
          values (DESIGN.md) and every shared piece in every state, drawn with the site's own
-         stylesheets (src/design.ts loads them in the site's order), with what each piece
-         measures as built beside it. Not part of the build: vite.config.ts builds index.html
+         stylesheets (src/design.ts loads them in the site's order, with designTable.css for the
+         older card table its name tags and phone frame sit on), with what each piece measures as
+         built beside it. Not part of the build: vite.config.ts builds index.html
          only. With ?frame=phone it draws a card table at a phone's size, for the iframe on the
          page itself.
 
@@ -70,8 +71,8 @@
       /* ------------------------------------------------------------ the page's frame */
 
       /* Cream felt like the way in, but not .pc-page: pieces at a table take their text size from
-         the page (16 px), as the game screen gives them, not the way in's own (--page-text in
-         entry.css, a trial). Stages for the way in's pieces are .pc-page themselves. */
+         the page (16 px), as the game screen gives them. Stages for the way in's pieces are
+         .pc-page themselves. */
       .ds-page {
         min-height: 100vh;
         --fc: var(--paper);

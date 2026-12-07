@@ -8,11 +8,13 @@ import { E2E_ADMIN_PASSWORD } from './e2e/testPassword';
  *   npm run e2e                                    build a release and test it locally
  *   E2E_BASE_URL=https://staging.example.com npx playwright test --grep @smoke
  *                                                  quick checks against a deployed copy
+ *   E2E_PORT=8791 npm run e2e                      on another port (8790 by default), so a run
+ *                                                  never reuses a server another checkout started
  *
  * Locally they use the Chrome already installed; CI installs Playwright's own Chromium.
  */
 const external = process.env.E2E_BASE_URL;
-const port = 8790;
+const port = Number(process.env.E2E_PORT ?? 8790);
 const ci = !!process.env.CI;
 
 export default defineConfig({

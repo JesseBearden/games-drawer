@@ -2,16 +2,14 @@
 // go to no one else. It's under the SIL Open Font License (public/licenses/, CREDITS.md).
 import '@fontsource/atkinson-hyperlegible-next/400.css';
 import '@fontsource/atkinson-hyperlegible-next/800.css';
-import './styles.css';
-import './room.css';
-import './paper.css';
+import './page.css';
+import './felt.css';
 import './entry.css';
 import './table.css';
 import './cards.css';
 import './jigsaw.css';
 import './tanks.css';
 import './river.css';
-import './felt.css';
 import {
   isOffered,
   cleanName,

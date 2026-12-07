@@ -6,8 +6,8 @@
  * (--extra, set by cardTable.ts, in the design's px) is felt: half of it goes above the middle of
  * the table and half below, so your name and hand stay at the foot of the screen.
  *
- * Its own class names (ct-), so the old reflowing table's rules (the ht- ones in room.css and
- * cards.css) never reach it. Shared pieces come as they are: cards (.card), buttons (.pc-btn) and
+ * Its own class names (ct-), so the older reflowing table's rules (the ht- ones) never reach it.
+ * Shared pieces come as they are: cards (.card), buttons (.pc-btn) and
  * the Scores sheet (.ht-overlay), which is outside the stage and never scaled.
  */
 
@@ -21,7 +21,6 @@
 /* Every piece has its own place in the design. */
 #game .ct-stage > * {
   position: absolute;
-  box-sizing: border-box;
   margin: 0;
 }
 /* (Reads the screen's safe areas for cardTable.ts.) */
@@ -51,8 +50,8 @@
   box-shadow: var(--laid);
   color: var(--ink);
   text-shadow: none;
-  /* Talking is paper.css's rings, the same as on every name tag; they start just outside the tag,
-     or outside the band when it's their turn (below). */
+  /* Talking is felt.css's rings, the same as on every name tag; they start just outside the tag, or
+     outside the band when it's their turn (below). */
   --ring-w: 0px;
 }
 /* Whose turn: the tag keeps its colour and lies on a band of sunflower felt a little bigger than
@@ -72,7 +71,6 @@
   align-items: center;
   width: 100%;
   height: 100%;
-  box-sizing: border-box;
   column-gap: 6px;
   font-size: var(--type-text);
   line-height: 1.15;
@@ -231,9 +229,6 @@
 #game .ct-broken .suit {
   width: 0.95em;
   height: 0.95em;
-}
-#game .ct-action[hidden] {
-  display: none;
 }
 #game .ct-trick {
   position: relative;
@@ -849,7 +844,6 @@
   width: 352px;
 }
 #game .ct-has-bar[data-design='small-upright'] .ct-pos-0 {
-  left: 4px;
   top: calc(350px + var(--extra));
   width: 352px;
   height: 32px;
@@ -864,7 +858,6 @@
   width: 260px;
 }
 #game .ct-has-bar[data-design='small-sideways'] .ct-pos-0 {
-  left: 4px;
   top: calc(262px + var(--extra));
   width: 260px;
   height: 32px;
@@ -948,9 +941,6 @@
   grid-auto-rows: 44px;
   gap: 6px;
 }
-#game .ct-bids[hidden] {
-  display: none;
-}
 #game .ct-bids .pc-btn {
   min-width: 0;
   min-height: 0;
@@ -983,7 +973,6 @@
 #game [data-design='small-upright'] .ct-mid:has(.ct-bids:not([hidden])) {
   top: 41px;
   height: calc(249px + var(--extra));
-  justify-content: center;
   gap: 8px;
 }
 #game [data-design='small-upright'] .ct-bids {
@@ -1492,7 +1481,6 @@
   flex: 0 1 var(--dw);
   min-width: 0;
   aspect-ratio: 1 / 2;
-  cursor: pointer;
   transition: transform 0.12s ease;
 }
 #game .ct-hand .dm-mine :is(.dm-face, line, .dm-pips) {

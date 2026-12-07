@@ -4,11 +4,10 @@
  * scripts/river-sprites.cjs. Each is kept at its size with a matching shadow, and the river stamps
  * those every frame. A piece whose picture hasn't arrived yet isn't drawn: only for a moment, as
  * the river opens (`loadLitterArt`), and one that fails is asked for again (`fetchPicture`).
- *
- * Also the colours, by name, that the river is drawn in.
  */
 
 import { RIVER_KINDS } from '@tank/shared';
+import { shade } from './html';
 
 /** Each piece is drawn in a box this many river units across, centred on its middle. */
 export const LITTER_BOX = 80;
@@ -16,29 +15,6 @@ export const LITTER_BOX = 80;
 const SHARP = 2;
 
 type G = CanvasRenderingContext2D;
-
-const namedColours = new Map<string, string>();
-/** A colour from felt.css by its name (DESIGN.md: a colour is used by its name), read once. */
-export function named(name: string): string {
-  let c = namedColours.get(name);
-  if (c === undefined) {
-    c = typeof document === 'undefined' ? '' : getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
-    if (c) namedColours.set(name, c);
-  }
-  return c;
-}
-
-const shades = new Map<number, string>();
-/** The one shadow colour (felt.css --shade) at a strength, for drawing on a canvas. */
-export function shade(alpha: number): string {
-  let c = shades.get(alpha);
-  if (c === undefined) {
-    const rgb = named('shade').split(/\s+/).filter(Boolean);
-    c = rgb.length === 3 ? `rgba(${rgb.join(', ')}, ${alpha})` : `rgba(0, 0, 0, ${alpha})`;
-    if (rgb.length === 3) shades.set(alpha, c);
-  }
-  return c;
-}
 
 /**
  * A picture fetched as it's first wanted and kept. One that fails to arrive (a shaky phone

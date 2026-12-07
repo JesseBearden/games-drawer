@@ -12,7 +12,7 @@ const ART = path.resolve('packages/client/public/art');
 const OUT = path.join(ART, 'og.jpg');
 const art = (name: string) => pathToFileURL(path.join(ART, name)).href;
 
-// Colours, felt size and the pressed-in text lip match felt.css and paper.css.
+// Colours, felt size and the pressed-in text lip match felt.css.
 const html = `<!doctype html>
 <html><head><meta charset="utf-8" />
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@800&display=block" rel="stylesheet" />

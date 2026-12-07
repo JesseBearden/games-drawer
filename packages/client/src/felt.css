@@ -1,14 +1,18 @@
 /*
- * Felt, the site's look (adopted 2026-11-20): the same pieces and layout as Cut Paper, made of
- * wool felt. Imported last, so it only changes materials:
- *   - felt sheets in place of the paper ones (public/art/felt/, from scripts/felt-textures.cjs),
- *     in the colours of the user's felt swatch sheet;
- *   - depth: every piece lies on the felt under it like the user's mock: a lit top edge, a
- *     shaded lower edge, soft fibrous outline and a dark shadow hugging it (no visible side);
- *   - dominoes are hard ivory (smooth, with engraved pips), so they stand out from the soft cloth.
+ * Felt, the site's look (DESIGN.md has the rules), and everything the screens share:
+ *   - the named values: the felt colours and their sheets (public/art/felt/, made by
+ *     scripts/felt-textures.cjs), the shadow colour (--shade) and the heights things lie at, the
+ *     text sizes, the corners, and each person's own felt;
+ *   - words pressed into the felt, and the scroll bars;
+ *   - the pieces: headings and small print, buttons, boxes you type into, name tags and talking
+ *     rings, game tiles, sheets, and any felt on any piece (.paper-…).
  * Each piece names its colour beside its background (--fc), which colours its fibrous outline.
- * No cobalt outlines: the felt stands out on its own (picked things lift or turn cobalt).
+ * The page under it is page.css; the way in is entry.css, the table around the games table.css,
+ * and each game has its own file (cards.css, jigsaw.css, tanks.css, river.css; cardTable.css and
+ * mahjong.css load with their games). layouts.html uses this file on its own.
  */
+
+/* ------------------------------------------------------------------ named values */
 
 :root {
   --paper: #e9dac4;
@@ -49,9 +53,7 @@
   --dove-img: url('/art/felt/dove.webp');
   /* River Game's water: the shallows, and the deep channel down the middle. */
   --river: #4a8fc9;
-  --river-img: url('/art/felt/river.webp');
   --deep: #3d7db5;
-  --deep-img: url('/art/felt/deep.webp');
   /* Words written straight on a table, green or grey (DESIGN.md section 1): a near-white, 4.6:1 on
      the green, where --white (4.2:1) and --card (4.3:1) fall short. */
   --table-words: #fffdf7;
@@ -66,8 +68,8 @@
     inset 3px 0 3px -2px rgb(255 255 255 / 0.08), inset 0 -4px 4px -1px rgb(var(--shade) / 0.32),
     inset -2px 0 3px -2px rgb(var(--shade) / 0.1);
 
-  /* Boxes you type into are cut into the felt: white felt at the bottom of the cut, a shadow
-     along its top wall and a darker rim (no navy line). */
+  /* Boxes you type into are cut into the felt: white felt at the bottom of the cut, a shadow along
+     its top wall and a darker rim. */
   --cut-in: inset 0 2px 4px rgb(var(--shade) / 0.32), inset 0 0 0 1.5px rgb(var(--shade) / 0.4);
 
   /* The agreed short lists (DESIGN.md sections 1 and 4, user 2026-11-27), moved onto area by
@@ -87,6 +89,32 @@
   --corner-m: 12px; /* buttons, boxes you type into, name tags, chips, game tiles, the bar's tabs */
   --corner-l: 18px; /* sheets and strips */
   --corner-round: 999px;
+
+  --ink: #112875; /* text */
+  --rule: #c9cfdf; /* thin divider lines */
+
+  /* Each texture is a 768 px tile shown at 384 CSS px, so the grain is crisp on high-density screens. */
+  --paper-size: 384px;
+
+  /* Playing cards and dominoes: cream card stock (from the card mock), classic red and navy-black. */
+  --card: #fbf4e7;
+  --card-img: url('/art/card-stock.webp');
+  --card-red: #d4351f;
+  --card-red-light: #ec5a3e;
+  --card-black: #1d2443;
+  --card-black-light: #34406e;
+
+  --font: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius: 12px;
+  --tap: 48px; /* smallest thing you can tap */
+  --settle: cubic-bezier(0.25, 1.4, 0.5, 1); /* a piece dropping into place, with a tiny settle */
+
+  --ink-soft: #2c3a70;
+
+  --scroll-w: 20px;
+  --scroll-gap: 4px;
+  --scroll-end: calc(var(--corner-l) - var(--scroll-gap));
+  --scroll-press: 1px;
 }
 
 /* Each person's own felt (personFelt in felts.ts): their name tag on Your table, their seat there
@@ -159,121 +187,42 @@ body *::after {
     0 14px 22px 0 rgb(var(--shade) / 0.26), 0 28px 54px 0 rgb(var(--shade) / 0.22);
 }
 
-/* Pressing a button pushes it down into the felt. */
-.pc-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
+/* ------------------------------------------------------------------ the page */
 
-/* No cobalt outlines: the felt pieces stand out on their own (user, 2026-11-20). Plain buttons
-   are white felt with cobalt words, lying flat like everything else. */
-.pc-btn-plain {
-  box-shadow: var(--lift-1);
-}
-@media (hover: hover) {
-  .pc-btn-plain:hover:not(:disabled) {
-    box-shadow: var(--lift-2);
-  }
-}
-.pc-btn-plain:active:not(:disabled) {
-  box-shadow: var(--lift-0);
-}
-/* A picked game tile: lifted, with its tick, but no outline. */
-.pc-choice:has(input:checked) {
-  box-shadow: var(--lift-2);
-}
-/* The rest of the outlined pieces, the same way: small white felt buttons (Jigsaw's choices,
-   the menu's switches, Report and Mute in Messages, the Tanks touch buttons) lie flat; a picked
-   one turns cobalt or lifts. */
-#game .pz-btn,
-:is(#menu, #chat) .seg button,
-#game .tbtn {
-  box-shadow: var(--lift-1);
-}
-#game .chat-actions button {
-  box-shadow: var(--lift-0);
-}
-@media (hover: hover) {
-  #game .pz-btn:hover {
-    box-shadow: var(--lift-2);
-  }
-}
-/* A picked picture or card: lifted, with a cobalt tick on its corner for the picture. */
-#game .pz-image {
-  position: relative;
-}
-#game .pz-image.picked {
-  box-shadow: var(--lift-2);
-}
-#game .pz-image.picked::after {
-  content: '';
+/* The shared SVG patterns (index.html) take no room. */
+.svg-defs {
   position: absolute;
-  top: -9px;
-  right: -9px;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--cobalt)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    center / 18px no-repeat;
-  box-shadow: var(--lift-1);
-}
-/* Playing cards are thin card stock, not felt: no lit edge or rolled-off lower edge, just a
-   close, soft shadow on the cloth (with the felt depth they read as tiles: user, 2026-11-20). */
-#game .card {
-  --card-flat: 0 0 0 0.5px rgb(var(--shade) / 0.16), 0 1px 1.5px rgb(var(--shade) / 0.3), 0 2px 5px rgb(var(--shade) / 0.14);
-  --card-up: 0 0 0 0.5px rgb(var(--shade) / 0.14), 0 3px 5px rgb(var(--shade) / 0.24), 0 9px 18px rgb(var(--shade) / 0.16);
-  box-shadow: var(--card-flat);
-}
-#game .ht-hand .card.raised,
-#game .ht-hand.my-turn .card.legal:hover {
-  box-shadow: var(--card-up);
-}
-#game .card.played.winner {
-  box-shadow:
-    0 0 0 3px var(--sunflower),
-    var(--card-up);
-}
-/* The magnifier: a lens with a white felt rim. */
-#game .pz-loupe {
-  box-shadow:
-    0 0 0 4px var(--white),
-    var(--lift-3);
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
-/* Messages: a sheet of cream felt like the other sheets (sky felt was blue on blue). Notes from
-   others are white felt on it; yours stay cobalt; "Liz joined." is printed straight on it. */
-#game .chat {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-}
-#game .chat-log li:not(.mine):not(.system) {
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-}
-#game .chat-log li.system {
-  background: none;
-}
+/* ------------------------------------------------------------------ words pressed into the felt */
 
-/* Sheets that scroll (the menu, scores, the game picker) carry their felt with them, instead of
-   the words sliding over a cloth that stays put. */
-#game .sheet,
-#game .ht-panel {
-  background-attachment: local;
+/* Words look pressed into the felt they're on: dark words get a light lip below (where the cut's
+   lower wall catches the light), light words a dark one above. Small secondary words are a shade
+   darker than on paper, so the grain doesn't break them up. */
+body {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
 }
-#game .lobby-view {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  background-attachment: local;
+.pc-small,
+.pc-tag .pc-note,
+#game .ht-score,
+#game .ht-sheet th,
+#game .chat-log .time {
+  text-shadow: none;
 }
-/* A phone's browser can't paint felt that moves with the page into the gap it opens when you
-   pull past the end: it flashed black there (user's iPhone, 2026-11-23). So these don't stretch
-   past their ends, like the page itself (styles.css). (A second felt that stays put behind it
-   was tried: it looked off.) */
-#game .sheet,
-#game .ht-panel,
-#game .lobby-view,
-.entry.pc-page {
-  overscroll-behavior-y: none;
+.pc-btn-main,
+.pc-btn-alert,
+#game .pz-btn.picked,
+#game .pz-btn[aria-pressed='true'],
+:is(#menu, #chat) .seg button.active,
+#game .tbtn.held,
+#game .ht-status,
+#game .ct-status,
+#game .ct-round,
+#game .dm-empty {
+  text-shadow: 0 -1px 0 rgb(var(--shade) / 0.64);
 }
 
 /* ------------------------------------------------------------------ scroll bars */
@@ -290,11 +239,22 @@ body *::after {
    Its numbers. The strip is 20 px across (the browser's plain bar was 15, the menu's 14). The
    thumb's felt is 4 px in from the strip's sides and starts and ends where a sheet's round
    corners do. Held, the thumb is pushed 1 px down into the felt, like a pressed button. */
-:root {
-  --scroll-w: 20px;
-  --scroll-gap: 4px;
-  --scroll-end: calc(var(--corner-l) - var(--scroll-gap));
-  --scroll-press: 1px;
+
+/* Sheets that scroll (the menu, scores, the game picker) carry their felt with them, instead of
+   the words sliding over a cloth that stays put. */
+#game .sheet,
+#game .ht-panel {
+  background-attachment: local;
+}
+/* A phone's browser can't paint felt that moves with the page into the gap it opens when you pull
+   past the end: it flashed black there (user's iPhone, 2026-11-23). So these don't stretch past
+   their ends, like the page itself (page.css). (A second felt that stays put behind it was tried:
+   it looked off.) */
+#game .sheet,
+#game .ht-panel,
+#game .lobby-view,
+.entry.pc-page {
+  overscroll-behavior-y: none;
 }
 /* Only the felt changes from place to place. The strip is see-through, so the bar lies on the felt
    under it, unless the scroller names a strip of its own (--scroll-strip, below). The thumb is the
@@ -337,6 +297,7 @@ body *::after {
     }
   }
 }
+
 /* Felt that moves with the words (background-attachment: local, above and in entry.css) isn't
    painted under a styled bar in Chrome: the dimmed table, or the page's navy, showed through. So
    the bar on these lies on a strip of their own felt (paper, on every one of them), cut to their
@@ -352,243 +313,125 @@ body *::after {
   --scroll-strip-round: var(--corner-l);
 }
 
-/* ------------------------------------------------------------------ dominoes: matte ceramic */
+/* ------------------------------------------------------------------ headings and small print */
 
-/* Matte ceramic (the user's material studies, 2026-11-21): a clean warm-white face with no grain
-   or shine, dark pips pressed into it (a light lip below each), a crisp navy middle line, a
-   softly rounded edge, a thick side a shade darker, and a dark shadow on the felt. */
-#game .dm-face,
-#game .dm-face.h {
-  fill: url(#gd-ceramic) #ede7dd;
-  stroke: none;
-}
-#game .dm-bevel {
-  display: inline;
-  fill: none;
-  stroke: url(#gd-bevel);
-  stroke-width: 3;
-  opacity: 0.8;
-}
-#game .dm-tile svg {
-  overflow: visible;
-  filter: drop-shadow(0 3px 0 #d3c9b9) drop-shadow(0 1px 1px rgb(var(--shade) / 0.5)) drop-shadow(0 4px 6px rgb(var(--shade) / 0.28));
-}
-#game .dm-tile line,
-#game .dm-ghost line {
-  stroke: #1b2440;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-}
-#game .dm-pips {
-  fill: url(#gd-pip) #141d33;
-}
-#game .dm-lip {
-  display: inline;
-  fill: #ffffff;
-  stroke: #ffffff;
-  opacity: 0.85;
-}
-/* The tile just played keeps its sunflower edge. */
-#game .dm-placed.dm-last .dm-face {
-  stroke: var(--sunflower);
-  stroke-width: 9;
-}
-/* Your tiles that can't go anywhere this turn: a greyer, darker ceramic with faded pips.
-   Recoloured, never a CSS filter (Safari on iPad drew filtered tiles in the wrong place, cut off). */
-#game .ct-hand.my-turn .dm-mine.illegal .dm-face,
-#game .ct-hand.my-turn .dm-mine.illegal .dm-face.h {
-  fill: #cdc5b7;
-}
-#game .ct-hand.my-turn .dm-mine.illegal line {
-  stroke: #6e7183;
-}
-#game .ct-hand.my-turn .dm-mine.illegal .dm-pips {
-  fill: #6e7183;
-}
-#game .ct-hand.my-turn .dm-mine.illegal .dm-lip {
-  opacity: 0.35;
-}
-/* The tile you picked: lifted off the table (no outline), so its shadow falls further. */
-#game .dm-mine.raised svg {
-  filter: drop-shadow(0 3px 0 #d3c9b9) drop-shadow(0 6px 5px rgb(var(--shade) / 0.4)) drop-shadow(0 14px 16px rgb(var(--shade) / 0.25));
-}
-/* The cloth's zoom and position belong to #game alone. Not inherited, so moving the cloth (every
-   frame of a pan or pinch) restyles that one element, not everything inside it, chat and all. */
-@property --felt-zoom {
-  syntax: '*';
-  inherits: false;
-}
-@property --felt-x {
-  syntax: '*';
-  inherits: false;
-}
-@property --felt-y {
-  syntax: '*';
-  inherits: false;
-}
-
-/* The green card table, for every card and tile game (the user, 2026-11-20). */
-#game[data-view='dominoes'],
-#game[data-view='threethirteen'],
-#game[data-view='hearts'],
-#game[data-view='spades'] {
-  --fc: var(--baize);
-  background: var(--baize) var(--baize-img) 0 0 / var(--paper-size);
-  /* Zooming the board zooms the cloth too (dominoesView.zoomTable sets these). */
-  background-size: calc(var(--paper-size) * var(--felt-zoom, 1));
-  background-position: var(--felt-x, 0px) var(--felt-y, 0px);
-}
-/* Words straight on a table (the green and the grey) are near-white: ink is too dark on either.
-   On the green that's 4.6:1 (--table-words); on the grey, bold and a touch bigger. */
-#game .ht-status {
-  color: var(--table-words);
-}
-#game .hearts-view .ht-status {
-  font-weight: 800;
-  font-size: var(--type-strong);
-}
-#game .ht-status .ht-broken {
-  color: inherit;
-}
-/* The game picker is a page, not a table: it sits on the cream felt, like home. */
-#game[data-view='lobby'] {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-}
-
-/* Behind a sheet (menu, invite, scores), the table dims under a warm shadow, not a blue one. */
-#game .overlay,
-#game .sheet-wrap,
-#game .ht-overlay {
-  background: rgb(var(--shade) / 0.4);
-}
-
-/* ------------------------------------------------------------------ words pressed into the felt */
-
-/* Words look pressed into the felt they're on: dark words get a light lip below (where the cut's
-   lower wall catches the light), light words a dark one above. Small secondary words are a shade
-   darker than on paper, so the grain doesn't break them up. */
-:root {
-  --ink-soft: #2c3a70;
-}
-body {
-  text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
-}
-.pc-small,
-.pc-tag .pc-note,
-#game .ht-score,
-#game .ht-sheet th,
-#game .chat-log .time {
-  text-shadow: none;
-}
-.pc-btn-main,
-.pc-btn-alert,
-.paper-cobalt,
-.paper-tomato,
-.paper-grass,
-.pc-alert,
-#game .pz-btn.picked,
-#game .pz-btn[aria-pressed='true'],
-:is(#menu, #chat) .seg button.active,
-#game .tbtn.held,
-#game .ht-status,
-#game .ct-status,
-#game .ct-round,
-#game .dm-empty {
-  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.64);
-}
-
-/* ------------------------------------------------------------------ the menu */
-
-/* No thin divider lines between the menu's parts: the spacing does it. */
-.sheet-part {
-  border-top: 0;
-  padding-top: 8px;
-}
-
-/* The volume slider: a groove cut into the felt, filled with cobalt felt up to the volume, and a
-   white felt knob lying on it. It runs the full width of its space. (--fill: shell.ts.) */
-.sound-row input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 44px;
+.pc-h1,
+.pc-h2,
+.pc-h3 {
   margin: 0;
-  padding: 0;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.pc-h2 {
+  font-size: clamp(1.75rem, 4.5vw, 2.5rem);
+}
+/* A sheet's title and a section's heading: Subheading (the kraft header's title went from 20 px to
+   Subheading, as a panel's title, user 2026-11-28). */
+.pc-h3 {
+  font-size: var(--type-sub);
+  letter-spacing: -0.01em;
+}
+.pc-lead {
+  font-size: var(--type-text);
+  text-wrap: balance;
+}
+.pc-small {
+  font-size: var(--type-note);
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+/* Things you tap are pieces stuck on top (they cast a shadow). */
+.pc-btn {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 10px 22px;
   border: 0;
-  border-radius: 0;
-  background: none;
+  border-radius: var(--corner-m);
+  font: 800 var(--type-text)/1.2 var(--font);
+  text-decoration: none;
   cursor: pointer;
-}
-.sound-row input[type='range']::-webkit-slider-runnable-track {
-  height: 14px;
-  border-radius: 7px;
-  background: linear-gradient(to right, var(--cobalt) var(--fill, 80%), rgb(var(--shade) / 0.1) var(--fill, 80%));
-  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
-}
-.sound-row input[type='range']::-moz-range-track {
-  height: 14px;
-  border-radius: 7px;
-  background: rgb(var(--shade) / 0.1);
-  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
-}
-.sound-row input[type='range']::-moz-range-progress {
-  height: 14px;
-  border-radius: 7px;
-  background: var(--cobalt);
-}
-.sound-row input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 30px;
-  height: 30px;
-  margin-top: -8px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);
+  transition:
+    transform 0.12s var(--settle),
+    box-shadow 0.12s;
+  -webkit-user-select: none;
+  user-select: none;
 }
-.sound-row input[type='range']::-moz-range-thumb {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
+/* The main button: cobalt felt. */
+.pc-btn-main {
+  --fc: var(--cobalt);
+  background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
+  color: #fff;
 }
-.sound-row input[type='range']:focus-visible {
+/* Something is off (mic muted, leave): tomato felt. */
+.pc-btn-alert {
+  --fc: var(--tomato);
+  background: var(--tomato) var(--tomato-img) 0 0 / var(--paper-size);
+  color: #fff;
+}
+.pc-btn-wide {
+  width: 100%;
+}
+.pc-btn-big {
+  min-height: 60px;
+  font-size: var(--type-strong);
+  padding-inline: 28px;
+}
+.pc-btn:disabled {
+  cursor: default;
+}
+.pc-btn:focus-visible,
+.pc-input:focus-visible,
+.pc-link:focus-visible {
   outline: 3px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
-/* ------------------------------------------------------------------ jigsaw */
-
-/* The puzzle table: a light, calm grey felt (the grey mat was too dark and busy), with a small
-   shadow under every loose piece so light pieces still stand out. Also tried: kraft, sage, sky. Like the card table, it zooms and pans with the puzzle (jigsawView.moveFelt). The frame
-   where the finished picture goes is a patch of cream felt sunk a touch below it, with no edge
-   line (drawn by jigsawView from --pz-frame and --pz-frame-img). */
-#game[data-view='jigsaw'] {
-  --jig-table: var(--dove);
-  --jig-table-img: var(--dove-img);
-  --fc: var(--jig-table);
-  background: var(--jig-table) var(--jig-table-img) 0 0 / var(--paper-size);
-  background-size: calc(var(--paper-size) * var(--felt-zoom, 1));
-  background-position: var(--felt-x, 0px) var(--felt-y, 0px);
-  --pz-area: rgb(58 44 34 / 0.025);
-  --pz-frame: #e9dac4;
-  --pz-frame-img: url('/art/felt/paper.webp');
-}
-/* While the puzzle picker (Jigsaw's Game Setup) is up, the screen is Game Setup's cream felt,
-   under the bar too, as between games. */
-#game[data-view='jigsaw']:has(.pz-setup:not([hidden])) {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+.pc-link {
+  appearance: none;
+  min-height: var(--tap);
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--cobalt);
+  font: 800 var(--type-text) var(--font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* ------------------------------------------------------------------ hover */
+/* No cobalt outlines: the felt pieces stand out on their own (user, 2026-11-20). Plain buttons
+   are white felt with cobalt words, lying flat like everything else. */
+.pc-btn-plain {
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  color: var(--cobalt);
+  box-shadow: var(--lift-1);
+}
+@media (hover: hover) {
+  .pc-btn-plain:hover:not(:disabled) {
+    box-shadow: var(--lift-2);
+  }
+}
+.pc-btn-plain:active:not(:disabled) {
+  box-shadow: var(--lift-0);
+}
 
-/* On a computer, things you can press lift off the felt under the pointer (their shadow drops
-   further), and sink back in when pressed. */
+/* The small white felt buttons (Jigsaw's choices, the menu's switches, Report and Mute in Messages)
+   lie flat like the rest; a picked one turns cobalt or lifts. On a computer, things you can press
+   lift off the felt under the pointer (their shadow drops further), and sink back in when
+   pressed. */
 #game .pz-btn,
 :is(#menu, #chat) .seg button {
+  box-shadow: var(--lift-1);
   transition:
     transform 0.12s var(--settle),
     box-shadow 0.12s;
@@ -596,8 +439,7 @@ body {
 @media (hover: hover) {
   .pc-btn:hover:not(:disabled),
   #game .pz-btn:hover:not(:disabled),
-  :is(#menu, #chat) .seg button:hover,
-  #game .tbtn:hover {
+  :is(#menu, #chat) .seg button:hover {
     transform: translateY(-2px);
     box-shadow: var(--lift-2);
   }
@@ -607,24 +449,6 @@ body {
 :is(#menu, #chat) .seg button:active {
   transform: translateY(1px);
   box-shadow: var(--lift-0);
-}
-
-/* ------------------------------------------------------------------ leftovers from testing */
-
-/* Boxes you type into: a clean white slot cut into the felt (white felt read as grubby there). */
-.pc-input,
-#game .chat-row .pc-input {
-  background: #fffdf9;
-  box-shadow: var(--cut-in);
-}
-/* "Your name  Liz  Change" on the way in: no thin lines above and below it. */
-.pc-namerow {
-  border-block: 0;
-}
-/* Your name tag and Scores are the same height, top and bottom (the paper look lined the tag up
-   with the button's outline, which felt doesn't have). */
-#game .ht-mine > .ht-seat {
-  margin-block: 0;
 }
 /* A button you can't press yet (Send with nothing typed, Pass before 3 cards are picked): plain
    white felt lying flat, with soft ink words, rather than a washed-out colour. */
@@ -639,27 +463,350 @@ body {
   transform: none;
 }
 
+/* ------------------------------------------------------------------ boxes you type into */
+
+/* Things you type into are cut out of the page (the shadow falls inside). */
+.pc-field {
+  display: grid;
+  gap: 6px;
+  /* (The label by the box, wherever it is: Your name, Have a table code?, Their name.) */
+  font-size: var(--type-strong);
+  font-weight: 800;
+}
+.pc-input {
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--corner-m);
+  color: var(--ink);
+  /* (Never under 16 px: an iPhone zooms the page in on a box with smaller words.) */
+  font: 400 var(--type-text) var(--font);
+}
+.pc-input::placeholder {
+  color: #6f7ba3;
+}
+.pc-input-code {
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+.pc-input-code::placeholder {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* "Your name  Liz  Change": a name we already know, shown as a line rather than a box. */
+.pc-namerow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+}
+.pc-namerow b {
+  flex: none;
+}
+.pc-namerow span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Boxes you type into: a clean white slot cut into the felt (white felt read as grubby there). */
+.pc-input,
+#game .chat-row .pc-input {
+  background: #fffdf9;
+  box-shadow: var(--cut-in);
+}
+
+/* ------------------------------------------------------------------ name tags and talking rings */
+
+/* A name inside a sentence ("Join Liz for Dominoes"): the sentence wraps around it, never through it. */
+.pc-nw {
+  white-space: nowrap;
+}
+
+/* A person's name, wherever it shows: always one line; too long for its room and it ends in "…". */
+.pc-nm {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A player's name tag: its own piece of felt on the mat. */
+.pc-tag {
+  display: inline-grid;
+  max-width: 100%;
+  gap: 2px;
+  padding: 10px 16px 11px;
+  border-radius: var(--corner-m);
+  /* A name tag isn't a button: it lies flat (user, 2026-11-22). */
+  box-shadow: var(--laid, var(--lift-1));
+}
+/* The name (with its marks): Text, bold, in full ink. */
+.pc-tag b {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--type-text);
+  font-weight: 800;
+}
+/* The line under it (You, Ready, Away): Note. Only that line: the spans inside the name's b
+   (the name itself, its marks) keep the name's size and ink. */
+.pc-tag .pc-note {
+  font-size: var(--type-note);
+  font-weight: 800;
+}
+/* Away (dropped or in another tab): the tag is still there but faded. */
+.pc-tag.is-away {
+  opacity: 0.55;
+}
+
+/* On a person's tile (their name tag or seat on Your table, their name tag in a game), talking is
+   rings of the tile's own colour rippling out from it, as round someone's dot in Jigsaw (the
+   user, 2026-11-23). The .pc-talk inside covers the tile and draws the rings, so the tile's own
+   ::after stays free for the Ready tick; it takes no room, so a name never shifts when they talk.
+   --ring-w: a band round the tile the rings start outside (whose turn it is in a game). The card
+   table drawn at a fixed size (cardTable.css) has its own name tags, .ct-seat, with these same
+   rings; it places each tag with position: absolute, which already gives the rings their box. */
+.pc-tag,
+.tb-seat,
+#game .ht-seat {
+  position: relative;
+}
+.pc-tag .pc-talk,
+.tb-seat .pc-talk,
+#game .ht-seat .pc-talk,
+#game .ct-seat .pc-talk {
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: auto;
+  border-radius: var(--corner-m);
+  opacity: 1;
+  pointer-events: none;
+}
+/* Each ring is a band of the tile's colour pushed out from it at one steady speed. It was an
+   outline, but a browser moves an outline only in whole pixels: it sat still for five frames, then
+   jumped, which showed most at the end, where the ring is faint and clear of the tile (the user,
+   2026-11-28 and 29: jerky at the end). Now the band is cut from a wide, still shadow by a clip of
+   two loops, the tile grown by --ring-d and by --ring-d + 3px, and a clip is drawn between pixels,
+   so the ring glides. The loops' corners turn about the tile's own corner centres, so they round
+   out as the ring grows, as an outline's did; at 15 degrees a step, each flat is within a third of
+   a pixel of the curve. A shadow and a clip take no room, so a tag at the screen's edge never
+   makes the page scroll. At rest a ring is where it starts, unseen, so the second ring shows
+   nothing in the half loop it waits to start. Each ring is a layer of its own (will-change:
+   opacity), so moving it redraws just the thin ring each frame, not the felt tile and its shadows
+   underneath. Not will-change: transform, whose layer snaps to whole pixels while the tile
+   doesn't, which put the ring a screen pixel off on two sides, flickering. (A scale would cost
+   less still, but it can't grow a long, thin tag by the same distance on every side.) */
+@property --ring-d {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+:is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
+:is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::before,
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
+  --ring-r: var(--corner-m);
+  --ring-R: calc(var(--ring-r) + var(--ring-w, 0px) + var(--ring-d));
+  --ring-R3: calc(var(--ring-R) + 3px);
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 0 0 calc(var(--ring-w, 0px) + 24px) var(--fc);
+  clip-path: polygon(
+    evenodd,
+    calc(var(--ring-r) - var(--ring-R3)) var(--ring-r), calc(var(--ring-r) - var(--ring-R3) * 0.9659) calc(var(--ring-r) - var(--ring-R3) * 0.2588), calc(var(--ring-r) - var(--ring-R3) * 0.866) calc(var(--ring-r) - var(--ring-R3) * 0.5), calc(var(--ring-r) - var(--ring-R3) * 0.7071) calc(var(--ring-r) - var(--ring-R3) * 0.7071), calc(var(--ring-r) - var(--ring-R3) * 0.5) calc(var(--ring-r) - var(--ring-R3) * 0.866), calc(var(--ring-r) - var(--ring-R3) * 0.2588) calc(var(--ring-r) - var(--ring-R3) * 0.9659), var(--ring-r) calc(var(--ring-r) - var(--ring-R3)),
+    calc(100% - var(--ring-r)) calc(var(--ring-r) - var(--ring-R3)), calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588) calc(var(--ring-r) - var(--ring-R3) * 0.9659), calc(100% - var(--ring-r) + var(--ring-R3) * 0.5) calc(var(--ring-r) - var(--ring-R3) * 0.866), calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071) calc(var(--ring-r) - var(--ring-R3) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R3) * 0.866) calc(var(--ring-r) - var(--ring-R3) * 0.5), calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659) calc(var(--ring-r) - var(--ring-R3) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R3)) var(--ring-r),
+    calc(100% - var(--ring-r) + var(--ring-R3)) calc(100% - var(--ring-r)), calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R3) * 0.866) calc(100% - var(--ring-r) + var(--ring-R3) * 0.5), calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R3) * 0.5) calc(100% - var(--ring-r) + var(--ring-R3) * 0.866), calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659), calc(100% - var(--ring-r)) calc(100% - var(--ring-r) + var(--ring-R3)),
+    var(--ring-r) calc(100% - var(--ring-r) + var(--ring-R3)), calc(var(--ring-r) - var(--ring-R3) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R3) * 0.9659), calc(var(--ring-r) - var(--ring-R3) * 0.5) calc(100% - var(--ring-r) + var(--ring-R3) * 0.866), calc(var(--ring-r) - var(--ring-R3) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R3) * 0.7071), calc(var(--ring-r) - var(--ring-R3) * 0.866) calc(100% - var(--ring-r) + var(--ring-R3) * 0.5), calc(var(--ring-r) - var(--ring-R3) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R3) * 0.2588), calc(var(--ring-r) - var(--ring-R3)) calc(100% - var(--ring-r)),
+    calc(var(--ring-r) - var(--ring-R3)) var(--ring-r),
+    calc(var(--ring-r) - var(--ring-R)) var(--ring-r), calc(var(--ring-r) - var(--ring-R) * 0.9659) calc(var(--ring-r) - var(--ring-R) * 0.2588), calc(var(--ring-r) - var(--ring-R) * 0.866) calc(var(--ring-r) - var(--ring-R) * 0.5), calc(var(--ring-r) - var(--ring-R) * 0.7071) calc(var(--ring-r) - var(--ring-R) * 0.7071), calc(var(--ring-r) - var(--ring-R) * 0.5) calc(var(--ring-r) - var(--ring-R) * 0.866), calc(var(--ring-r) - var(--ring-R) * 0.2588) calc(var(--ring-r) - var(--ring-R) * 0.9659), var(--ring-r) calc(var(--ring-r) - var(--ring-R)),
+    calc(100% - var(--ring-r)) calc(var(--ring-r) - var(--ring-R)), calc(100% - var(--ring-r) + var(--ring-R) * 0.2588) calc(var(--ring-r) - var(--ring-R) * 0.9659), calc(100% - var(--ring-r) + var(--ring-R) * 0.5) calc(var(--ring-r) - var(--ring-R) * 0.866), calc(100% - var(--ring-r) + var(--ring-R) * 0.7071) calc(var(--ring-r) - var(--ring-R) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R) * 0.866) calc(var(--ring-r) - var(--ring-R) * 0.5), calc(100% - var(--ring-r) + var(--ring-R) * 0.9659) calc(var(--ring-r) - var(--ring-R) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R)) var(--ring-r),
+    calc(100% - var(--ring-r) + var(--ring-R)) calc(100% - var(--ring-r)), calc(100% - var(--ring-r) + var(--ring-R) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R) * 0.2588), calc(100% - var(--ring-r) + var(--ring-R) * 0.866) calc(100% - var(--ring-r) + var(--ring-R) * 0.5), calc(100% - var(--ring-r) + var(--ring-R) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R) * 0.7071), calc(100% - var(--ring-r) + var(--ring-R) * 0.5) calc(100% - var(--ring-r) + var(--ring-R) * 0.866), calc(100% - var(--ring-r) + var(--ring-R) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R) * 0.9659), calc(100% - var(--ring-r)) calc(100% - var(--ring-r) + var(--ring-R)),
+    var(--ring-r) calc(100% - var(--ring-r) + var(--ring-R)), calc(var(--ring-r) - var(--ring-R) * 0.2588) calc(100% - var(--ring-r) + var(--ring-R) * 0.9659), calc(var(--ring-r) - var(--ring-R) * 0.5) calc(100% - var(--ring-r) + var(--ring-R) * 0.866), calc(var(--ring-r) - var(--ring-R) * 0.7071) calc(100% - var(--ring-r) + var(--ring-R) * 0.7071), calc(var(--ring-r) - var(--ring-R) * 0.866) calc(100% - var(--ring-r) + var(--ring-R) * 0.5), calc(var(--ring-r) - var(--ring-R) * 0.9659) calc(100% - var(--ring-r) + var(--ring-R) * 0.2588), calc(var(--ring-r) - var(--ring-R)) calc(100% - var(--ring-r)),
+    calc(var(--ring-r) - var(--ring-R)) var(--ring-r)
+    );
+  opacity: 0;
+  animation: pc-ripple 1.4s linear infinite;
+  will-change: opacity;
+}
+:is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
+#game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
+  animation-delay: 0.7s;
+}
+/* The ring's inside edge travels from the tile's edge to 16px out at one speed, and its strength
+   rises and falls as a sine squared (sampled every eighth of the way): nothing at the tile, full
+   8px out, nothing again at 16px. The second ring is half a loop behind, and each of these
+   strengths and the one half a loop on add up to 0.9, so whenever one ring is coming in the other
+   is going out by just as much: the two together never brighten or dim, and the loop has no seam.
+   It used to be near full strength from 1px out (the user, 2026-11-30: it looked like it was
+   starting over): every 0.7s a bright ring flashed on by the tile, then everything dimmed until
+   the next one, with one ring alone for the last quarter. */
+@keyframes pc-ripple {
+  0% {
+    --ring-d: 0px;
+    opacity: 0;
+  }
+  12.5% {
+    opacity: 0.13;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  37.5% {
+    opacity: 0.77;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  62.5% {
+    opacity: 0.77;
+  }
+  75% {
+    opacity: 0.45;
+  }
+  87.5% {
+    opacity: 0.13;
+  }
+  100% {
+    --ring-d: 16px;
+    opacity: 0;
+  }
+}
+
+/* Less motion: talking still shows, as one steady ring round the tile instead of ripples. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.pc-tag, .tb-seat).is-talking .pc-talk::before,
+  #game :is(.ht-seat, .ct-seat).speaking .pc-talk::before {
+    --ring-d: 3px;
+    opacity: 0.9;
+  }
+  :is(.pc-tag, .tb-seat).is-talking .pc-talk::after,
+  #game :is(.ht-seat, .ct-seat).speaking .pc-talk::after {
+    display: none;
+  }
+}
+
+/* Each person's name tag is their own felt (felts.ts), lying flat: it isn't a button. */
+.pc-tag[data-felt] {
+  --fc: var(--own);
+  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
+}
+.pc-tag[data-felt] .pc-note {
+  color: var(--ink);
+}
+/* Ready: a cobalt tick on the tag's corner (as on the picked game), so you can see who's set to
+   go at a glance. (It used to turn the tag mint, which is now someone's own colour.) */
+.pc-tag.is-ready::after,
+.tb-seat.is-ready::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cobalt)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 17px no-repeat;
+}
+
+/* A mark for each person's mic on their name tag (user, 2026-11-25): on, or struck through when
+   off (grey) or muted (tomato: only ever your own). */
+.pc-tag .pc-mic {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--ink);
+}
+.pc-tag .pc-mic svg,
+.pc-tag .pc-edit svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pc-tag .pc-mic.is-off {
+  color: var(--ink-soft);
+  opacity: 0.7;
+}
+.pc-tag .pc-mic.is-muted {
+  color: var(--tomato);
+}
+/* Your own tag in the menu is a button (tap it to change your name): it stands up off the felt,
+   with a pencil, as buttons do. */
+.pc-tag.is-editable {
+  padding: 0;
+  box-shadow: var(--lift-1);
+}
+.pc-tag.is-editable:active {
+  box-shadow: var(--laid);
+}
+.pc-tag-btn {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 16px 11px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+}
+.pc-tag-btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.pc-tag .pc-edit {
+  display: inline-grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--cobalt);
+}
+
 /* ------------------------------------------------------------------ game tiles */
 
-/* Game names big enough to read at a glance on the coloured felt: two tiles across (three was
-   too narrow for a readable name), each with a bigger name and icon. */
 .pc-choices {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-}
-.pc-choice {
-  gap: 14px;
-  min-height: 80px;
-  padding: 10px 12px 10px 10px;
-  font-size: 1.4rem;
-  letter-spacing: -0.01em;
-}
-.pc-choice small {
-  font-size: var(--type-note);
-  letter-spacing: 0;
+  display: grid;
+  /* Two across on a phone, so the start buttons stay on the first screen. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
 }
 .pc-choice img {
-  width: 60px;
-  height: 60px;
+  flex: none;
+}
+/* A game tile: each game is its own felt colour (add class paper-<colour>), so the tiles stand
+   apart from the page. */
+.pc-choice {
+  position: relative;
+  align-items: center;
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  transition:
+    transform 0.15s var(--settle),
+    box-shadow 0.15s;
+  container-type: inline-size;
+}
+
+/* The line under a game's name ("Up to 4"): on a line of its own, not bold. */
+.pc-choice small {
+  display: block;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 /* A game for fewer people than are at the table (user, 2026-11-25): laid flat and faded, "Up to
    4" under its name. */
@@ -672,28 +819,53 @@ body {
   box-shadow: var(--lift-0);
   cursor: default;
 }
-@container (max-width: 199px) {
-  .pc-choice img {
-    width: 48px;
-    height: 48px;
-  }
-  .pc-choice > span {
-    font-size: var(--type-strong);
-  }
-  .pc-choice small {
-    font-size: var(--type-note);
-  }
+
+/* ------------------------------------------------------------------ sheets */
+
+/* A panel that pops up over everything (menus, invites): cream felt, held above the page. */
+.pc-sheet {
+  border-radius: 18px;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-3);
+  color: var(--ink);
 }
-/* Phones keep two across, so the start buttons stay on the first screen (the narrow-tile sizes
-   above apply). */
-@media (max-width: 600px) {
-  .pc-choices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .pc-choice {
-    min-height: 72px;
-    gap: 8px;
-    padding: 8px 8px 8px 6px;
-  }
+
+/* ------------------------------------------------------------------ any felt on any piece */
+
+.paper-paper {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
+.paper-dove {
+  --fc: var(--dove);
+  background: var(--dove) var(--dove-img) 0 0 / var(--paper-size);
+}
+.paper-sky {
+  --fc: var(--sky);
+  background: var(--sky) var(--sky-img) 0 0 / var(--paper-size);
+}
+.paper-mint {
+  --fc: var(--mint);
+  background: var(--mint) var(--mint-img) 0 0 / var(--paper-size);
+}
+.paper-butter {
+  --fc: var(--butter);
+  background: var(--butter) var(--butter-img) 0 0 / var(--paper-size);
+}
+.paper-lilac {
+  --fc: var(--lilac);
+  background: var(--lilac) var(--lilac-img) 0 0 / var(--paper-size);
+}
+.paper-peach {
+  --fc: var(--peach);
+  background: var(--peach) var(--peach-img) 0 0 / var(--paper-size);
+}
+.paper-blush {
+  --fc: var(--blush);
+  background: var(--blush) var(--blush-img) 0 0 / var(--paper-size);
+}
+.paper-kraft {
+  --fc: var(--kraft);
+  background: var(--kraft) var(--kraft-img) 0 0 / var(--paper-size);
 }

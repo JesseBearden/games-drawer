@@ -7,7 +7,6 @@
 
 import '@fontsource/atkinson-hyperlegible-next/400.css';
 import '@fontsource/atkinson-hyperlegible-next/800.css';
-import './paper.css';
 import './felt.css';
 import { gameInfo, isGameId } from '@tank/shared';
 import { readActive } from './resume';

@@ -1,6 +1,6 @@
-// Cut Paper art drawn in code: suits, playing cards and dominoes, as SVG strings.
-// The paper itself (colour, grain, shadow) comes from CSS (paper.css); these SVGs only draw
-// what's printed or stuck on top, so every piece shares one texture and one light source.
+// Card art drawn in code: suits, playing cards and dominoes, as SVG strings.
+// The card stock itself (colour, grain, shadow) comes from CSS (cards.css); these SVGs only draw
+// what's printed on top, so every card shares one texture and one light source.
 
 export type Suit = 'S' | 'H' | 'D' | 'C';
 export type Rank = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
@@ -79,8 +79,8 @@ function portrait(rank: Rank, s: Suit) {
   return `<image href="/art/cards/${rank}${s}.webp" x="${(PORTRAIT_X - w / 2).toFixed(1)}" y="${(bottom - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/>`;
 }
 
-/** A paper piece's shadow without a filter: the same shape, ink-tinted, a little lower. */
-const shadowOf = (shape: string) => `<g fill="#112875" fill-opacity=".2" transform="translate(0 2.2)">${shape}</g>`;
+/** A paper piece's shadow without a filter: the same shape in the shadow colour, a little lower. */
+const shadowOf = (shape: string) => `<g style="fill: rgb(var(--shade))" fill-opacity=".2" transform="translate(0 2.2)">${shape}</g>`;
 
 /** The Ace: a big paper suit with a smaller, lighter one stuck on top. */
 function ace(s: Suit) {
@@ -91,8 +91,8 @@ function ace(s: Suit) {
 }
 
 /**
- * The printed face of a playing card, drawn on a 250 x 350 box. Put it inside an element with
- * the `pc-card` class (paper.css), which supplies the card stock, the rounded corners and the shadow.
+ * The printed face of a playing card, drawn on a 250 x 350 box. Put it inside a `.card`
+ * (cardHtml in heartsView.ts; cards.css), which supplies the card stock, the rounded corners and the shadow.
  */
 export function cardFaceSvg(rank: Rank, s: Suit) {
   const corner = (flip: boolean) =>

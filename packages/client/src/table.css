@@ -1,29 +1,47 @@
 /*
- * At the table, in the Cut Paper look: the bar across the top (Mute mic, Messages, Invite, Menu),
- * the sheets that open over the table, Messages, toasts and the game picker. Pieces come from
- * paper.css. The games themselves still use room.css and styles.css until each gets its paper
- * look (DESIGN.md, build order); rules here start with #game so they win over those.
+ * At the table, around the games: the game screen's frame, the bar across the top (the mic tab,
+ * Messages and the menu), what opens over the table (the menu, invite, help, Game Rules, "Still
+ * playing?", the reconnect card), Messages, toasts, and Your table (Game Choice and Game Setup).
  */
 
-/* Only the background and font here: the games still have their own (light-on-dark) colours
-   until each is restyled, so ink goes on the paper parts only. */
+/* ------------------------------------------------------------------ the page */
+
+.game {
+  position: fixed;
+  inset: 0;
+  display: flex;
+}
+.view {
+  position: absolute;
+  inset: 0;
+} /* Only the table's felt and the font here: each game colours its own words. */
 #game {
   --fc: var(--mat);
   background: var(--mat) var(--mat-img) 0 0 / var(--paper-size);
   font-family: var(--font);
 }
-#game .lobby-view,
-#game .sheet-wrap {
-  color: var(--ink);
+/* The game picker is a page, not a table: it sits on the cream felt, like home. */
+#game[data-view='lobby'] {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
+@media (orientation: landscape) {
+  html.tuck-bars .arena {
+    touch-action: pan-y;
+  }
 }
 
-/* ------------------------------------------------------------------ the bar (user, 2026-11-25)
-
-   The same on every screen, as phones had it: your mic as a felt tab hanging from the top-left
-   corner (the one button people use all the time), and two paper tabs in the top-right corner,
-   Messages (a speech bubble, with a dot when something new has come in) and the menu (three
-   lines). Invite and Help are in the menu. Messages hides while its panel is open (the panel has
-   its own Close). */
+.arena {
+  /* No iOS long-press menus, text selection or double-tap zoom on the battlefield. */
+  -webkit-touch-callout: none;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
 
 #game .arena {
   --tabs-h: calc(48px + var(--safe-t));
@@ -46,10 +64,21 @@
     --tabs-h: 0px;
   }
 }
+
 /* The game sits below the tabs. Inside it, the tabs already cover the screen's notch. */
 #game .arena > .view {
   top: var(--tabs-h);
   --safe-t: 0px;
+}
+
+/* ------------------------------------------------------------------ the bar */
+
+/* The in-game bar: words, not icons. */
+/* Four worded buttons still fit on a small (360 px) phone: text and padding shrink a little. */
+.pc-toolbar .pc-btn {
+  min-width: 0;
+  padding-inline: clamp(6px, 2.2vw, 12px);
+  white-space: nowrap;
 }
 #game .toolbar.pc-toolbar {
   position: absolute;
@@ -66,7 +95,6 @@
   padding: 0 calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l));
   background: none;
   box-shadow: none;
-  transform: none;
   pointer-events: none;
 }
 #game .toolbar.pc-toolbar > * {
@@ -108,7 +136,6 @@
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);
   color: var(--cobalt);
-  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 #game .toolbar .bar-tab:focus-visible {
@@ -117,9 +144,6 @@
 }
 #game .toolbar .bar-tab:active {
   box-shadow: var(--laid);
-}
-#game:not(.chat-collapsed) .toolbar .chat-toggle {
-  display: none;
 }
 /* Something new in Messages while it's closed: a dot on its tab. */
 #game .toolbar .bar-dot {
@@ -131,52 +155,84 @@
   border-radius: 50%;
   background: var(--tomato);
 }
-#game .toolbar .bar-dot[hidden] {
+
+/* ------------------------------------------------------------------ over the table */
+
+/* "Swipe up for fullscreen" (tuckBars.ts): faint, across the middle of the game (Tanks leaves out
+   its controls with --field-r), and taps go straight through it. */
+#game .swipe-hint {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--field-r, 0px)) / 2);
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  padding: 10px 22px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  color: var(--ink);
+  font: 800 1.3rem var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: swipe-hint-in 250ms ease-out;
+  transition: opacity 400ms ease-in;
+}
+#game .swipe-hint.gone {
+  opacity: 0;
+}
+@keyframes swipe-hint-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.overlay-card {
+  border-radius: 18px;
+  padding: 18px 20px;
+  max-height: 100%;
+  overflow: auto;
+  text-align: center;
+}
+
+.rotate {
   display: none;
 }
-#game .lobby-view {
-  padding-top: 18px;
-}
-#game .ht {
-  padding-top: 10px;
-}
-#game .pz-done {
-  top: 12px;
-}
 
-/* ------------------------------------------------------------------ toasts and the reconnect card */
-
-#game .toasts div {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  color: var(--ink);
-  border: 0;
-  border-radius: var(--radius);
-  box-shadow: var(--lift-2);
-  font-family: var(--font);
-}
-/* A message popping up while Messages is closed: who in bold, what they said plainly. */
-#game .toasts .toast-chat {
-  font-weight: 400;
-  text-align: left;
-}
-#game .toasts .toast-chat b {
-  font-weight: 800;
-}
-
-#game .overlay {
-  background: rgb(17 40 117 / 0.35);
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate {
+    display: grid;
+  }
 }
 #game .overlay-card {
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   color: var(--ink);
-  border: 0;
   box-shadow: var(--lift-3);
   font: 800 1.4rem var(--font);
 }
 
-/* ------------------------------------------------------------------ sheets (menu, invite, mic help) */
+/* The "turn sideways" card covers the bar (Tanks can't be played upright), but never the Menu, a
+   sheet or Messages: if one is open (opened before turning the phone, say), it stays on top and
+   works. */
+#game .rotate {
+  z-index: 33;
+}
+
+/* Behind a sheet (menu, invite, scores), the table dims under the warm shadow colour. */
+#game .overlay,
+#game .sheet-wrap,
+#game .ht-overlay {
+  background: rgb(var(--shade) / 0.4);
+}
+
+/* ------------------------------------------------------------------ sheets at the table */
 
 .sheet-wrap {
   position: absolute;
@@ -185,10 +241,6 @@
   display: grid;
   place-items: center;
   padding: calc(12px + var(--safe-t)) 12px calc(12px + var(--safe-b));
-  background: rgb(17 40 117 / 0.35);
-}
-.sheet-wrap[hidden] {
-  display: none;
 }
 .sheet {
   display: grid;
@@ -220,27 +272,13 @@
 .sheet-part {
   display: grid;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1.5px solid var(--rule);
-}
-.sheet-part[hidden] {
-  display: none;
 }
 /* Privacy and House rules, under the menu's Close (they open in a new tab). */
 .menu-legal {
-  margin: 0;
   text-align: center;
 }
 .sheet-note {
   margin-top: -6px !important;
-}
-.sheet .entry-row {
-  display: flex;
-  gap: 10px;
-}
-.sheet .entry-row .pc-input {
-  flex: 1;
-  min-width: 0;
 }
 .sound-row {
   display: flex;
@@ -255,11 +293,6 @@
   padding-inline: 10px;
   white-space: nowrap;
 }
-.sound-row input[type='range'] {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--cobalt);
-}
 .invite-code b {
   font-size: 1.3rem;
   letter-spacing: 0.18em;
@@ -269,36 +302,15 @@
   gap: 8px;
   padding-left: 1.2em;
 }
-#menu .help p {
-  margin: 4px 0 0;
-}
 
-/* The message filter: three separate paper buttons, the chosen one cobalt. (The old segmented
-   control clipped their outlines and drew dividers between them.) */
+/* The message filter: three separate felt buttons, the chosen one cobalt. */
 :is(#menu, #chat) .seg {
   display: flex;
   gap: 10px;
   padding: 3px;
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
 }
 :is(#menu, #chat) .seg button + button {
   border-left: 0;
-}
-:is(#menu, #chat) .seg button {
-  flex: 1;
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--corner-m);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  color: var(--cobalt);
-  box-shadow:
-    0 0 0 2px var(--cobalt),
-    var(--lift-1);
-  font: 800 1rem var(--font);
-  cursor: pointer;
 }
 :is(#menu, #chat) .seg button.active {
   --fc: var(--cobalt);
@@ -307,39 +319,267 @@
 }
 
 .menu-muted {
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0 10px;
+  gap: 8px;
+}
+
+/* Help: the game's instructions (gameRules.ts), in short parts with room between them: each
+   part's heading is bold Text on its own line, then its paragraphs and lists (user, 2026-12-06:
+   the long paragraphs felt crowded). */
+#help-body {
+  display: grid;
+  gap: 20px;
+}
+#help-body .rules-part {
+  display: grid;
+  gap: 6px;
+}
+#help-body h3 {
+  margin: 0;
+  font: 800 var(--type-text)/1.3 var(--font);
+}
+#help-body ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 1.25em;
+}
+
+/* The menu's "At the table": the same name tags as Your table, wrapping onto more rows on a
+   narrow screen, then Invite someone under them. */
+.menu-here .pc-h3 {
+  margin: 0;
+}
+.menu-here .lobby-people:empty {
+  display: none;
+}
+.menu-mic {
   display: grid;
   gap: 8px;
+  justify-items: start;
+}
+.menu-mic:empty {
+  display: none;
+}
+.menu-name-row {
+  width: 100%;
+}
+
+/* The menu's heading and Close stay at the top while it scrolls (user, 2026-11-25), on a strip of
+   kraft felt raised off the sheet, so it reads as the sheet's header. (Its felt is --head; any
+   swatch from felt.css can go there.) */
+.sheet-top {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 12px 20px;
+  border-radius: 18px 18px 0 0;
+  --fc: var(--head);
+  background: var(--head) var(--head-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+}
+/* A sheet with a header: the header stays, and only the body under it scrolls (so does its
+   scroll bar: user, 2026-11-25). */
+.sheet.has-top {
+  /* Its felts: the sheet, the header, and the thin strips between its parts (and the scroll
+     bar). */
+  --body: var(--paper);
+  --body-img: var(--paper-img);
+  --head: var(--kraft);
+  --head-img: var(--kraft-img);
+  --line: var(--kraft);
+  --line-img: var(--kraft-img);
+  --fc: var(--body);
+  background: var(--body) var(--body-img) 0 0 / var(--paper-size);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.sheet-body {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 22px;
+}
+/* (Its scroll bar is the site's one, felt.css, with its thumb in --line.) */
+/* Between the menu's parts: a narrow trench cut into the felt, in place of headings (user,
+   2026-11-25: "Sound" seemed to head Full screen and Game Rules too). Cut the way the volume
+   slider's groove is, a shadow along its top wall and light catching its bottom lip, so the
+   sheet's own felt shows at the bottom of it. It was a thin strip of kraft laid across (user,
+   2026-11-30: try a cut instead, to see how it looks). */
+.has-top .sheet-part {
+  position: relative;
+  padding-top: 18px;
+}
+.has-top .sheet-part::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: var(--corner-round);
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+}
+.menu-fullscreen {
+  display: grid;
+}
+.sheet-top .pc-btn {
+  min-height: 40px;
+  padding: 6px 16px;
+}
+
+/* The game's own menu actions sit in the same column as Switch game and Leave table. */
+.menu-game {
+  display: contents;
+}
+:is(#menu, #chat) .seg button {
+  flex: 1;
+  border: 0;
+  border-radius: var(--corner-m);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  color: var(--cobalt);
+  font: 800 1rem var(--font);
+  min-height: 48px;
+}
+
+/* The volume slider: a groove cut into the felt, filled with cobalt felt up to the volume, and a
+   white felt knob lying on it. It runs the full width of its space. (--fill: shell.ts.) */
+.sound-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--cobalt);
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+.sound-row input[type='range']::-webkit-slider-runnable-track {
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(to right, var(--cobalt) var(--fill, 80%), rgb(var(--shade) / 0.1) var(--fill, 80%));
+  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+}
+.sound-row input[type='range']::-moz-range-track {
+  height: 14px;
+  border-radius: 7px;
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: inset 0 2px 3px rgb(var(--shade) / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+}
+.sound-row input[type='range']::-moz-range-progress {
+  height: 14px;
+  border-radius: 7px;
+  background: var(--cobalt);
+}
+.sound-row input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+}
+.sound-row input[type='range']::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+}
+.sound-row input[type='range']:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 /* ------------------------------------------------------------------ Messages */
 
-/* Sky paper washed lighter, so ink reads easily on it (plain sky paper was blue on blue). */
-#game .chat {
-  width: 340px;
-  padding: 12px 12px calc(12px + var(--safe-b));
-  background:
-    linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55)),
-    var(--sky) var(--sky-img) 0 0 / var(--paper-size);
-  border: 0;
-  box-shadow: var(--lift-2);
-  color: var(--ink);
-  font-family: var(--font);
-  z-index: 35;
+.chat {
+  display: flex;
+  flex-direction: column;
 }
-#game .chat-head {
-  border: 0;
-  padding: calc(var(--safe-t)) 0 6px;
+
+.game.chat-collapsed .chat {
+  display: none;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-head h2 {
+  margin: 0;
+}
+
+.chat-log {
+  list-style: none;
+  margin: 10px 0;
+  flex: 1;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.chat-log .time {
+  font-variant-numeric: tabular-nums;
+}
+
+.game:is(.phone, .compact) .chat {
+  position: absolute;
+  inset: 0 0 0 auto;
+}
+
+.chat-log li.reportable {
+  cursor: pointer;
+}
+
+.chat-actions button:disabled {
+  opacity: 0.6;
+}
+
+.chat-hint {
+  font-weight: 800;
+}
+
+.chat-log .only-you {
+  color: #ffb3bd;
+  font-style: italic;
+}
+
+.seg button {
+  padding: 8px 0;
+}
+#game:not(.chat-collapsed) .toolbar .chat-toggle {
+  display: none;
 }
 #game .chat-head h2 {
   font: 800 var(--type-sub) var(--font);
   color: var(--ink);
 }
 #game .chat-head .pc-btn {
-  min-height: 40px;
   padding: 6px 14px;
 }
 #game .chat-log {
-  font-size: 1.125rem;
+  font-size: var(--type-text);
   line-height: 1.35;
   padding: 2px;
 }
@@ -350,7 +590,6 @@
   padding: 7px 12px 9px;
   border-radius: var(--corner-s) var(--radius) var(--radius) var(--radius);
   --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--laid);
   color: var(--ink);
 }
@@ -375,7 +614,6 @@
   font-weight: 800;
 }
 #game .chat-log .time {
-  margin: 0;
   color: var(--ink-soft);
   font-size: var(--type-note);
   white-space: nowrap;
@@ -396,16 +634,6 @@
 #game .chat-log li.mine .time {
   color: rgb(255 255 255 / 0.8);
 }
-/* "Liz joined.": printed straight on the panel, not a note. */
-#game .chat-log li.system {
-  display: block;
-  padding: 2px 6px;
-  background: none;
-  box-shadow: none;
-  color: var(--ink);
-  font-size: 1rem;
-  font-style: normal;
-}
 #game .chat-log li.system .msg-text {
   display: inline;
 }
@@ -418,7 +646,6 @@
 }
 #game .chat-row .pc-input {
   flex: 1;
-  min-width: 0;
   min-height: 48px;
 }
 #game .chat-hint {
@@ -429,19 +656,6 @@
   display: flex;
   gap: 8px;
   margin-top: 6px;
-}
-#game .chat-actions button {
-  min-height: 36px;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: var(--corner-m);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  color: var(--cobalt);
-  box-shadow:
-    0 0 0 2px var(--cobalt),
-    var(--lift-0);
-  font: 800 var(--type-note) var(--font);
 }
 /* Phones: Messages slides over the right side, under the bar's edge. */
 #game:is(.phone, .compact) .chat {
@@ -457,16 +671,190 @@
   padding-bottom: calc(130px + var(--safe-b));
 }
 
-/* ------------------------------------------------------------------ Game Choice and Game Setup */
+/* The message filter, under Messages' heading: a funnel opens it (user, 2026-11-25). */
+#game .chat-filter-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-m);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--cobalt);
+}
+#game .chat-filter-btn[aria-expanded='true'] {
+  --fc: var(--cobalt);
+  background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
+  color: #fff;
+}
+#game .chat-head {
+  padding: calc(var(--safe-t)) 0 6px;
+  gap: 8px;
+}
+/* The funnel and Close are one height (user, 2026-11-25). */
+#game .chat-head #chat-collapse,
+#game .chat-head .chat-filter-btn {
+  height: 44px;
+  min-height: 44px;
+}
+#game .chat-filter {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+}
+#game .chat-filter .pc-h3 {
+  font-size: 1.05rem;
+}
+#game .chat-filter p {
+  margin: 0;
+}
+#game .chat-actions button:last-child {
+  flex: none;
+}
 
-/* Between games (lobby.ts): the table's paper. */
-#game[data-view='lobby'] .arena {
+/* A tablet held upright: Messages slides over the table like on a phone, instead of squeezing
+   the table into a narrow strip beside it. */
+@media (max-width: 900px) {
+  #game:not(.phone) .chat {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(380px, 62%);
+  }
+}
+
+/* Someone's message, tapped: Mute and Report stay on one line each (a long name ends in "…") and
+   are big enough to tap. */
+#game .chat-actions button {
+  min-height: 44px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--corner-m);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  color: var(--cobalt);
+  font: 800 var(--type-note) var(--font);
+  box-shadow: var(--lift-0);
+}
+
+/* Messages: a sheet of cream felt like the other sheets (sky felt was blue on blue). Notes from
+   others are white felt on it; yours stay cobalt; "Liz joined." is printed straight on it. */
+#game .chat {
+  width: 340px;
+  padding: 12px 12px calc(12px + var(--safe-b));
+  box-shadow: var(--lift-2);
+  color: var(--ink);
+  font-family: var(--font);
+  z-index: 35;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
+#game .chat-log li:not(.mine):not(.system) {
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+}
+/* "Liz joined.": printed straight on the panel, not a note. */
+#game .chat-log li.system {
+  display: block;
+  padding: 2px 6px;
+  box-shadow: none;
+  font-style: normal;
   background: none;
 }
-#game .lobby-view {
-  display: block;
-  padding-left: 16px;
-  padding-right: 16px;
+
+/* ------------------------------------------------------------------ toasts */
+
+.toasts {
+  position: absolute;
+  bottom: calc(110px + var(--safe-b));
+  left: 50%;
+  transform: translateX(-50%);
+  /* As wide as the longest message, but long ones wrap instead of running off a phone's screen. */
+  width: max-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.toasts div {
+  padding: 6px 14px;
+  font-weight: 800;
+  animation: fade 3.5s forwards;
+  text-align: center;
+}
+
+@keyframes fade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.game:is(.phone, .compact) .toasts {
+  bottom: calc(100px + var(--safe-b));
+}
+
+#game .toasts div {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  color: var(--ink);
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--lift-2);
+  font-family: var(--font);
+}
+/* A message popping up while Messages is closed: who in bold, what they said plainly. */
+#game .toasts .toast-chat {
+  font-weight: 400;
+  text-align: left;
+}
+#game .toasts .toast-chat b {
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------------ Your table */
+
+/* Keep a view's own layering (like the stacked cards in a hand) inside it, so it never lands on
+   top of the menu, chat or toasts. (Tanks keeps its own: its rotate prompt covers the toolbar.) */
+.lobby-view,
+.hearts-view,
+.jigsaw-view {
+  isolation: isolate;
+  z-index: 0;
+}
+
+.lobby-view {
+  overflow-y: auto;
+  touch-action: pan-y;
+  justify-content: center;
+  align-items: flex-start;
+  padding: calc(64px + var(--safe-t)) 16px calc(24px + var(--safe-b));
+}
+#game .lobby-view,
+#game .sheet-wrap {
+  color: var(--ink);
 }
 /* Both pages are one column: a phone's, held upright, which is the design. A tablet or a
    computer shows the same column, centred, no wider than 480 (user, 2026-12-05: "That keeps
@@ -564,8 +952,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  /* (Over .lobby-paper h2's.) */
-  margin: 2px 0 0;
   font-size: var(--type-sub);
   font-weight: 800;
   line-height: 1.15;
@@ -618,13 +1004,10 @@
   min-width: 0;
 }
 
-/* ------------------------------------------------------------------ the table: gathering */
-
 .lobby-paper h2 {
   margin: 8px 0 0;
 }
 .lobby-paper .tb-sub {
-  margin-top: -10px;
   color: var(--ink-soft);
 }
 .lobby-paper .tb-seats .tb-sub {
@@ -639,33 +1022,6 @@
   display: grid;
   gap: 12px;
   justify-items: start;
-}
-/* Each person's name tag is their own felt (felts.ts), lying flat: it isn't a button. */
-.pc-tag[data-felt] {
-  --fc: var(--own);
-  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
-}
-.pc-tag[data-felt] .pc-note {
-  color: var(--ink);
-}
-/* Ready: a cobalt tick on the tag's corner (as on the picked game), so you can see who's set to
-   go at a glance. (It used to turn the tag mint, which is now someone's own colour.) */
-.pc-tag.is-ready,
-.tb-seat.is-ready {
-  position: relative;
-}
-.pc-tag.is-ready::after,
-.tb-seat.is-ready::after {
-  content: '';
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--cobalt)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    center / 17px no-repeat;
 }
 /* The picked game: lifted, with its tick (as on home). */
 .lobby-games .pc-choice.is-picked {
@@ -683,13 +1039,6 @@
   background: var(--cobalt)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     center / 20px no-repeat;
-}
-
-/* Seats: four places around a small piece of the green table. Nearest you at the bottom, then on
-   round the way play goes (left, across, right), as the game will show it. */
-.tb-seats {
-  display: grid;
-  gap: 12px;
 }
 .tb-ring {
   display: grid;
@@ -718,79 +1067,6 @@
   width: 58%;
   height: auto;
 }
-.tb-seat {
-  appearance: none;
-  display: grid;
-  align-content: center;
-  gap: 2px;
-  width: min(100%, 210px);
-  min-height: 64px;
-  padding: 9px 12px 10px;
-  border: 0;
-  border-radius: var(--radius);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
-  color: var(--ink);
-  font: 800 1.125rem/1.2 var(--font);
-  text-align: center;
-  cursor: pointer;
-  transition:
-    transform 0.15s var(--settle),
-    box-shadow 0.15s;
-}
-.tb-seat small {
-  font-size: var(--type-note);
-  color: var(--ink-soft);
-}
-/* A long name in a narrow side seat (a phone): a little smaller first (Note, no smaller), then
-   "…". */
-.tb-seat {
-  container-type: inline-size;
-}
-@container (max-width: 150px) {
-  .tb-seat .pc-nm {
-    font-size: var(--type-note);
-  }
-}
-.tb-seat.s-near {
-  grid-area: near;
-}
-.tb-seat.s-left {
-  grid-area: left;
-}
-.tb-seat.s-far {
-  grid-area: far;
-}
-.tb-seat.s-right {
-  grid-area: right;
-}
-/* An empty seat is a button (tap it to sit there), so it stands up off the page like one: white
-   felt with cobalt words. A taken seat isn't one: it lies flat in its person's own felt. */
-.tb-seat.is-open {
-  color: var(--cobalt);
-}
-.tb-seat.is-open small {
-  color: var(--ink-soft);
-}
-.tb-seat.is-open:active {
-  box-shadow: var(--lift-0);
-}
-.tb-seat[data-felt] {
-  --fc: var(--own);
-  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-}
-.tb-seat[data-felt] small {
-  color: var(--ink);
-}
-/* A seat not in play (the table chose fewer players): faded, but you can still sit there. */
-.tb-seat.is-off {
-  opacity: 0.55;
-}
-.tb-seat[aria-disabled='true'] {
-  cursor: default;
-}
 /* How many players: 2, 3 or 4, in a row (Three Thirteen). */
 .tb-count {
   display: flex;
@@ -802,23 +1078,9 @@
 .tb-count .pc-btn:disabled {
   opacity: 0.45;
 }
-@media (hover: hover) {
-  .tb-seat.is-open:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--lift-2);
-  }
-}
 @media (max-width: 600px) {
   .tb-ring {
     gap: 8px;
-  }
-  .tb-seat {
-    min-height: 58px;
-    padding: 8px 8px 9px;
-    font-size: 1rem;
-  }
-  .tb-seat small {
-    font-size: var(--type-note);
   }
 }
 
@@ -874,153 +1136,6 @@
   }
 }
 
-/* Help: the game's instructions (gameRules.ts), in short parts with room between them: each
-   part's heading is bold Text on its own line, then its paragraphs and lists (user, 2026-12-06:
-   the long paragraphs felt crowded). */
-#help-body {
-  display: grid;
-  gap: 20px;
-}
-#help-body .rules-part {
-  display: grid;
-  gap: 6px;
-}
-#help-body h3 {
-  margin: 0;
-  font: 800 var(--type-text)/1.3 var(--font);
-}
-#help-body p {
-  margin: 0;
-}
-#help-body ul {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding-left: 1.25em;
-}
-
-/* The menu's "At the table": the same name tags as Your table, wrapping onto more rows on a
-   narrow screen, then Invite someone under them. */
-.menu-here .pc-h3 {
-  margin: 0;
-}
-.menu-here .lobby-people:empty {
-  display: none;
-}
-.menu-mic {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-.menu-mic:empty {
-  display: none;
-}
-.menu-name-row[hidden] {
-  display: none;
-}
-.menu-name-row {
-  width: 100%;
-}
-
-/* The menu's heading and Close stay at the top while it scrolls (user, 2026-11-25), on a strip of
-   kraft felt raised off the sheet, so it reads as the sheet's header. (Its felt is --head; any
-   swatch from felt.css can go there.) */
-.sheet-top {
-  position: relative;
-  z-index: 3;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px 12px 20px;
-  border-radius: 18px 18px 0 0;
-  --fc: var(--head);
-  background: var(--head) var(--head-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
-}
-/* A sheet with a header: the header stays, and only the body under it scrolls (so does its
-   scroll bar: user, 2026-11-25). */
-.sheet.has-top {
-  /* Its felts: the sheet, the header, and the thin strips between its parts (and the scroll
-     bar). data-look picks a brighter set (user, 2026-11-25, trying them out). */
-  --body: var(--paper);
-  --body-img: var(--paper-img);
-  --head: var(--kraft);
-  --head-img: var(--kraft-img);
-  --line: var(--kraft);
-  --line-img: var(--kraft-img);
-  --fc: var(--body);
-  background: var(--body) var(--body-img) 0 0 / var(--paper-size);
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-}
-/* Butter, with a sunflower header. */
-.sheet.has-top[data-look='butter'] {
-  --body: var(--butter);
-  --body-img: var(--butter-img);
-  --head: var(--sunflower);
-  --head-img: var(--sunflower-img);
-  --line: var(--sunflower);
-  --line-img: var(--sunflower-img);
-}
-/* Peach, with a blush header. */
-.sheet.has-top[data-look='peach'] {
-  --body: var(--peach);
-  --body-img: var(--peach-img);
-  --head: var(--blush);
-  --head-img: var(--blush-img);
-  --line: var(--blush);
-  --line-img: var(--blush-img);
-}
-/* Mint, with a lilac header. */
-.sheet.has-top[data-look='mint'] {
-  --body: var(--mint);
-  --body-img: var(--mint-img);
-  --head: var(--lilac);
-  --head-img: var(--lilac-img);
-  --line: var(--lilac);
-  --line-img: var(--lilac-img);
-}
-.sheet-body {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 18px 20px 22px;
-}
-/* (Its scroll bar is the site's one, felt.css, with its thumb in --line.) */
-/* Between the menu's parts: a narrow trench cut into the felt, in place of headings (user,
-   2026-11-25: "Sound" seemed to head Full screen and Game Rules too). Cut the way the volume
-   slider's groove is, a shadow along its top wall and light catching its bottom lip, so the
-   sheet's own felt shows at the bottom of it. It was a thin strip of kraft laid across (user,
-   2026-11-30: try a cut instead, to see how it looks). */
-.has-top .sheet-part {
-  position: relative;
-  padding-top: 18px;
-}
-.has-top .sheet-part::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 0;
-  right: 0;
-  height: 4px;
-  border-radius: var(--corner-round);
-  background: rgb(var(--shade) / 0.1);
-  box-shadow: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(255 255 255 / 0.35);
-}
-.menu-fullscreen {
-  display: grid;
-}
-.menu-fullscreen[hidden] {
-  display: none;
-}
 /* Invite someone, as the next name tag: empty, with a big +, standing up as a button does. */
 .pc-tag.pc-tag-add {
   min-width: 96px;
@@ -1047,168 +1162,6 @@
   stroke-width: 3;
   stroke-linecap: round;
 }
-.sheet-top .pc-h3 {
-  margin: 0;
-}
-.sheet-top .pc-btn {
-  min-height: 40px;
-  padding: 6px 16px;
-}
-
-/* A mark for each person's mic on their name tag (user, 2026-11-25): on, or struck through when
-   off (grey) or muted (tomato: only ever your own). */
-.pc-tag .pc-mic {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  color: var(--ink);
-}
-.pc-tag .pc-mic svg,
-.pc-tag .pc-edit svg {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pc-tag .pc-mic.is-off {
-  color: var(--ink-soft);
-  opacity: 0.7;
-}
-.pc-tag .pc-mic.is-muted {
-  color: var(--tomato);
-}
-/* Your own tag in the menu is a button (tap it to change your name): it stands up off the paper,
-   with a pencil, as buttons do. */
-.pc-tag.is-editable {
-  padding: 0;
-  box-shadow: var(--lift-1);
-}
-.pc-tag.is-editable:active {
-  box-shadow: var(--laid);
-}
-.pc-tag-btn {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  margin: 0;
-  padding: 10px 16px 11px;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.pc-tag-btn:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
-.pc-tag .pc-edit {
-  display: inline-grid;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--cobalt);
-}
-
-/* The message filter, under Messages' heading: a funnel opens it (user, 2026-11-25). */
-#game .chat-filter-btn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 40px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--corner-m);
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
-  color: var(--cobalt);
-  cursor: pointer;
-}
-#game .chat-filter-btn[aria-expanded='true'] {
-  --fc: var(--cobalt);
-  background: var(--cobalt) var(--cobalt-img) 0 0 / var(--paper-size);
-  color: #fff;
-}
-#game .chat-head {
-  gap: 8px;
-}
-/* The funnel and Close are one height (user, 2026-11-25). */
-#game .chat-head #chat-collapse,
-#game .chat-head .chat-filter-btn {
-  height: 44px;
-  min-height: 44px;
-}
-#game .chat-filter {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 10px 12px 12px;
-  border-radius: 12px;
-  --fc: var(--white);
-  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  box-shadow: var(--laid);
-}
-#game .chat-filter[hidden] {
-  display: none;
-}
-#game .chat-filter .pc-h3 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-#game .chat-filter p {
-  margin: 0;
-}
-
-/* The game's own menu actions sit in the same column as Switch game and Leave table. */
-.menu-game {
-  display: contents;
-}
-
-/* The "turn sideways" card covers the bar (Tanks can't be played upright), but never the Menu, a
-   sheet or Messages: if one is open (opened before turning the phone, say), it stays on top and
-   works. */
-#game .rotate {
-  z-index: 33;
-}
-
-/* Someone's message, tapped: Mute and Report stay on one line each (a long name ends in "…") and
-   are big enough to tap. */
-#game .chat-actions button {
-  min-height: 44px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#game .chat-actions button:last-child {
-  flex: none;
-}
-#game .chat-head .pc-btn {
-  min-height: 48px;
-}
-:is(#menu, #chat) .seg button {
-  min-height: 48px;
-}
-
-/* A tablet held upright: Messages slides over the table like on a phone, instead of squeezing
-   the table into a narrow strip beside it. */
-@media (max-width: 900px) {
-  #game:not(.phone) .chat {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: min(380px, 62%);
-    z-index: 35;
-  }
-}
 
 /* Sideways phones: each game keeps its top corners clear for the tabs. (Short and wider than
    tall, as at the top of this file.) */
@@ -1216,96 +1169,104 @@
   #game:is(.phone, .compact) .lobby-view {
     padding-top: 56px;
   }
-  #game:is(.phone, .compact) .pz-status {
-    top: 54px;
-  }
-  /* The card and tile games' Scores sheet runs up level with the tabs here (that height lets all
-     four players show above its button), so its heading keeps to the room between them and takes
-     a second line when it's too long for it (user, 2026-12-05: two winners' names ran under the
-     tabs). The sheet is centred on the screen, so the heading is too, with the same room either
-     side: what the tab reaching further in leaves. A name in it never wraps (cards.css). */
-  #game:is(.phone, .compact) .ht-panel h2 {
-    max-width: calc(100vw - 2 * max(var(--tabs-l), var(--tabs-r)));
-    margin-inline: auto;
-    text-wrap: balance;
-  }
 }
 
-/* Tanks on a sideways phone: one slim row across the top (user, 2026-11-23). The tabs are a
-   fifth shorter; the lives tag (hearts, then level and knock-outs on the same line) sits beside
-   the mic tab, and the wind beside Messages and the menu, over the controls it matters to. The
-   battlefield is framed below the row (tankView.stripInset). (Sideways: short and wider than
-   tall, as at the top of this file.) */
-@media (max-height: 500px) and (orientation: landscape) {
-  #game:is(.phone, .compact)[data-view='tanks'] .toolbar.pc-toolbar #btn-mic {
-    min-height: calc(37px + var(--safe-t));
+#game .lobby-view {
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 18px;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  background-attachment: local;
+}
+
+/* ------------------------------------------------------------------ seats at the little table */
+
+/* Seats: four places around a small piece of the green table. Nearest you at the bottom, then on
+   round the way play goes (left, across, right), as the game will show it. */
+.tb-seats {
+  display: grid;
+  gap: 12px;
+}
+.tb-seat small {
+  font-size: var(--type-note);
+}
+/* A long name in a narrow side seat (a phone): a little smaller first (Note, no smaller), then
+   "…". */
+.tb-seat {
+  appearance: none;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  width: min(100%, 210px);
+  min-height: 64px;
+  padding: 9px 12px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  font: 800 1.125rem/1.2 var(--font);
+  text-align: center;
+  transition:
+    transform 0.15s var(--settle),
+    box-shadow 0.15s;
+  container-type: inline-size;
+}
+@container (max-width: 150px) {
+  .tb-seat .pc-nm {
+    font-size: var(--type-note);
   }
-  #game:is(.phone, .compact)[data-view='tanks'] .toolbar .bar-tab {
-    height: calc(37px + var(--safe-t));
+}
+.tb-seat.s-near {
+  grid-area: near;
+}
+.tb-seat.s-left {
+  grid-area: left;
+}
+.tb-seat.s-far {
+  grid-area: far;
+}
+.tb-seat.s-right {
+  grid-area: right;
+}
+/* An empty seat is a button (tap it to sit there), so it stands up off the page like one: white
+   felt with cobalt words. A taken seat isn't one: it lies flat in its person's own felt. */
+.tb-seat.is-open {
+  color: var(--cobalt);
+}
+.tb-seat.is-open small {
+  color: var(--ink-soft);
+}
+.tb-seat.is-open:active {
+  box-shadow: var(--lift-0);
+}
+.tb-seat[data-felt] {
+  --fc: var(--own);
+  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+}
+.tb-seat[data-felt] small {
+  color: var(--ink);
+}
+/* A seat not in play (the table chose fewer players): faded, but you can still sit there. */
+.tb-seat.is-off {
+  opacity: 0.55;
+}
+.tb-seat[aria-disabled='true'] {
+  cursor: default;
+}
+@media (hover: hover) {
+  .tb-seat.is-open:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--lift-2);
   }
-  #game:is(.phone, .compact)[data-view='tanks'] .toolbar .bar-dot {
-    top: calc(5px + var(--safe-t));
-  }
-  #game:is(.phone, .compact) .tank-view .hud-top-left,
-  #game:is(.phone, .compact) .tank-view .wind {
-    top: 4px;
-    height: 29px;
-    display: flex;
-    align-items: center;
-  }
-  #game:is(.phone, .compact) .tank-view .hud-top-left {
-    left: calc(10px + var(--safe-l) + var(--mic-w, 150px) + 8px);
-    gap: 8px;
-    padding: 0 10px 0 8px;
-  }
-  #game:is(.phone, .compact) .tank-view .hearts {
-    gap: 3px;
-  }
-  #game:is(.phone, .compact) .tank-view .hearts img,
-  #game:is(.phone, .compact) .tank-view .hearts svg {
-    width: 20px;
-    height: 18px;
-  }
-  #game:is(.phone, .compact) .tank-view .level-line {
-    margin: 0;
-    font-size: 0.9rem;
-    white-space: nowrap;
-  }
-  #game:is(.phone, .compact) .tank-view .wind {
-    left: auto;
-    right: calc(10px + var(--safe-r) + 64px + 8px + 64px + 8px);
-    transform: none;
-    padding: 0 10px 0 6px;
+}
+@media (max-width: 600px) {
+  .tb-seat {
+    min-height: 58px;
+    padding: 8px 8px 9px;
     font-size: 1rem;
-  }
-  #game:is(.phone, .compact) .tank-view .wind img {
-    height: 20px;
-  }
-  /* "Triple ready" under the wind, over the Fire button it's about. */
-  #game:is(.phone, .compact) .tank-view .aim-box {
-    top: 40px;
-    right: calc(10px + var(--strip-safe-r, var(--safe-r)));
-  }
-  /* One spot for messages, in the top row between the lives tag and the wind (user, 2026-11-23;
-     tankView measures the gap and queues them): who knocked out whom, "Your mic is on", a chat
-     message, one at a time for a couple of seconds each, and otherwise the status ("Respawning…").
-     A long one may take a second line. "Jesse wins!" stays big in the middle. */
-  #game:is(.phone, .compact) .tank-view .status {
-    left: var(--pop-x, 50%);
-    width: max-content;
-    max-width: var(--pop-w, 60%);
-    top: 4px;
-    min-height: 29px;
-    padding: 5px 12px;
-    font-size: 0.85rem;
-    line-height: 1.2;
-    white-space: normal;
-    text-align: center;
-  }
-  #game:is(.phone, .compact) .tank-view .status.note {
-    font-weight: 800;
-  }
-  #game:is(.phone, .compact) .tank-view .feed {
-    display: none;
   }
 }

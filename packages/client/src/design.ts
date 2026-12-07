@@ -9,18 +9,19 @@
 // cardHtml, tileSvg, tileHtml, scoreSheetHtml…). Where a piece's markup lives only inside one
 // view's template, it's copied here and the page says so: a copy can fall behind the real thing.
 
-// The site's stylesheets, in main.ts's order (mahjong.css comes with mahjongView, below).
+// The site's stylesheets, in main.ts's order (but not river.css: River Game isn't drawn here),
+// with designTable.css after cards.css: the older card table this page's name tags and phone
+// frame are drawn on (mahjong.css comes with mahjongView, below).
 import '@fontsource/atkinson-hyperlegible-next/400.css';
 import '@fontsource/atkinson-hyperlegible-next/800.css';
-import './styles.css';
-import './room.css';
-import './paper.css';
+import './page.css';
+import './felt.css';
 import './entry.css';
 import './table.css';
 import './cards.css';
+import './designTable.css';
 import './jigsaw.css';
 import './tanks.css';
-import './felt.css';
 import type { MemberInfo } from '@tank/shared';
 import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
@@ -45,7 +46,7 @@ const TEXT_SIZES = [
   {
     token: '--type-text',
     name: 'Text',
-    for: 'Sentences (on the way in too: a trial), messages, boxes you type into, buttons, the name on a name tag',
+    for: 'Sentences (on the way in too), messages, boxes you type into, buttons, the name on a name tag',
     sample: 'Talk and play at your own private table.',
   },
   { token: '--type-strong', name: 'Strong', for: 'The big main button, a game’s name on its tile, the line over a game', sample: 'Start with mic on' },

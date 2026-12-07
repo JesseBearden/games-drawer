@@ -1,7 +1,7 @@
 import { barrelTip, HELI_TANK_OFFSET, levelsForKill, spreadReady, spreadSize, TANK_COLORS, type GameConfig } from '@tank/shared';
 import type { Camera } from './camera';
 import type { Sprites } from './sprites';
-import { colorCss } from './html';
+import { colorCss, shade } from './html';
 import type { ClientTank, Effect, GameState } from './state';
 
 /** How many pixels the screen shakes, `t` of the way through a nuke. None with Reduce motion on. */
@@ -683,7 +683,7 @@ function mountains(width: number, height: number, seed: number, paper: HTMLImage
   const pattern = ctx.createPattern(paper, 'repeat');
   shape();
   ctx.save();
-  ctx.shadowColor = 'rgba(34, 26, 18, 0.3)';
+  ctx.shadowColor = shade(0.3);
   ctx.shadowBlur = 12;
   ctx.shadowOffsetY = -2;
   ctx.fillStyle = pattern ?? '#8ea6c0';

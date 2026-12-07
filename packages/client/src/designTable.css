@@ -1,0 +1,373 @@
+/*
+ * The design page only (design.ts): the older reflowing card table (.hearts-view, .ht-…) that its
+ * name tags and phone frame are still drawn on. The games themselves use the fixed card table,
+ * cardTable.css.
+ */
+
+.ht {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 2.4fr) minmax(80px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto calc(var(--ch) + 26px);
+  grid-template-areas:
+    '. top .'
+    'left center right'
+    'mine mine mine'
+    'hand hand hand';
+  padding: calc(56px + var(--safe-t)) calc(10px + var(--safe-r)) calc(10px + var(--safe-b)) calc(10px + var(--safe-l));
+  gap: 6px;
+}
+
+.ht-center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+.ht-trick {
+  position: relative;
+  width: calc(var(--tw) * 3.1);
+  height: calc(var(--tw) * 1.4 * 2.1);
+  max-height: 100%;
+}
+
+.ht-slot {
+  --cw: var(--tw);
+  --ch: calc(var(--tw) * 1.4);
+  position: absolute;
+  width: var(--cw);
+  height: var(--ch);
+  transition: transform 0.4s ease;
+}
+
+.ht-slot-0 {
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.ht-slot-1 {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ht-slot-2 {
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.ht-slot-3 {
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* A taken trick slides toward whoever won it. */
+
+.ht-status {
+  text-align: center;
+  min-height: 1.4em;
+}
+
+.ht-mine {
+  grid-area: mine;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ht-hand {
+  grid-area: hand;
+  position: relative;
+  min-width: 0;
+}
+
+.ht-slot .card {
+  top: 0;
+  left: 0;
+}
+
+@media (max-width: 600px) {
+  .ht {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      'left top right'
+      'center center center'
+      'mine mine mine'
+      'hand hand hand';
+  }
+}
+
+@media (max-height: 460px) {
+  .ht {
+    grid-template-rows: auto minmax(0, 1fr) calc(var(--ch) + 20px);
+    padding-bottom: calc(4px + var(--safe-b));
+    gap: 2px 8px;
+  }
+
+  /* The player across shares the top edge with the toolbar; long names get cut short rather
+     than slide under it on narrow phones. */
+
+  .ht-mine {
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .ht-center {
+    gap: 4px;
+  }
+}
+#game .ht {
+  padding-top: 10px;
+}
+#game .ht-score {
+  font-size: var(--type-note);
+  font-weight: 400;
+}
+/* The player on your left: a tag as wide as their name, like the one on your right. */
+#game .hearts-view .ht-pos-1 {
+  justify-self: start;
+}
+/* Your name and the Scores button share a line, the same height, top and bottom lined up with
+   the button's 2px outline (drawn outside it). Your tag doesn't lift on your turn here, so it
+   stays level with the button; the yellow and its shadow still say it's your turn. */
+#game .ht-mine {
+  align-items: stretch;
+}
+#game .ht-mine > .ht-seat.turn {
+  transform: none;
+}
+
+/* Names and scores keep to one line each, in every card game: fitSeatText shrinks a long one
+   to fit, then it ends in "…". */
+#game .hearts-view .ht-name {
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  /* As tall as a line of Text even when a long name has shrunk, so the tag stays the size of
+     everyone else's (a length, so the name inside keeps it). */
+  line-height: 1.3em;
+}
+#game .hearts-view .ht-score {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Someone who dropped out: a small "zzz" in the same place. */
+#game .ht-away svg {
+  width: 1.15em;
+}
+
+/* Phones held sideways. Every card table and Dominoes seats everyone on their own side, as on a
+   phone held upright (the user, 2026-11-22 for Dominoes, 2026-11-25 for the card games). */
+/* The player across: one line along the top, between the mic and menu tabs. The players on
+   your left and right: tags turned on their side halfway up the edges, the name on one line
+   and the points on a second beside it. Along the bottom: your cards in a row, your name over
+   Scores to their left. The side tags are thin, so the trick runs out to them; the pieces beside your hand
+   need more width, which they take from under the middle's ends (the second and fourth
+   columns). The card games' hand runs on to the right edge. */
+@media (max-height: 460px) {
+  #game .hearts-view .ht {
+    --side-w: clamp(112px, 16vw, 136px);
+    --tag-thick: 44px;
+    --side-len: clamp(140px, 40dvh, 180px);
+    --beside: calc(var(--side-w) - var(--tag-thick) - 10px);
+    grid-template-columns: var(--tag-thick) var(--beside) minmax(0, 1fr) var(--beside) var(--tag-thick);
+    grid-template-areas:
+      '. top top top .'
+      'left center center center right'
+      'mine mine hand hand hand';
+    column-gap: 10px;
+  }
+  #game .hearts-view .ht-seat {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+    padding: 5px 10px;
+    font-size: var(--type-text);
+  }
+  #game .hearts-view .ht-seat .ht-name {
+    flex: 0 1 auto;
+    font-size: inherit;
+  }
+  #game .hearts-view .ht-seat .ht-score {
+    flex: none;
+  }
+  #game .hearts-view :is(.ht-pos-0, .ht-pos-2) .ht-score::before {
+    content: '· ';
+  }
+  /* (.ht-seat twice over: these beat the one-size rules further down.) */
+  #game .hearts-view .ht-seat.ht-pos-2 {
+    width: clamp(200px, 36vw, 250px);
+    align-self: start;
+  }
+  /* Turned on their side like on a phone held upright: the tops of the letters face the
+     screen's edges, so the left tag reads upward and the right one downward (mirror images,
+     never a pinwheel), and the name is the line nearer the edge. */
+  #game .hearts-view .ht-seat:is(.ht-pos-1, .ht-pos-3) {
+    flex-direction: column;
+    gap: 1px;
+    width: var(--tag-thick);
+    max-width: none;
+    height: var(--side-len);
+    justify-self: stretch;
+    padding: 8px 4px;
+  }
+  #game .hearts-view .ht-seat.ht-pos-3 {
+    writing-mode: vertical-rl;
+  }
+  /* Left: each line is turned over in place (the tag itself isn't, so its shadow still falls
+     downward like everyone else's). */
+  #game .hearts-view .ht-seat.ht-pos-1 {
+    writing-mode: vertical-lr;
+  }
+  #game .hearts-view .ht-pos-1 > :is(.ht-name, .ht-score) {
+    transform: rotate(180deg);
+  }
+  #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-name {
+    max-width: none;
+    max-height: 100%;
+    min-height: 0;
+  }
+  #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-nm {
+    min-height: 0;
+  }
+  /* The marks are pictures, which sideways writing leaves standing up: turn them a quarter too
+     (the left one's line is already turned over, which finishes the job). */
+  #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-cpu {
+    writing-mode: horizontal-tb;
+    transform: rotate(90deg);
+  }
+  /* Your name over Scores, the same width. */
+  #game .hearts-view .ht-mine {
+    align-self: center;
+    gap: 7px;
+  }
+  #game .hearts-view .ht-mine > .ht-seat.ht-pos-0 {
+    width: auto;
+    max-width: none;
+    padding-block: 4px;
+  }
+}
+
+/* Bigger to tap. */
+#game .ht-scores-btn {
+  padding: 6px 14px;
+  min-height: 44px;
+}
+#game .hearts-view .ht-seat {
+  width: var(--seat-w);
+}
+/* (On phones the tags size themselves: above for one held sideways, below for one upright.) */
+@media (max-width: 600px) and (min-height: 461px) {
+  #game .hearts-view .ht {
+    --tag-len: clamp(170px, 32dvh, 240px);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      '. top .'
+      'left center right'
+      'mine mine mine'
+      'hand hand hand';
+  }
+  #game .hearts-view .ht-seat {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+    font-size: var(--type-text);
+  }
+  #game .hearts-view .ht-pos-2 {
+    width: var(--tag-len);
+    padding: 6px 12px;
+  }
+  #game .hearts-view .ht-mine > .ht-pos-0 {
+    flex: 0 1 auto;
+    width: var(--tag-len);
+    padding-inline: 12px;
+  }
+  #game .hearts-view .ht-pos-1,
+  #game .hearts-view .ht-pos-3 {
+    width: auto;
+    height: var(--tag-len);
+    justify-self: stretch;
+    align-self: center;
+    padding: 12px 6px;
+  }
+  /* Right: the writing turned a quarter clockwise, read top to bottom. */
+  #game .hearts-view .ht-pos-3 {
+    writing-mode: vertical-rl;
+  }
+  /* Left: the mirror image, read bottom to top. Each piece is turned over and the pieces run
+     upward (the tag itself isn't turned, so its shadow still falls downward like everyone
+     else's). */
+  #game .hearts-view .ht-pos-1 {
+    writing-mode: vertical-lr;
+    flex-direction: row-reverse;
+  }
+  #game .hearts-view .ht-pos-1 > .ht-name,
+  #game .hearts-view .ht-pos-1 > .ht-score {
+    transform: rotate(180deg);
+  }
+  #game .hearts-view .ht-seat .ht-name {
+    flex: 0 1 auto;
+    min-height: 0;
+    font-size: inherit;
+  }
+  #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-nm {
+    min-height: 0;
+  }
+  #game .hearts-view .ht-seat .ht-score {
+    flex: none;
+  }
+  #game .hearts-view .ht-seat .ht-score::before {
+    content: '· ';
+  }
+  /* The marks are pictures, which sideways writing leaves standing up: turn them a quarter too
+     (the left one's piece is already turned over, which finishes the job). */
+  #game .hearts-view :is(.ht-pos-1, .ht-pos-3) .ht-cpu {
+    writing-mode: horizontal-tb;
+    transform: rotate(90deg);
+  }
+}
+#game .hearts-view .ht-seat[data-felt],
+#game .hearts-view .ht-seat.turn[data-felt] {
+  --fc: var(--own);
+  --ring-w: 0px;
+  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
+}
+/* On coloured felt the softer ink is too faint: points, tiles and the computer mark go full ink. */
+#game .hearts-view .ht-seat[data-felt] :is(.ht-score, .ht-cpu) {
+  color: var(--ink);
+}
+/* (Both lie flat, like every name tag: the tag's thin shadow falls on the yellow, the yellow's on
+   the table.) */
+#game .hearts-view .ht-seat.turn[data-felt] {
+  --ring-w: 5px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 -1px 1px 0 rgb(var(--shade) / 0.12),
+    0 0 1px 0.4px var(--fuzz),
+    0 1px 1.5px 0 rgb(var(--shade) / 0.4),
+    0 0 0 var(--ring-w) var(--sunflower),
+    0 0 1px calc(var(--ring-w) + 0.4px) color-mix(in oklab, var(--sunflower) 50%, transparent),
+    0 0 1px var(--ring-w) rgb(var(--shade) / 0.4),
+    0 1px 1.5px var(--ring-w) rgb(var(--shade) / 0.4),
+    0 2px 5px var(--ring-w) rgb(var(--shade) / 0.16);
+}
+/* Words straight on a table (the green and the grey) are near-white: ink is too dark on either.
+   On the green that's 4.6:1 (--table-words); on the grey, bold and a touch bigger. */
+#game .ht-status {
+  color: var(--table-words);
+}
+#game .hearts-view .ht-status {
+  font-weight: 800;
+  font-size: var(--type-strong);
+}

@@ -301,7 +301,7 @@ export function tileSvg(first: number, second: number, horizontal: boolean): str
   const half = (n: number, ox: number, oy: number) => PIPS[n].map(([x, y]) => `<circle cx="${ox + x}" cy="${oy + y}" r="9.5"/>`).join('');
   const divider = horizontal ? '<line x1="100" y1="12" x2="100" y2="88"/>' : '<line x1="12" y1="100" x2="88" y2="100"/>';
   const pips = `${half(first, 0, 0)}${horizontal ? half(second, 100, 0) : half(second, 0, 100)}`;
-  // The felt look's matte ceramic (the paper look hides these): the lip, a light copy just below
+  // The matte ceramic (cards.css): the lip, a light copy just below
   // and right of the pips and the middle line so they look pressed in; and a bevel, the rounded
   // edge lit along the top and shaded along the bottom.
   const face = `x="3" y="3" width="${w - 6}" height="${h - 6}" rx="14"`;

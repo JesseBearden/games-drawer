@@ -1,0 +1,137 @@
+/*
+ * The page under every screen: box sizing, the page pinned to the screen (as a home screen app it
+ * sits in the page instead; in a phone's browser held sideways, some games let it scroll to tuck
+ * the browser's bars away), plain buttons and boxes you type into, [hidden], and the ring a
+ * controller's focus draws. Everything you see on top of it is felt (felt.css, next).
+ *
+ * --navy, --navy-3, --text, --muted and --accent are left from the site's first look: the page's
+ * own colour under the felt, a plain box you type into, and the "Joining…" note on the way in
+ * (entry.css) still use them.
+ */
+
+/* ------------------------------------------------------------------ named values */
+
+:root {
+  --navy: #141a4a;
+  --navy-3: #2a3480;
+  --text: #f4f6ff;
+  --muted: #a9b1e6;
+  --accent: #ffcc33;
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+/* ------------------------------------------------------------------ the page */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  -webkit-text-size-adjust: 100%;
+  margin: 0;
+  height: 100%;
+  background: var(--navy);
+  color: var(--text);
+  font-family: var(--font);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  /* index.html hides the page until this stylesheet arrives (no flash of a plain white page). */
+  visibility: visible;
+}
+
+/* Opened from the home screen icon on an iPhone, the page's frame moves by the status bar's
+   height whenever the phone turns (the bar shows upright and hides sideways). After that, an
+   iPhone places taps on anything pinned to the screen (position: fixed) a status bar's height
+   below the finger (the user's bug, 2026-11-20). Things laid out in the page itself aren't
+   affected, so here the page is placed in the page (absolute) rather than pinned to the screen.
+   It looks the same: nothing at the table scrolls the page itself. */
+/* ("html body", "body .entry" and "body .game" so these win over the rules that pin them: body's
+   above, .entry's in entry.css, .game's in table.css.) */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html body,
+  body .entry,
+  body .game {
+    position: absolute;
+  }
+}
+
+/* Tanks, Mahjong and River Game in a phone's browser, held sideways (tuckBars.ts adds
+   "tuck-bars"): the page scrolls a little, so a swipe up tucks the browser's tabs and address bar
+   away (user, 2026-11-23). The game stays pinned to the screen and grows into the room they
+   leave. */
+@media (orientation: landscape) {
+  html.tuck-bars,
+  html.tuck-bars body {
+    height: auto;
+    overflow: visible;
+  }
+  html.tuck-bars body {
+    position: static;
+    min-height: calc(100vh + 120px);
+  }
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+input {
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: var(--navy);
+  border: 2px solid var(--navy-3);
+  border-radius: 12px;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  outline: none;
+}
+
+input:focus {
+  border-color: var(--accent);
+}
+
+/* Short screens (a phone on its side): a plain box you type into is a little smaller. */
+@media (max-height: 500px) {
+  input {
+    padding: 7px 10px;
+    font-size: 16px;
+  }
+}
+
+/* Shown only while a controller is driving (mouse, touch or typing hides it again). */
+body.pad-mode :focus {
+  outline: 3px solid #6dff9a;
+  outline-offset: 3px;
+}
+
+/* Less motion (the device's own setting): nothing on the way in or at the table slides, fades or
+   ripples. (Talking still shows: felt.css.) */
+@media (prefers-reduced-motion: reduce) {
+  .pc-page *,
+  .pc-page *::before,
+  .pc-page *::after,
+  #game *,
+  #game *::before,
+  #game *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

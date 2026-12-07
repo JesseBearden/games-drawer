@@ -56,7 +56,8 @@ const FELTS = {
   // Jigsaw's table: light grey and calm (about two-thirds the grain of the swatches), so the
   // pieces, with their shadows, stand out.
   dove: { colour: '#b4b7bc', grain: 2.1, skew: -0.2, clumps: 0.8, tint: [0.4, 0.45], paler: -0.05, heather: 0.15, curl: 0 },
-  sage: { colour: '#8ea888', grain: 3.5, skew: 0, clumps: 1.4, tint: [0.55, 0.53], paler: -0.07, heather: 0.2, curl: 0 },
+  // sage was tried for Jigsaw and dropped (2026-12-06): its felt file is gone.
+  // sage: { colour: '#8ea888', grain: 3.5, skew: 0, clumps: 1.4, tint: [0.55, 0.53], paler: -0.07, heather: 0.2, curl: 0 },
   // Tanks' battlefield, from the user's felt Tanks mock (2026-11-20): a muted sky, slate-blue
   // mountains, and ground in layers (olive grass, then tan (kraft), orange, rust and charcoal).
   air: { colour: '#a3bfd9', grain: 2.4, skew: -0.2, clumps: 1.0, tint: [0.5, 0.6], paler: -0.1, heather: 0.15, curl: 0 },

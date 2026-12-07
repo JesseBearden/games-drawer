@@ -17,8 +17,8 @@ import {
   type RiverPlayerView,
   type RiverServerMessage,
 } from '@tank/shared';
-import { escapeHtml } from './html';
-import { drawLitter, fetchPicture, freeLitterArt, litterArtReady, litterArtVersion, loadLitterArt, named, shade } from './riverArt';
+import { escapeHtml, named, shade } from './html';
+import { drawLitter, fetchPicture, freeLitterArt, litterArtReady, litterArtVersion, loadLitterArt } from './riverArt';
 import type { ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
 import { boatFelts, type PersonFelt } from './felts';
