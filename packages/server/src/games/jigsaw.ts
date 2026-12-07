@@ -15,8 +15,9 @@ import {
   type PuzzlePhase,
   type PuzzleServerMessage,
   type PuzzleState,
+  type PuzzleSummary,
 } from '@tank/shared';
-import type { PuzzleStore } from '../puzzleStore';
+import { StoreBusy, type PuzzleStore } from '../puzzleStore';
 import type { GameHost, Member, Outgoing, ServerGame } from './types';
 
 /** 15 times a second: as often as a browser sends a drag, so batching costs no smoothness. */
@@ -49,6 +50,8 @@ const TIDY_GAP_MS = 3000;
 const TOO_MANY_GAP_MS = 10_000;
 /** After "Continue" found nothing, the next one waits this long (each is a file read). */
 const MISS_GAP_MS = 1000;
+/** "That puzzle wouldn't open just now" is said at most this often at a table. */
+const NOT_NOW_GAP_MS = 10_000;
 
 /**
  * Slot positions along one axis: outside the frame's span (lo..hi), packed outwards from it to
@@ -88,7 +91,13 @@ export class JigsawGame implements ServerGame {
   private savesAskedAt = new Map<string, number>();
   /** A saved puzzle is being read from the disk: since when, and for whom. */
   private loading: { at: number; name: string } | null = null;
+  /**
+   * That read hasn't come back from the disk yet, even if it was given up on (LOAD_MAX_MS). Another
+   * isn't started on top of it: on a stalled disk each one holds a file thread.
+   */
+  private readOut = false;
   private missedAt = -Infinity;
+  private toldNotNowAt = -Infinity;
   private tidiedAt = -Infinity;
   private toldTooManyAt = -Infinity;
   private disposed = false;
@@ -337,12 +346,18 @@ export class JigsawGame implements ServerGame {
     if (this.phase === 'playing' || this.loading) return;
     const now = this.host.now();
     if (now - this.missedAt < MISS_GAP_MS) return;
+    // The last one was given up on, but the disk still hasn't answered it.
+    if (this.readOut) return this.notNow(m.name);
     if (!this.mayStart(m)) return;
     const loading = { at: now, name: m.name };
     this.loading = loading;
+    this.readOut = true;
     const before = this.state;
     this.store
       .load(id)
+      .finally(() => {
+        this.readOut = false;
+      })
       .then((s) => {
         if (this.loading !== loading) return; // it took too long and was given up on
         this.loading = null;
@@ -352,22 +367,39 @@ export class JigsawGame implements ServerGame {
       })
       .catch((err) => {
         if (this.loading === loading) this.loading = null;
+        // (Busy: too many reads are out across the server. Nothing was read, so no need to wait.)
+        if (err instanceof StoreBusy) return this.notNow(m.name);
         this.missedAt = this.host.now();
         this.host.log('jigsaw_load_failed', { error: String(err) });
       });
   }
 
+  /** The disk is slow or busy: say so (now and then), so Continue isn't simply dead. */
+  private notNow(name: string) {
+    const now = this.host.now();
+    if (now - this.toldNotNowAt < NOT_NOW_GAP_MS) return;
+    this.toldNotNowAt = now;
+    this.host.systemChat(`That puzzle wouldn't open just now, ${name}. Try again in a moment.`);
+  }
+
   private async sendSaves(m: Member, ids: string[]) {
     // Two at a time: a stalled shared disk holds a worker thread per call, and Node has only a
     // few for every file read (the site's own pictures and scripts included).
-    const saves: NonNullable<Awaited<ReturnType<PuzzleStore['summary']>>>[] = [];
+    const saves: PuzzleSummary[] = [];
+    const gone: string[] = [];
     for (let i = 0; i < ids.length; i += 2) {
-      for (const s of await Promise.all(ids.slice(i, i + 2).map((id) => this.store.summary(id)))) if (s) saves.push(s);
+      const batch = ids.slice(i, i + 2);
+      // (A save the disk is too busy to look at is neither: the list keeps it for next time.)
+      const found = await Promise.all(batch.map((id) => this.store.summary(id).catch((err) => (err instanceof StoreBusy ? ('busy' as const) : Promise.reject(err)))));
+      found.forEach((s, k) => {
+        if (s === 'busy') return;
+        if (s) saves.push(s);
+        else gone.push(batch[k]);
+      });
       if (this.disposed) return;
     }
     if (this.disposed) return;
-    const found = new Set(saves.map((s) => s.id));
-    this.host.send(m, { t: 'pz-saves', saves, gone: ids.filter((id) => !found.has(id)) });
+    this.host.send(m, { t: 'pz-saves', saves, gone });
   }
 
   private resumed(m: Member, id: string, s: PuzzleState | null) {
@@ -427,18 +459,15 @@ export class JigsawGame implements ServerGame {
   private grab(m: Member, piece: number): void {
     const s = this.state;
     if (this.phase !== 'playing' || !s || piece >= s.pieces.length) return;
+    // Whatever they still hold comes to rest first. That can join this piece's group to it, lock
+    // it into the frame, or finish the puzzle, so the checks below look at how things are after.
+    this.letGo(m);
+    if (this.phase !== 'playing') return;
     const g = s.pieces[piece].g;
     const holder = this.held.get(g);
     if (s.locked.includes(g) || (holder && holder !== m.session)) {
       // Tell them who has it (or that it's locked in), so their screen puts it back.
       this.host.send(m, { t: 'pz-held', g, by: holder ? (this.host.member(holder)?.alias ?? '') : '' });
-      return;
-    }
-    this.letGo(m);
-    // Letting go of what they held may have joined this piece's group to it: hold what it's in now.
-    const now = s.pieces[piece].g;
-    if (now !== g) {
-      this.grab(m, piece);
       return;
     }
     this.held.set(g, m.session);
@@ -603,7 +632,7 @@ export class JigsawGame implements ServerGame {
     if (loading && now - loading.at >= LOAD_MAX_MS) {
       // The shared disk has stalled: don't leave Continue dead at this table.
       this.loading = null;
-      this.host.systemChat(`That puzzle wouldn't open just now, ${loading.name}. Try again in a moment.`);
+      this.notNow(loading.name);
       this.host.log('jigsaw_load_failed', { error: 'timed out' });
     }
   }

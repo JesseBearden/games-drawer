@@ -790,6 +790,16 @@
 #game .mahjong-view .mj-myflowers .mj-t {
   --w: 18px;
 }
+/* On an upright phone four flowers fill the room beside your tag. A fifth and more (rare) start a
+   second row above the first, on the green, rather than running off the screen. The box stays one
+   row tall (a flower's face and the sliver of its back under it), so your tag and your first four
+   flowers don't move when one comes. */
+#game .mahjong-view .mj[data-layout='tall']:not([data-block]) .mj-me .mj-myflowers:has(> :nth-child(5)) {
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  width: calc(18px * 4 + 2px * 3);
+  height: calc(18px * 1.5445);
+}
 /* (For screen readers: what's happening, read out as it changes. On screen it's in the middle,
    under the tiles left: .mj-mid-status.) */
 #game .mahjong-view .mj-status {
@@ -1038,7 +1048,9 @@
   min-height: 44px;
   padding-inline: 6px;
 }
-#game .mahjong-view .mj:is([data-layout='wide'], [data-layout='roomy']) .mj-claims .mj-chow:has(.mj-run) {
+/* A Chow that shows its run takes two cells: in one, "Chow" and its three tiles spill out. (The
+   upright window with a little more room too: its claims are three to a row.) */
+#game .mahjong-view .mj:is([data-layout='wide'], [data-layout='roomy'], [data-block]) .mj-claims .mj-chow:has(.mj-run) {
   grid-column: span 2;
 }
 /* (Sideways your flowers, a little smaller, sit just under your tag, out of the way. A row is kept

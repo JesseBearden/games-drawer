@@ -1,5 +1,5 @@
 import './mahjong.css';
-import { CARD_SOUNDS, TILE_SOUNDS } from './audio';
+import { TILE_SOUNDS, type SoundName } from './audio';
 import {
   mjClaimShow,
   mjIndex,
@@ -84,6 +84,20 @@ export function mjDesignFor(w: number, h: number): { d: MjDesign; s: number } {
 
 /** "5 dots", "East wind", "Red dragon", "Flower 2". */
 export const tileName = mjTileName;
+
+/**
+ * The sounds a Mahjong table plays, loaded when it opens: its tiles, your turn, the end of a hand,
+ * and someone arriving (the shell's, at any table). ('win' loads for every table.)
+ */
+export const MJ_SOUNDS: SoundName[] = [...TILE_SOUNDS, 'yourTurn', 'handEnd', 'lobbyJoin'];
+
+/**
+ * "· You" on the tag at the bottom, which is yours when you're playing. Someone watching has no
+ * seat: the bottom tag is then seat 0's, and it isn't them.
+ */
+export function youMarkHtml(pos: number, seat: number | null): string {
+  return pos === 0 && seat !== null ? '<span class="mj-you">· You</span>' : '';
+}
 
 /** Where a tile's face is in the sprite sheet. */
 function sprite(i: number) {
@@ -264,7 +278,7 @@ export class MahjongTable implements View {
     this.observer.observe(this.el);
     // (The middle's own size settles after the rest: the wall and discards follow it.)
     this.observer.observe(this.q('.mj-mid'));
-    shell.sfx.preloadSounds([...CARD_SOUNDS, ...TILE_SOUNDS]);
+    shell.sfx.preloadSounds(MJ_SOUNDS);
     // In a phone's browser held sideways, a swipe up on the table tucks the browser's bars away,
     // as in Tanks.
     this.untuck = tuckBars(shell.device.small);
@@ -757,7 +771,7 @@ export class MahjongTable implements View {
       const el = p === 0 ? this.q('.mj-me .ht-seat') : this.q(`.mj-pos-${p}`).querySelector<HTMLElement>('.ht-seat');
       if (!el) continue;
       const wind = `<b class="mj-wind" title="${WIND_NAMES[s.wind]}${s.wind === 0 ? ', the dealer' : ''}">${WIND_LETTERS[s.wind]}</b>`;
-      const you = p === 0 ? '<span class="mj-you">· You</span>' : '';
+      const you = youMarkHtml(p, v.seat);
       // (The name is Note and never shrinks: a long one ends in "…", mahjong.css.)
       patchHtml(el, seatNameHtml(s.name, { bot: s.bot, away: s.away, after: you + wind }));
       el.dataset.felt = felts[seat];

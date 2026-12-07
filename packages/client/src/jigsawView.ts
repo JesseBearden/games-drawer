@@ -64,6 +64,20 @@ const LIFT_MAX = 170;
 /** Someone's pointer starts fading this long after it last moved (or they stopped talking), and is gone at CURSOR_GONE_MS. */
 const CURSOR_FADE_MS = 4000;
 const CURSOR_GONE_MS = 6000;
+/** A picture that didn't load is tried again after this long, then twice as long each time, up to the most. */
+const ART_RETRY_MS = 2000;
+const ART_RETRY_MOST_MS = 30_000;
+/** What the table says when the device has no canvas memory left for the pieces. */
+const NO_MEMORY_WORDS = 'This device ran out of memory for so many pieces. Try a puzzle with fewer.';
+/** A canvas the browser wouldn't give a drawing context: out of canvas memory (an iPhone's limit). */
+const NO_CANVAS = new Error('no canvas');
+
+/**
+ * Where you were looking at a puzzle (the board point in the middle of the screen, and the zoom),
+ * kept when the table goes. A reconnect (a phone does one at every unlock) builds the table again,
+ * and you carry on where you were rather than being zoomed out to the whole table.
+ */
+let lastLook: { id: string; x: number; y: number; s: number } | null = null;
 
 type Pt = [number, number];
 type Seg = [Pt, Pt, Pt];
@@ -240,6 +254,7 @@ function sendPhoto(
  */
 async function shrinkPhoto(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
+  let canvas: HTMLCanvasElement | null = null;
   try {
     const img = new Image();
     img.src = url;
@@ -252,17 +267,21 @@ async function shrinkPhoto(file: File): Promise<Blob> {
     const w = Math.round(img.naturalWidth * k);
     const h = Math.round(img.naturalHeight * k);
     if (Math.min(w, h) < PHOTO_MIN_SIDE) throw new Error('too-small');
-    const canvas = document.createElement('canvas');
+    canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
-    canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('unavailable');
+    g.drawImage(img, 0, 0, w, h);
     for (const quality of [0.85, 0.7, 0.55]) {
-      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality));
+      const blob = await new Promise<Blob | null>((done) => canvas!.toBlob(done, 'image/jpeg', quality));
       if (blob && blob.size <= PHOTO_MAX_BYTES) return blob;
     }
     throw new Error('too-big');
   } finally {
     URL.revokeObjectURL(url);
+    // (Emptied, not just dropped: up to 16 MB, and Safari is slow to give canvas memory back.)
+    if (canvas) canvas.width = canvas.height = 0;
   }
 }
 
@@ -277,6 +296,8 @@ interface TableLook {
   frame: string;
   img: HTMLImageElement | null;
   pattern: CanvasPattern | null;
+  /** The canvas the pattern is made from (emptied when the table goes). */
+  copy: HTMLCanvasElement | null;
 }
 
 /** A held group this big or smaller casts the picked-up shadow (as many of its pieces as show). */
@@ -329,6 +350,9 @@ export class JigsawTable implements View {
   private img: HTMLImageElement | null = null;
   private art: PieceArt[] = [];
   private artFor = '';
+  /** Trying the picture again after it didn't load, and how many times it hasn't for this puzzle. */
+  private artRetry: number | undefined;
+  private artMisses = { key: '', n: 0 };
   private pad = 0;
   private groups = new Map<number, number[]>();
   /** Draw order of groups, bottom to top. */
@@ -356,6 +380,9 @@ export class JigsawTable implements View {
     /** Where on the piece it was picked up (board units from its corner). */
     offX: number;
     offY: number;
+    /** Where the piece was when it was picked up (board units). */
+    fromX: number;
+    fromY: number;
     pointer: number;
     /** A finger (not a mouse or pen), and where it went down. */
     touch: boolean;
@@ -437,6 +464,8 @@ export class JigsawTable implements View {
     this.canvas.addEventListener('pointermove', this.onMove);
     this.canvas.addEventListener('pointerup', this.onUp);
     this.canvas.addEventListener('pointercancel', this.onUp);
+    // (No browser menu over the table: the right button does nothing there.)
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('gesturestart', this.onGestureStart);
     this.canvas.addEventListener('gesturechange', this.onGestureChange);
@@ -478,7 +507,27 @@ export class JigsawTable implements View {
         if (!s) return;
         for (const [i, x, y, g] of m.pieces) Object.assign(s.pieces[i], { x, y, g });
         s.locked = m.locked;
+        // You may have picked up again what you'd only just let go of, before this said where it came
+        // to rest. If the server turns that grab down, the pieces go back here, not where you let go.
+        const pending = this.pendingGrab;
+        if (pending) for (const [i, x, y] of m.pieces) if (pending.from.has(i)) pending.from.set(i, [x, y]);
         this.rebuildGroups(false);
+        const d = this.dragging;
+        if (d) {
+          const g = s.pieces[d.piece].g;
+          if (s.locked.includes(g)) {
+            // It went into the frame as you let go of it: it stays there.
+            this.dragging = null;
+            this.stopEdgeScroll();
+          } else if (g !== d.g) {
+            // It joined others as you let go of it: they're all in your hand now (as the server has it).
+            if (pending?.g === d.g) {
+              pending.g = g;
+              for (const k of this.groups.get(g) ?? []) if (!pending.from.has(k)) pending.from.set(k, [s.pieces[k].x, s.pieces[k].y]);
+            }
+            d.g = g;
+          }
+        }
         // What just moved sits on top (unless it went into the frame, which stays underneath).
         for (const g of new Set(m.pieces.map(([, , , g]) => g))) if (!s.locked.includes(g)) this.toTop(g);
         if (m.snapped) this.shell.play('cardPlay', { volume: 0.7 });
@@ -835,16 +884,27 @@ export class JigsawTable implements View {
       this.fit();
       return;
     }
+    clearTimeout(this.artRetry);
     this.artFor = key;
-    this.art = [];
+    this.freeArt();
     const loading = this.el.querySelector('.pz-loading') as HTMLElement;
+    loading.textContent = 'Cutting pieces…';
     loading.hidden = false;
     const img = new Image();
     img.src = s.imageFile;
     try {
       await img.decode();
     } catch {
+      if (this.artFor !== key) return;
+      // (A dropped connection, say.) Tried again in a moment, and on the table's next word.
+      this.artFor = '';
       loading.textContent = 'Couldn’t load the picture.';
+      if (this.artMisses.key !== key) this.artMisses = { key, n: 0 };
+      const wait = Math.min(ART_RETRY_MOST_MS, ART_RETRY_MS * 2 ** this.artMisses.n++);
+      this.artRetry = window.setTimeout(() => {
+        const now = this.state;
+        if (!this.artFor && now && this.phase !== 'setup' && `${now.id}:${now.seed}` === key) void this.prepareArt();
+      }, wait);
       return;
     }
     if (this.artFor !== key) return;
@@ -859,7 +919,15 @@ export class JigsawTable implements View {
     const sy = img.naturalHeight / s.height;
     for (let i = 0; i < s.pieces.length; i++) {
       if (this.artFor !== key) return;
-      this.art.push(this.cutPiece(i, cut, pw, ph, short, sx, sy));
+      try {
+        this.art.push(this.cutPiece(i, cut, pw, ph, short, sx, sy));
+      } catch (err) {
+        if (err !== NO_CANVAS) throw err;
+        // Say so, rather than "Cutting pieces…" for ever. (Not tried again: it would run out again.)
+        this.freeArt();
+        loading.textContent = NO_MEMORY_WORDS;
+        return;
+      }
       if (i % 120 === 119) {
         loading.textContent = `Cutting pieces… ${Math.round((i / s.pieces.length) * 100)}%`;
         await new Promise((r) => setTimeout(r));
@@ -868,6 +936,28 @@ export class JigsawTable implements View {
     loading.hidden = true;
     loading.textContent = 'Cutting pieces…';
     this.fit();
+    this.lookAgain(s.id);
+  }
+
+  /** The pieces' canvases, emptied (not just dropped: Safari is slow to give canvas memory back). */
+  private freeArt() {
+    for (const a of this.art) a.canvas.width = a.canvas.height = a.shadow.width = a.shadow.height = 0;
+    this.art = [];
+  }
+
+  /** Back to where you were looking at this puzzle before the table was built again (lastLook). */
+  private lookAgain(id: string) {
+    const was = lastLook;
+    lastLook = null;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (was?.id !== id || !w || !h) return;
+    const { min, max } = this.zoomRange();
+    this.cam.s = Math.min(max, Math.max(min, was.s));
+    this.cam.x = was.x - w / 2 / this.cam.s;
+    this.cam.y = was.y - h / 2 / this.cam.s;
+    this.clampCam();
+    this.invalidate();
   }
 
   private cutPiece(i: number, cut: ReturnType<typeof cutPuzzle>, pw: number, ph: number, short: number, sx: number, sy: number): PieceArt {
@@ -899,7 +989,8 @@ export class JigsawTable implements View {
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(w * k);
     canvas.height = Math.ceil(h * k);
-    const g = canvas.getContext('2d')!;
+    const g = canvas.getContext('2d');
+    if (!g) throw NO_CANVAS;
     g.scale(k, k);
     g.save();
     g.clip(path);
@@ -916,7 +1007,12 @@ export class JigsawTable implements View {
     g.lineWidth = Math.max(1, short * 0.018);
     g.stroke(path);
     g.restore();
-    return { canvas, path, w, h, ...this.pieceShadow(path, w, h, short, k) };
+    try {
+      return { canvas, path, w, h, ...this.pieceShadow(path, w, h, short, k) };
+    } catch (err) {
+      canvas.width = canvas.height = 0;
+      throw err;
+    }
   }
 
   /**
@@ -932,7 +1028,8 @@ export class JigsawTable implements View {
     const shadow = document.createElement('canvas');
     shadow.width = Math.ceil((w + sp * 2) * ks);
     shadow.height = Math.ceil((h + sp * 2) * ks);
-    const g = shadow.getContext('2d')!;
+    const g = shadow.getContext('2d');
+    if (!g) throw NO_CANVAS;
     // Shadows ignore the canvas's scale, so blur and offset are in its pixels: draw the piece far
     // off to the left, and let only its shadow fall back into view.
     const away = shadow.width + 100;
@@ -1182,16 +1279,21 @@ export class JigsawTable implements View {
     const area = css.getPropertyValue('--pz-area').trim() || shade(0.025);
     const frame = css.getPropertyValue('--pz-frame').trim() || named('paper');
     const url = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(css.getPropertyValue('--pz-frame-img'))?.[1] ?? null;
-    const look: TableLook = { area, frame, img: null, pattern: null };
+    const look: TableLook = { area, frame, img: null, pattern: null, copy: null };
     if (url) {
       const img = new Image();
       img.onload = () => {
+        if (this.look !== look) return; // (the table has gone)
         // From a canvas copy, not the <img>: an image pattern beside the pieces' canvases makes
         // Chrome draw the whole table on the CPU (see renderer.ts, the Tanks sky).
         const copy = document.createElement('canvas');
         copy.width = img.naturalWidth;
         copy.height = img.naturalHeight;
-        copy.getContext('2d')!.drawImage(img, 0, 0);
+        // (Out of canvas memory: the frame goes without its grain.)
+        const g = copy.getContext('2d');
+        if (!g) return;
+        g.drawImage(img, 0, 0);
+        look.copy = copy;
         look.pattern = this.ctx.createPattern(copy, 'repeat');
         this.invalidate();
       };
@@ -1522,6 +1624,9 @@ export class JigsawTable implements View {
 
   private onDown = (e: PointerEvent) => {
     if (!this.state || this.phase === 'setup') return;
+    // Only the mouse's main button picks up or looks around. (On a Mac the right button's menu
+    // swallows its release, and the piece then followed the pointer until the next click.)
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     // A first finger (or the mouse) means nothing else is touching. Forget any finger whose lift
     // never arrived (an iPhone can lose one when it's turned), or this touch would count as its
     // second finger and pinch, and a piece it held would stay stuck to it.
@@ -1537,6 +1642,9 @@ export class JigsawTable implements View {
       /* the pointer already went away */
     }
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // A second finger before the first has really moved the piece it touched: that was the start
+    // of a pinch (on a zoomed-out phone table most touches land on a piece), not a drag.
+    if (this.pointers.size === 2 && this.dragging?.touch && this.dragging.movedAt === null) this.putBack();
     if (this.pointers.size === 2 && !this.dragging) {
       // Two fingers: pinch to zoom (and move).
       const [p1, p2] = [...this.pointers.values()];
@@ -1564,6 +1672,8 @@ export class JigsawTable implements View {
         piece: i,
         offX: bx - s.pieces[i].x,
         offY,
+        fromX: s.pieces[i].x,
+        fromY: s.pieces[i].y,
         pointer: e.pointerId,
         touch: e.pointerType === 'touch',
         downX: e.clientX,
@@ -1582,6 +1692,20 @@ export class JigsawTable implements View {
 
   private startPan(e: PointerEvent) {
     this.panning = { x: e.clientX, y: e.clientY, camX: this.cam.x, camY: this.cam.y };
+  }
+
+  /** Put what's in your hand back where it was picked up, and let go of it. */
+  private putBack() {
+    const d = this.dragging;
+    const s = this.state;
+    if (!d || !s) return;
+    const p = s.pieces[d.piece];
+    this.moveGroup(d.g, d.fromX - p.x, d.fromY - p.y);
+    this.shell.sendGame({ t: 'pz-drop', x: d.fromX, y: d.fromY });
+    this.dragging = null;
+    this.dragSentAt = null;
+    this.stopEdgeScroll();
+    this.invalidate();
   }
 
   private onMove = (e: PointerEvent) => {
@@ -1757,6 +1881,8 @@ export class JigsawTable implements View {
   }
 
   private onUp = (e: PointerEvent) => this.release(e.pointerId);
+
+  private onContextMenu = (e: Event) => e.preventDefault();
 
   /** A finger lifted (or the mouse let go): end its pinch, drag or look-around. */
   private release(pointerId: number) {
@@ -1988,12 +2114,25 @@ export class JigsawTable implements View {
   }
 
   dispose() {
+    // Where you're looking, for the table built in its place (a reconnect: see lastLook). Looking
+    // at the whole table, there's nothing to keep. (Still cutting the pieces, it hasn't been
+    // looked at yet: what was kept from before stays.)
+    const s = this.state;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (s && this.phase !== 'setup' && this.art.length === s.pieces.length && w && h) {
+      lastLook = this.cam.s > this.lastFit * 1.03 ? { id: s.id, x: this.cam.x + w / 2 / this.cam.s, y: this.cam.y + h / 2 / this.cam.s, s: this.cam.s } : null;
+    }
     this.freeHeldShadows();
-    // Stop cutting pieces (prepareArt checks artFor between pieces), and give the pieces' canvases
-    // back now: emptied, not just dropped, as Safari is slow to give canvas memory back.
+    // Stop cutting pieces (prepareArt checks artFor between pieces), and give the canvases back
+    // now: the pieces', the table's, the magnifier's and the felt pattern's. Emptied, not just
+    // dropped, as Safari is slow to give canvas memory back, and the table is built again at
+    // every reconnect.
     this.artFor = '';
-    for (const a of this.art) a.canvas.width = a.canvas.height = a.shadow.width = a.shadow.height = 0;
-    this.art = [];
+    clearTimeout(this.artRetry);
+    this.freeArt();
+    for (const c of [this.canvas, this.loupe, this.look?.copy]) if (c) c.width = c.height = 0;
+    this.look = null;
     this.boxObserver.disconnect();
     clearTimeout(this.cursorSendTimer);
     cancelAnimationFrame(this.cursorRaf);

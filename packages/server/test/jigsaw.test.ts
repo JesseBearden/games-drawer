@@ -256,6 +256,36 @@ describe('jigsaw in a room', () => {
     expect(pz(a.conn, 'pz-moved').at(-1)!.locked).toEqual(s.locked);
   });
 
+  // (The screen always drops what it holds before it grabs again; a changed one needn't.)
+  it('a grab sent while still holding lets go first, and can’t pick up what that just locked into the frame', () => {
+    const { a, b, send, s } = started();
+    // A carries piece 0 into its spot and, without dropping it, grabs it again.
+    send('a', { t: 'pz-grab', piece: 0 });
+    send('a', { t: 'pz-drag', x: 0, y: 0 });
+    send('a', { t: 'pz-grab', piece: 0 });
+    const g = s.pieces[0].g;
+    expect(s.locked).toContain(g);
+    // They're told it's in place (so their screen puts it back), and everyone that nobody holds it.
+    expect(pz(a.conn, 'pz-held').at(-1)).toEqual({ t: 'pz-held', g, by: '' });
+    expect(pz(b.conn, 'pz-held').at(-1)).toEqual({ t: 'pz-held', g, by: null });
+    // Their drags then move nothing: the frame stays as it is.
+    send('a', { t: 'pz-drag', x: 300, y: 300 });
+    send('a', { t: 'pz-drop', x: 300, y: 300 });
+    expect({ x: s.pieces[0].x, y: s.pieces[0].y, locked: s.locked.includes(s.pieces[0].g) }).toEqual({ x: 0, y: 0, locked: true });
+  });
+
+  it('a grab sent while still holding a piece that joins the one grabbed holds the two together', () => {
+    const { a, send, s, pw } = started();
+    const left = { ...s.pieces[0] };
+    send('a', { t: 'pz-grab', piece: 1 });
+    send('a', { t: 'pz-drag', x: left.x + pw, y: left.y });
+    send('a', { t: 'pz-grab', piece: 0 });
+    expect(s.pieces[1].g).toBe(s.pieces[0].g);
+    expect(pz(a.conn, 'pz-held').at(-1)).toEqual({ t: 'pz-held', g: s.pieces[0].g, by: aliasOf(a.conn) });
+    send('a', { t: 'pz-drop', x: -400, y: -300 });
+    expect(s.pieces[1].x - s.pieces[0].x).toBeCloseTo(pw);
+  });
+
   it('keeps pieces on the table', () => {
     const { send, s } = started();
     send('a', { t: 'pz-grab', piece: 0 });
@@ -295,19 +325,66 @@ describe('jigsaw in a room', () => {
     expect(s.pieces[2].x).toBeCloseTo(b.minX + 2 * pw);
   });
 
-  it('Continue isn’t dead at a table after a read that never came back', async () => {
+  it('Continue isn’t dead at a table after a read that never came back, and doesn’t pile reads on it', async () => {
     const store = new PuzzleStore(null);
-    vi.spyOn(store, 'load').mockImplementation(() => new Promise(() => {}));
+    let answer: (s: null) => void = () => {};
+    vi.spyOn(store, 'load').mockImplementation(() => new Promise((r) => (answer = r)));
     const { a, send, mgr, clock } = jigsawRoom({ puzzles: store });
+    const said = () => a.conn.of('chat').filter((m) => m.msg.text.includes('wouldn\'t open just now')).length;
     send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
     run(mgr, clock, 5000);
     send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
     expect(store.load).toHaveBeenCalledTimes(1); // one read at a time
     run(mgr, clock, 6000);
-    expect(lastChat(a.conn)).toContain('wouldn\'t open just now');
+    expect(said()).toBe(1);
+    // Given up on, but the disk still hasn't answered: Continue says so (every few seconds at most)
+    // rather than starting another read on top of it (on a stalled disk each holds a file thread).
+    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    expect(said()).toBe(1);
+    clock.now += 10_000;
+    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    expect(store.load).toHaveBeenCalledTimes(1);
+    expect(said()).toBe(2);
+    // Once the disk answers, Continue reads again.
+    answer(null);
+    await new Promise((r) => setTimeout(r, 0));
     send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
     expect(store.load).toHaveBeenCalledTimes(2);
   });
+
+  it('a busy disk (too many reads out across the server) is "not now", not "that save is gone"', () =>
+    withDir(async (dir) => {
+      const store = new PuzzleStore(dir);
+      const first = started({ puzzles: store });
+      const id = first.s.id;
+      first.send('a', { t: 'pz-grab', piece: 1 });
+      first.send('a', { t: 'pz-drop', x: first.s.pieces[0].x + first.pw, y: first.s.pieces[0].y });
+      first.send('a', { t: 'pz-setup' });
+      await store.flush();
+      // The disk stalls: four reads hang, and the fifth isn't even started.
+      const hang = () => new Promise<never>(() => {});
+      const reads = vi.spyOn(fs.promises, 'readFile').mockImplementation(hang);
+      const stats = vi.spyOn(fs.promises, 'stat').mockImplementation(hang);
+      try {
+        const later = jigsawRoom({ puzzles: store });
+        for (const who of ['a', 'b'] as const) later.send(who, { t: 'pz-saves', ids: [id, 'zzzzzzzzzzzzzzzz'] });
+        expect(stats).toHaveBeenCalledTimes(4);
+        // Busy: a Continue is answered at once, and nothing is read.
+        const other = jigsawRoom({ puzzles: store });
+        other.send('b', { t: 'pz-saves', ids: [id] });
+        other.send('a', { t: 'pz-resume', id });
+        await vi.waitFor(() => expect(lastChat(other.a.conn)).toContain('wouldn\'t open just now'));
+        await savesAnswers(other.b.conn, 1);
+        // The save isn't said to be gone (so the browser keeps it on its list).
+        expect(pz(other.b.conn, 'pz-saves').at(-1)).toEqual({ t: 'pz-saves', saves: [], gone: [] });
+        expect(stats).toHaveBeenCalledTimes(4);
+        expect(reads).not.toHaveBeenCalled();
+        expect(other.game.phase).toBe('setup');
+      } finally {
+        reads.mockRestore();
+        stats.mockRestore();
+      }
+    }));
 
   it('a puzzle that couldn’t be opened doesn’t use up one of the hour’s starts', async () => {
     const { game, send, mgr, clock } = jigsawRoom();

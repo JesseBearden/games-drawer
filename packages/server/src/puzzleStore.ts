@@ -7,6 +7,19 @@ import { isPuzzleId, puzzleProgress, puzzleUntouched, type PuzzleState, type Puz
 export const PUZZLE_KEEP_DAYS = 30;
 /** Summaries remembered, so the "Continue a puzzle" list needn't read whole puzzles each time. */
 const SUMMARIES_KEPT = 2000;
+/**
+ * Reads of saves out at once, across the whole server. On a stalled shared disk each one holds
+ * one of Node's few file threads (16 here, shared with the site's own files) until the disk comes
+ * back, so past this many the next is answered "not now" (StoreBusy) instead of waiting too.
+ */
+const READS_AT_ONCE = 4;
+
+/** The disk is busy (or stalled): try again in a moment. Not the same as "there's no such save". */
+export class StoreBusy extends Error {
+  constructor() {
+    super('puzzle store busy');
+  }
+}
 
 /**
  * Jigsaw saves: one small JSON file per puzzle (about 20-60 KB even at 1,000 pieces), named by
@@ -24,6 +37,8 @@ export class PuzzleStore {
   private writing = new Map<string, Promise<void>>();
   /** Summaries by id, good while the file's `stamp` (time and size) stays the same. */
   private summaries = new Map<string, { stamp: string; summary: PuzzleSummary }>();
+  /** Reads of the disk out right now (see READS_AT_ONCE). */
+  private reads = 0;
 
   constructor(
     private dir: string | null,
@@ -97,30 +112,46 @@ export class PuzzleStore {
     while (this.writing.size) await Promise.all(this.writing.values());
   }
 
+  /** One look at the disk, if fewer than READS_AT_ONCE are out; otherwise StoreBusy at once. */
+  private async read<T>(work: () => Promise<T>): Promise<T> {
+    if (this.reads >= READS_AT_ONCE) throw new StoreBusy();
+    this.reads++;
+    try {
+      return await work();
+    } finally {
+      this.reads--;
+    }
+  }
+
+  /** The save, or null if there's none (or it's damaged). Rejects with StoreBusy: try again later. */
   async load(id: string): Promise<PuzzleState | null> {
     if (!isPuzzleId(id)) return null;
     if (!this.dir) {
       const s = this.memory.get(id);
       return s ? structuredClone(s) : null;
     }
+    let text = this.waiting.get(id);
+    if (text === null) return null;
     try {
-      const waiting = this.waiting.get(id);
-      if (waiting === null) return null;
-      const s = JSON.parse(waiting ?? (await fs.promises.readFile(this.file(id), 'utf8'))) as PuzzleState;
+      text ??= await this.read(() => fs.promises.readFile(this.file(id), 'utf8'));
+      const s = JSON.parse(text) as PuzzleState;
       return valid(s) ? s : null;
-    } catch {
+    } catch (err) {
+      if (err instanceof StoreBusy) throw err;
       return null;
     }
   }
 
+  /** What the "Continue a puzzle" list shows of a save, or null if there's none. Rejects with StoreBusy: try again later. */
   async summary(id: string): Promise<PuzzleSummary | null> {
     if (!isPuzzleId(id)) return null;
     let stamp: string | null = null;
     if (this.dir && !this.waiting.has(id)) {
       try {
-        const st = await fs.promises.stat(this.file(id));
+        const st = await this.read(() => fs.promises.stat(this.file(id)));
         stamp = `${st.mtimeMs}:${st.size}`;
-      } catch {
+      } catch (err) {
+        if (err instanceof StoreBusy) throw err;
         this.summaries.delete(id);
         return null;
       }
