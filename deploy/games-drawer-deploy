@@ -60,6 +60,9 @@ if [ ! -f "$dir/server.mjs" ]; then
   rm -rf "$dir.tmp"
   mkdir -p "$dir.tmp"
   tar -xzf "$tmp/release.tar.gz" -C "$dir.tmp" --no-same-owner
+  # Now, not at exit: the exec below replaces this shell, so its EXIT trap never runs.
+  rm -rf "$tmp"
+  trap - EXIT
   chmod -R a+rX,go-w "$dir.tmp"
   mv "$dir.tmp" "$dir"
 fi

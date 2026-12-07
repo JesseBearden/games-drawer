@@ -50,26 +50,35 @@ export async function verifyAdminPassword(password: string, stored: string): Pro
 
 /**
  * Signed-in admins carry a cookie: an expiry time and a signature. The signing key comes from
- * the password hash, so changing the password signs everyone out, and both copies of the server
- * (during a deploy) accept each other's cookies.
+ * the server's SESSION_SECRET and the password hash together:
+ *   - the secret, so the hash alone can't make a cookie (every box can read the hash, and it is in
+ *     the server's environment);
+ *   - the hash, so changing the password signs everyone out.
+ * Every box has the same SESSION_SECRET (deploy/setup.sh takes it from Parameter Store, and a box
+ * without one never starts its server), so all copies of the server accept each other's cookies.
+ * Without a SESSION_SECRET (your own computer, the browser tests) the key comes from the hash
+ * alone.
+ *
+ * `secret` is the server's SESSION_SECRET, read from the environment as the server reads it.
  */
 export const ADMIN_COOKIE = 'gd_admin';
 export const ADMIN_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
-function sessionKey(stored: string) {
-  return createHash('sha256').update('games-drawer-admin-session:').update(stored).digest();
+function sessionKey(stored: string, secret: string | undefined) {
+  const fromHash = createHash('sha256').update('games-drawer-admin-session:').update(stored).digest();
+  return secret ? createHmac('sha256', secret).update(fromHash).digest() : fromHash;
 }
 
-export function issueAdminSession(stored: string, now: number): string {
+export function issueAdminSession(stored: string, now: number, secret = process.env.SESSION_SECRET): string {
   const until = String(now + ADMIN_SESSION_MS);
-  return `${until}.${createHmac('sha256', sessionKey(stored)).update(until).digest('hex')}`;
+  return `${until}.${createHmac('sha256', sessionKey(stored, secret)).update(until).digest('hex')}`;
 }
 
-export function verifyAdminSession(token: string | undefined, stored: string, now: number): boolean {
+export function verifyAdminSession(token: string | undefined, stored: string, now: number, secret = process.env.SESSION_SECRET): boolean {
   if (!token || token.length > 100) return false;
   const m = /^(\d{10,16})\.([0-9a-f]{64})$/.exec(token);
   if (!m || Number(m[1]) <= now) return false;
-  const expected = createHmac('sha256', sessionKey(stored)).update(m[1]).digest();
+  const expected = createHmac('sha256', sessionKey(stored, secret)).update(m[1]).digest();
   const given = Buffer.from(m[2], 'hex');
   return given.length === expected.length && timingSafeEqual(given, expected);
 }

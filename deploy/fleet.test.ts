@@ -7,7 +7,9 @@ import {
   OldBoxNotRetired,
   OLDEST_RELEASE,
   RETIRE_GRACE_MINUTES,
+  RETIRE_OVERDUE_MS,
   RETIRE_TRIES,
+  sendCommandArgs,
   siteSettings,
   type Box,
   type Cloud,
@@ -15,6 +17,7 @@ import {
   type Role,
 } from './fleet';
 import type { FleetMap, Slot } from './fleetMap';
+import { RETIRE_DEADLINE_MS } from './rollout';
 
 /** A pretend AWS: boxes, the commands run on them, and where the front door points. */
 function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: string) => boolean; whileBooting?: () => void } = {}) {
@@ -25,6 +28,7 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
   let n = 0;
   const ran: { slot: Slot; command: string }[] = [];
   const logs: string[] = [];
+  const clock = { now: Date.parse('2026-11-20T12:00:00Z') };
   const cloud: Cloud = {
     boxes: () => boxes.map((b) => ({ ...b })),
     async launch(release, slot) {
@@ -45,6 +49,9 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
     setRole(box, role: Role) {
       boxes = boxes.map((b) => (b.id === box.id ? { ...b, role } : b));
     },
+    noteRetired(box, at) {
+      boxes = boxes.map((b) => (b.id === box.id ? { ...b, retiredAt: at } : b));
+    },
     terminate(box) {
       boxes = boxes.filter((b) => b.id !== box.id);
     },
@@ -55,6 +62,7 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
     async waitForStaging(release) {
       waited.push(release);
     },
+    now: () => clock.now,
     async sleep(ms) {
       slept.push(ms);
     },
@@ -64,7 +72,7 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
     const r = ran.filter((x) => x.slot === slot && x.command.includes(' route ')).at(-1);
     return r ? JSON.parse(Buffer.from(r.command.split(' ').at(-1)!, 'base64').toString()) : null;
   };
-  return { cloud, ran, logs, lastMap, records, waited, slept, boxes: () => boxes, origin: () => records['origin.games.example'] ?? null };
+  return { cloud, ran, logs, lastMap, records, waited, slept, clock, boxes: () => boxes, origin: () => records['origin.games.example'] ?? null };
 }
 
 const fleetOf = (f: ReturnType<typeof fakeCloud>, frontDoor: FrontDoor = 'cloudfront') => new Fleet(f.cloud, { domain: 'games.example', frontDoor });
@@ -295,6 +303,33 @@ describe('retiring the old box once the new one has taken over', () => {
     expect(f.ran.slice(before)).toEqual([{ slot: 'a', command: `games-drawer-deploy bbbbbbb2 retire ${RETIRE_GRACE_MINUTES}` }]);
   });
 
+  it('notes when the old box was told to retire, once it has heard (never before)', async () => {
+    const { f, fleet } = await goingLive(1);
+    f.clock.now += 1000;
+    await fleet.promote('ccccccc3');
+    const told = new Date(f.clock.now).toISOString();
+    expect(f.boxes().find((b) => b.slot === 'a')!.retiredAt).toBe(told);
+    // Telling it again later leaves the time it first heard.
+    f.clock.now += 60_000;
+    await fleet.retireOld();
+    expect(f.boxes().find((b) => b.slot === 'a')!.retiredAt).toBe(told);
+
+    // A box that never heard has no time to count from.
+    const never = await goingLive(99);
+    await expect(never.fleet.promote('ccccccc3')).rejects.toBeInstanceOf(OldBoxNotRetired);
+    expect(never.f.boxes().find((b) => b.slot === 'a')!.retiredAt).toBeUndefined();
+  });
+
+  it('a go-live still succeeds if the time can’t be noted', async () => {
+    const { f, fleet } = await goingLive(0);
+    f.cloud.noteRetired = () => {
+      throw new Error('AccessDenied');
+    };
+    await fleet.promote('ccccccc3');
+    expect(Object.fromEntries(f.boxes().map((b) => [b.slot, b.role]))).toEqual({ a: 'retiring', b: 'current' });
+    expect(f.logs.some((l) => l.startsWith("Couldn't note when box a retired (AccessDenied)"))).toBe(true);
+  });
+
   it('`retire` also catches an old box a stopped promote left marked current', async () => {
     const f = fakeCloud();
     const fleet = fleetOf(f);
@@ -306,6 +341,70 @@ describe('retiring the old box once the new one has taken over', () => {
     await fleet.retireOld();
     expect(Object.fromEntries(f.boxes().map((b) => [b.slot, b.role]))).toEqual({ a: 'retiring', b: 'current' });
     expect(f.ran.at(-1)).toEqual({ slot: 'a', command: `games-drawer-deploy aaaaaaa1 retire ${RETIRE_GRACE_MINUTES}` });
+  });
+});
+
+describe('a retiring box still up long after its deadline (it restarted while finishing, say)', () => {
+  /** a has been told to retire (and heard), b is current. */
+  async function retired() {
+    const f = fakeCloud();
+    const fleet = fleetOf(f, 'direct');
+    for (const rel of ['aaaaaaa1', 'bbbbbbb2']) {
+      await fleet.launch(rel);
+      await fleet.promote(rel);
+    }
+    const a = f.boxes().find((b) => b.slot === 'a')!;
+    return { f, fleet, a, toldAt: Date.parse(a.retiredAt!) };
+  }
+
+  it('is never counted overdue before the box’s own deadline', () => {
+    expect(RETIRE_OVERDUE_MS).toBeGreaterThan(RETIRE_DEADLINE_MS);
+  });
+
+  it('is removed by the next launch, and not a moment sooner', async () => {
+    const { f, fleet, toldAt } = await retired();
+    f.clock.now = toldAt + RETIRE_OVERDUE_MS - 1;
+    await fleet.launch('ccccccc3');
+    expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:retiring', 'b:current', 'c:candidate']);
+    f.clock.now = toldAt + RETIRE_OVERDUE_MS;
+    await fleet.launch('ddddddd4');
+    expect(f.boxes().map((b) => `${b.release.slice(0, 1)}:${b.role}`)).toEqual(['b:current', 'd:candidate']);
+    expect(f.logs.some((l) => /^Box a \(aaaaaaa\) was told to retire at .* and is still up long after its deadline/.test(l))).toBe(true);
+  });
+
+  it('`retire` removes it too, rather than telling it again (it thinks it’s finishing)', async () => {
+    const { f, fleet, toldAt } = await retired();
+    f.clock.now = toldAt + RETIRE_OVERDUE_MS;
+    const before = f.ran.length;
+    await fleet.retireOld();
+    expect(f.ran.slice(before)).toEqual([]);
+    expect(f.boxes().map((b) => b.slot)).toEqual(['b']);
+  });
+
+  it('never leaves the site’s names on it', async () => {
+    const { f, fleet, toldAt } = await retired();
+    // A promote that stopped halfway, say.
+    await f.cloud.pointAt(fleet.frontNames(), '3.0.0.1');
+    f.clock.now = toldAt + RETIRE_OVERDUE_MS;
+    await fleet.retireOld();
+    expect(f.boxes().map((b) => b.slot)).toEqual(['b']);
+    expect(f.records['games.example']).toBe('3.0.0.2');
+
+    // With no box to move them to, it stays.
+    const g = await retired();
+    g.f.cloud.terminate(g.f.boxes().find((b) => b.slot === 'b')!);
+    await g.f.cloud.pointAt(g.fleet.frontNames(), '3.0.0.1');
+    g.f.clock.now = g.toldAt + RETIRE_OVERDUE_MS;
+    await g.fleet.retireOld();
+    expect(g.f.boxes().map((b) => b.slot)).toEqual(['a']);
+  });
+
+  it('a retiring box with no time noted is left to shut itself down', async () => {
+    const { f, fleet, toldAt } = await retired();
+    delete f.boxes().find((b) => b.slot === 'a')!.retiredAt;
+    f.clock.now = toldAt + 10 * RETIRE_OVERDUE_MS;
+    await fleet.launch('ccccccc3');
+    expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:retiring', 'b:current', 'c:candidate']);
   });
 });
 
@@ -346,6 +445,32 @@ describe('a launch never leaves the site, or staging, pointing at a box it remov
       expect(f.origin()).toBe('3.0.0.2');
       expect(f.ran).toContainEqual({ slot: 'a', command: `games-drawer-deploy aaaaaaa1 retire ${RETIRE_GRACE_MINUTES}` });
     }
+  });
+
+  it('with nothing else taking players, a rollback keeps the new box the site points at (and says so)', async () => {
+    for (const frontDoor of ['direct', 'cloudfront'] as const) {
+      const f = fakeCloud();
+      const fleet = fleetOf(f, frontDoor);
+      // The site was down (the kill switch, say): the launch points its names at the new box…
+      await fleet.launch('aaaaaaa1');
+      // …then the smoke tests fail, and deploy.sh rolls back. Removing the box would leave the
+      // names on an address AWS hands to someone else.
+      await expect(fleet.rollback('aaaaaaa1')).rejects.toThrow(/Box a \(aaaaaaa\) stays: the site's names point at it/);
+      expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:candidate']);
+      for (const name of fleet.frontNames()) expect(f.records[name]).toBe('3.0.0.1');
+      // The next deploy keeps it until a fixed release goes live.
+      await fleet.launch('bbbbbbb2');
+      expect(f.boxes().map((b) => `${b.release.slice(0, 1)}:${b.role}`)).toEqual(['a:current', 'b:candidate']);
+    }
+  });
+
+  it('…but rolls back one the site doesn’t point at, even with nothing taking players', async () => {
+    const f = fakeCloud();
+    const fleet = fleetOf(f, 'direct');
+    await fleet.launch('aaaaaaa1');
+    await f.cloud.pointAt(fleet.frontNames(), '3.9.9.9');
+    await fleet.rollback('aaaaaaa1');
+    expect(f.boxes()).toEqual([]);
   });
 
   it('a leftover box the site doesn’t point at still goes, even with nothing taking players', async () => {
@@ -444,6 +569,14 @@ describe('fleet pieces', () => {
     const full = [box('a', 'retiring', '2'), box('b', 'retiring', '1'), box('c', 'retiring', '3'), box('d', 'current', '4')];
     expect(chooseSlot(full)).toMatchObject({ slot: 'b', evict: { slot: 'b' } });
     expect(() => chooseSlot(full.map((b) => ({ ...b, role: 'current' as Role })))).toThrow();
+  });
+
+  it('gives up on a box that hasn’t picked a command up within a minute (AWS waits an hour)', () => {
+    const args = sendCommandArgs(box('a', 'current', '1'), 'games-drawer-deploy abc1234 check');
+    expect(args.slice(0, 4)).toEqual(['ssm', 'send-command', '--instance-ids', 'i-a']);
+    const at = args.indexOf('--timeout-seconds');
+    expect(args.slice(at, at + 2)).toEqual(['--timeout-seconds', '60']);
+    expect(JSON.parse(args[args.indexOf('--parameters') + 1])).toEqual({ commands: ['games-drawer-deploy abc1234 check'], executionTimeout: ['1800'] });
   });
 
   it('builds the map every box routes by', () => {

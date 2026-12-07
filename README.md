@@ -139,7 +139,7 @@ itself down, so a deploy doesn't cut anyone off (a table still going after 3 hou
 | `GAME_PORT` | 8787 | Listen port |
 | `HOST` | 0.0.0.0 | Bind address |
 | `NODE_ENV=production` | | Serve the built client, lock down `/stats` |
-| `SESSION_SECRET` | random per boot | Signs reclaim credentials |
+| `SESSION_SECRET` | random per boot | Signs reclaim credentials, and (with the password hash) the admin page's sign-in cookie |
 | `ALLOWED_ORIGINS` | same origin | Comma-separated origins allowed to open sockets |
 | `TRUST_PROXY=1` | off | Read client IPs from CloudFront's `CloudFront-Viewer-Address`, else `X-Forwarded-For` (only behind our own Caddy) |
 | `STATS_TOKEN` | none | Required as `?token=` for `/stats` in production |
@@ -177,7 +177,8 @@ It looks back at most 30 days, since logs are deleted after that.
 Each game logs one `game_session` line when it ends (back to the table, or the table closing), so
 a game still going shows up once it's over. Five wrong passwords from one address (or 30 in
 total) lock sign-in for 15 minutes. Signing in lasts a week; changing the password signs everyone
-out.
+out. The sign-in cookie is keyed on `SESSION_SECRET` as well as the hash, so the hash alone can't
+sign anyone in (without a `SESSION_SECRET`, as locally, the hash alone keys it).
 
 ## Tuning and content
 

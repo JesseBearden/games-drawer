@@ -17,6 +17,11 @@ players ──HTTPS──▶ the front door (below) ──▶ any box ──▶ 
     (`/games-drawer/secrets`), made by the first box that needs them. The admin password hash is
     there too (see below).
   - Release bundles are in S3.
+- **Security updates** install themselves each night, but never restart the game server (that
+  would end every table on the box) or the voice relay: those keep the libraries they started
+  with. A new box starts them on the libraries of its boot image, which is Ubuntu's latest as of
+  the stack's last `cdk deploy`. So a library fix (glibc, OpenSSL) reaches them once the stack is
+  deployed again and a new box goes live.
 - **A table lives on one box** (in that server's memory), and **its code says which**: every box
   has a slot letter (a–d), and room codes are made so they map to their box's letter
   (`slotOfCode` in the shared protocol). The page adds `?slot=` to its requests for a table.
@@ -110,15 +115,19 @@ all of them:
    restarts its server (one that crashed mid-drain would come back knowing nothing of the drain),
    and the box powers off within 3½ hours whatever its server is doing. If the old box can't be
    told to retire (tried three times), the new release is still live: the step fails saying so,
-   and `fleet.ts retire` tells it again.
+   and `fleet.ts retire` tells it again. Once it has been told, the fleet tool tags it with the
+   time (`gd:retiredAt`). A retiring box that reboots loses the job that powers it off, so one
+   still up 4 hours after that time is removed by the next launch or `fleet.ts retire`.
 5. If any of those fails or is stopped, **rollback** removes the new box and puts everything back
    on the current one. (A build AWS cuts off without warning can't clean up: check `fleet.ts status`.)
 
 The very first deploy (or one after every box is gone) has no current box: the new box takes
 the front door straight away. If another launch comes before anyone goes live, the box the site
 points at stays, as the current box, rather than being removed with the site's games; staging
-moves to the new box as usual. A launch never removes a box while staging points at it: staging
-moves to the current box first.
+moves to the new box as usual. A rollback keeps it too: with no other box to move the site's
+names to, removing it would leave them on an address AWS hands to someone else. It fails saying
+so, and the next launch keeps the box as the current one. A launch never removes a box while
+staging points at it: staging moves to the current box first.
 
 Pages loaded from one box ask for that release's files (build files, art, sounds, pictures),
 which may come back from another box. So a new box copies in the files it lacks from the release
@@ -205,8 +214,11 @@ ls /mnt/games-drawer/logs/                     # JSONL game logs, a folder per b
 ## Admin page
 
 The admin page (`/admin`) needs its password's hash in AWS Parameter Store. The hash is one-way:
-it can check the password but can't be turned back into it. Still, keep it out of the repo. Set
-it once (and again whenever you change the password), from the repo on your computer:
+it can check the password but can't be turned back into it. It can't sign anyone in by itself
+either: the sign-in cookie is also keyed on the boxes' shared session secret (`SESSION_SECRET` in
+`/games-drawer/secrets`). Still, keep it out of the repo: anyone with it can try guesses at the
+password without the site's limits, so use a long one. Set it once (and again whenever you
+change the password), from the repo on your computer:
 
 ```bash
 aws ssm put-parameter --profile games-drawer --name /games-drawer/admin-password-hash --type SecureString --overwrite --value "$(npm run -s admin-password -- --value)"

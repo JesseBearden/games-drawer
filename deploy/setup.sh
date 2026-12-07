@@ -89,21 +89,44 @@ ForwardToSyslog=no
 JOURNAL
 systemctl daemon-reload
 
+# ---------------------------------------------------------------- security updates leave the game and the relay running
+# After every package update, the nightly security updates included, Ubuntu's needrestart
+# restarts each service still using a library the update replaced. Restarting the game server
+# ends every table on the box, and restarting the relay drops every relayed call. So both keep
+# the libraries they started with (deploy/README.md says what that means). Written before any
+# package installs.
+install -d -m 755 /etc/needrestart/conf.d
+cat > /etc/needrestart/conf.d/games-drawer.conf <<'NEEDRESTART'
+# Written by deploy/setup.sh: updates never restart the game server or the voice relay.
+$nrconf{override_rc}{qr(^games-drawer\@)} = 0;
+$nrconf{override_rc}{qr(^coturn)} = 0;
+NEEDRESTART
+
 # ---------------------------------------------------------------- packages
+# A new box's own security updates may be installing while this runs. Installs wait up to 10
+# minutes for them to finish. apt-get update can't wait for its lock, so it tries again for as long.
+apt_update() {
+  local tries=60
+  until apt-get -o DPkg::Lock::Timeout=600 update -q; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 10
+  done
+}
 if ! command -v caddy >/dev/null || ! command -v turnserver >/dev/null || ! command -v mount.nfs4 >/dev/null; then
-  apt-get update -q
-  apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+  apt_update
+  apt-get -o DPkg::Lock::Timeout=600 install -y -q debian-keyring debian-archive-keyring apt-transport-https curl gnupg
   # Caddy's own package repository (Ubuntu's copy is too old for weighted routing).
   if [ ! -f /usr/share/keyrings/caddy-stable-archive-keyring.gpg ]; then
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
     chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
-    apt-get update -q
+    apt_update
   fi
-  apt-get install -y -q caddy coturn nftables nfs-common
+  apt-get -o DPkg::Lock::Timeout=600 install -y -q caddy coturn nftables nfs-common
 fi
 # Security updates install themselves (Ubuntu's default, made explicit).
-apt-get install -y -q unattended-upgrades >/dev/null
+apt-get -o DPkg::Lock::Timeout=600 install -y -q unattended-upgrades >/dev/null
 
 # ---------------------------------------------------------------- this box (from the EC2 metadata service)
 token="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"

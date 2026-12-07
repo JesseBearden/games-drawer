@@ -15,7 +15,8 @@ import { isSlot, type GameConfig } from '@tank/shared';
  *   GAME_PORT          listen port (default 8787; not PORT, which dev tools often set for Vite)
  *   HOST               bind address (default 0.0.0.0)
  *   NODE_ENV           "production" serves the built client and locks down /stats
- *   SESSION_SECRET     signs reclaim credentials (random per boot if unset)
+ *   SESSION_SECRET     signs reclaim credentials (random per boot if unset), and with the password
+ *                      hash the admin cookie (adminAuth.ts; the hash alone if unset)
  *   ALLOWED_ORIGINS    comma-separated origins allowed to open sockets (default: same origin)
  *   TRUST_PROXY=1      read client IPs from CloudFront's CloudFront-Viewer-Address, else the
  *                      first X-Forwarded-For (only behind our own Caddy, which only CloudFront and

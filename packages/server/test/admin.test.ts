@@ -1,7 +1,8 @@
+import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashAdminPassword, isAdminPasswordHash, issueAdminSession, verifyAdminPassword, verifyAdminSession, ADMIN_SESSION_MS } from '../src/adminAuth';
 import { AdminStatsCache, dayRange, logFolders, readLogs, summarize } from '../src/adminStats';
 import { MemoryLog, pruneLogs } from '../src/eventlog';
@@ -33,6 +34,38 @@ describe('the admin password', () => {
     expect(verifyAdminSession(`${Number(until) + 1}.${mac}`, HASH, now)).toBe(false);
     expect(verifyAdminSession(token, hashAdminPassword('a different password'), now)).toBe(false);
     expect(verifyAdminSession(undefined, HASH, now)).toBe(false);
+  });
+
+  it('the hash alone can’t make a cookie: that takes the server’s SESSION_SECRET too', () => {
+    const now = 1_800_000_000_000;
+    const secret = 'a1'.repeat(32);
+    const token = issueAdminSession(HASH, now, secret);
+    expect(verifyAdminSession(token, HASH, now + 1000, secret)).toBe(true);
+    // Someone who can read the hash (every box can) but not the secret.
+    const until = String(now + 3_600_000);
+    const fromHash = createHash('sha256').update('games-drawer-admin-session:').update(HASH).digest();
+    const forged = `${until}.${createHmac('sha256', fromHash).update(until).digest('hex')}`;
+    expect(verifyAdminSession(forged, HASH, now, secret)).toBe(false);
+    // A new password still signs everyone out, and so does a new secret.
+    expect(verifyAdminSession(token, hashAdminPassword('a different password'), now + 1000, secret)).toBe(false);
+    expect(verifyAdminSession(token, HASH, now + 1000, 'b2'.repeat(32))).toBe(false);
+    // Without a secret (on your own computer, in the browser tests) the hash alone signs, as before.
+    // ('' is an empty SESSION_SECRET; leaving the argument out reads the environment.)
+    expect(verifyAdminSession(forged, HASH, now, '')).toBe(true);
+    expect(verifyAdminSession(token, HASH, now + 1000, '')).toBe(false);
+  });
+
+  it('takes SESSION_SECRET from the environment, as the server does', () => {
+    const now = 1_800_000_000_000;
+    vi.stubEnv('SESSION_SECRET', 'c3'.repeat(32));
+    try {
+      const token = issueAdminSession(HASH, now);
+      expect(verifyAdminSession(token, HASH, now + 1000)).toBe(true);
+      expect(verifyAdminSession(token, HASH, now + 1000, 'c3'.repeat(32))).toBe(true);
+      expect(verifyAdminSession(token, HASH, now + 1000, '')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

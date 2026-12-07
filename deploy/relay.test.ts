@@ -71,7 +71,7 @@ describe('the voice relay on a box', () => {
   });
 
   it('waits for its config and firewall before anything can start it', () => {
-    const installed = at('apt-get install -y -q caddy coturn nftables');
+    const installed = at('install -y -q caddy coturn nftables');
     expect(at('ConditionPathExists=/etc/games-drawer/relay-ready')).toBeLessThan(installed);
     expect(at('ExecStartPre=+/usr/local/sbin/games-drawer-relay-firewall')).toBeLessThan(installed);
     expect(at('mv /etc/turnserver.conf.new')).toBeLessThan(at('> /etc/games-drawer/relay-ready'));
@@ -175,5 +175,34 @@ describe('the game server’s unit', () => {
   });
   it('has worker threads to spare when the shared disk stalls', () => {
     expect(unit.split('[Service]')[1]).toMatch(/^Environment=UV_THREADPOOL_SIZE=16$/m);
+  });
+});
+
+describe('the box’s packages and downloads', () => {
+  it('security updates never restart the game server (ending every table) or the relay', () => {
+    const rule = setup.split(`> /etc/needrestart/conf.d/games-drawer.conf <<'NEEDRESTART'\n`)[1].split('\nNEEDRESTART\n')[0];
+    const patterns = [...rule.matchAll(/^\$nrconf\{override_rc\}\{qr\((.+)\)\} = 0;$/gm)].map((m) => new RegExp(m[1]));
+    expect(patterns).toHaveLength(2);
+    const kept = (unit: string) => patterns.some((p) => p.test(unit));
+    for (const unit of ['games-drawer@a.service', 'games-drawer@d.service', 'coturn.service']) expect(kept(unit), unit).toBe(true);
+    for (const unit of ['caddy.service', 'ssh.service', 'games-drawer-journal-vacuum.service']) expect(kept(unit), unit).toBe(false);
+    // In place before this script's own installs.
+    expect(at("<<'NEEDRESTART'")).toBeLessThan(at('apt-get'));
+  });
+
+  it('waits for a new box’s own security updates rather than failing its setup', () => {
+    const calls = setup.split('\n').filter((l) => /\bapt-get\b/.test(l) && !l.trim().startsWith('#'));
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+    for (const l of calls) expect(l).toContain('apt-get -o DPkg::Lock::Timeout=600 ');
+    // apt-get update can't wait for its lock: only apt_update runs it, and it tries again.
+    expect(calls.filter((l) => l.includes(' update '))).toEqual(['  until apt-get -o DPkg::Lock::Timeout=600 update -q; do']);
+  });
+
+  it('leaves no release download behind in /tmp', () => {
+    const deployCmd = read('games-drawer-deploy');
+    const removed = deployCmd.indexOf('rm -rf "$tmp"\n');
+    expect(removed).toBeGreaterThan(deployCmd.indexOf('tar -xzf "$tmp/release.tar.gz"'));
+    // Not left to the EXIT trap: exec replaces the shell, so the trap never runs.
+    expect(removed).toBeLessThan(deployCmd.indexOf('exec /usr/local/bin/node'));
   });
 });

@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SLOTS, type FleetMap, type Slot } from './fleetMap';
+import { RETIRE_DEADLINE_MS } from './rollout';
 
 export type Role = 'candidate' | 'current' | 'retiring';
 
@@ -41,6 +42,8 @@ export interface Box {
   privateIp: string;
   publicIp: string;
   launchedAt: string;
+  /** When a retiring box was first told to retire (its gd:retiredAt tag, an ISO time). */
+  retiredAt?: string;
 }
 
 /** Minutes a retired box keeps passing players on before it may shut down (the front door's DNS settles well within this). */
@@ -48,6 +51,20 @@ export const RETIRE_GRACE_MINUTES = 15;
 /** Tries at telling an old box to retire once the new one has taken over, and the wait between them. */
 export const RETIRE_TRIES = 3;
 export const RETIRE_RETRY_MS = 20_000;
+/**
+ * A retiring box powers itself off within RETIRE_DEADLINE_MS of being told to retire. One still up
+ * half an hour after that has lost the job that powers it off (it rebooted while finishing its
+ * games, say). Its games have ended, because a drain lasts at most 3 hours and a rebooted box
+ * doesn't start its server again. The fleet tool removes it.
+ */
+export const RETIRE_OVERDUE_MS = RETIRE_DEADLINE_MS + 30 * 60_000;
+/**
+ * How long Systems Manager waits for a box to pick up a command. A box that is stopped or not
+ * answering never gets it, and the command ends (DeliveryTimedOut) after this minute. AWS's own
+ * default is an hour, longer than run() polls (20 minutes), so each command to such a box used to
+ * cost 20 minutes. Once started, a command may still run for 30 minutes.
+ */
+export const SEND_TIMEOUT_SECONDS = 60;
 /**
  * fleet.ts's exit code when the new release went live but an old box couldn't be told to retire.
  * deploy.sh doesn't roll that back (there's nothing to roll back): `fleet.ts retire` finishes it.
@@ -134,6 +151,8 @@ export interface Cloud {
   /** Run a shell command on a box through Systems Manager; throws if it fails. */
   run(box: Box, command: string): Promise<string>;
   setRole(box: Box, role: Role): void;
+  /** Tag a retiring box with the time it was first told to retire (gd:retiredAt). */
+  noteRetired(box: Box, at: string): void;
   terminate(box: Box): void;
   /** Point DNS names (A records in the domain's zone) at a box's public address. */
   pointAt(names: string[], ip: string): Promise<void>;
@@ -141,6 +160,7 @@ export interface Cloud {
   pointsTo(name: string): string | null;
   /** Wait until https://staging.<domain> answers with this release (the box is up, and so is its HTTPS). */
   waitForStaging(release: string): Promise<void>;
+  now(): number;
   sleep(ms: number): Promise<void>;
   log(msg: string): void;
 }
@@ -200,13 +220,49 @@ export class Fleet {
           box.role = 'retiring';
         }
         this.cloud.log((await this.cloud.run(box, `games-drawer-deploy ${box.release} retire ${RETIRE_GRACE_MINUTES}`)).trim());
-        return true;
+        break;
       } catch (err) {
         this.cloud.log(`Couldn't tell box ${box.slot} to retire (try ${attempt} of ${RETIRE_TRIES}): ${err instanceof Error ? err.message : err}`);
         if (attempt >= RETIRE_TRIES) return false;
         await this.cloud.sleep(RETIRE_RETRY_MS);
       }
     }
+    // The first time it took: the box set its deadline a moment ago, so it is off within
+    // RETIRE_DEADLINE_MS of this (unless it reboots; see removeOverdue). Noted after the command,
+    // never before, so a box that hasn't heard is never counted from too early. Only a backstop,
+    // so failing to note it doesn't fail the retire.
+    if (!box.retiredAt) {
+      const at = new Date(this.cloud.now()).toISOString();
+      try {
+        this.cloud.noteRetired(box, at);
+        box.retiredAt = at;
+      } catch (err) {
+        this.cloud.log(`Couldn't note when box ${box.slot} retired (${err instanceof Error ? err.message : err}). If it restarts before it shuts down, remove it by hand.`);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Remove retiring boxes still up long after they should have powered off (RETIRE_OVERDUE_MS),
+   * never one the site's names point at. Returns the boxes left.
+   */
+  private async removeOverdue(boxes: Box[]): Promise<Box[]> {
+    const now = this.cloud.now();
+    const overdue = boxes.filter((b) => b.role === 'retiring' && b.retiredAt && now - Date.parse(b.retiredAt) >= RETIRE_OVERDUE_MS);
+    if (!overdue.length) return boxes;
+    await this.moveNamesOff(overdue, currentBox(boxes));
+    const removed = new Set<string>();
+    for (const b of overdue) {
+      if (this.holdsFrontDoor(b)) {
+        this.cloud.log(`Box ${b.slot} (${b.release.slice(0, 7)}) should have shut down by now, but the site's names point at it: leaving it.`);
+        continue;
+      }
+      this.cloud.log(`Box ${b.slot} (${b.release.slice(0, 7)}) was told to retire at ${b.retiredAt} and is still up long after its deadline (did it restart?): removing it.`);
+      this.cloud.terminate(b);
+      removed.add(b.id);
+    }
+    return boxes.filter((b) => !removed.has(b.id));
   }
 
   /**
@@ -248,6 +304,7 @@ export class Fleet {
       this.cloud.terminate(b);
     }
     boxes = boxes.filter((b) => b.role !== 'candidate');
+    boxes = await this.removeOverdue(boxes);
     const { slot, evict } = chooseSlot(boxes);
     if (evict) {
       this.cloud.log(`Every slot is taken: box ${evict.slot} (${evict.release.slice(0, 7)}) stops now, ending any games still on it.`);
@@ -342,10 +399,11 @@ export class Fleet {
 
   /**
    * Tell old boxes, again, to finish their games and shut down: every retiring box, and any box
-   * marked current but the newest. Harmless for a box already doing so.
+   * marked current but the newest. Harmless for a box already doing so. A retiring box long past
+   * its deadline is removed instead (telling it again does nothing: it thinks it's finishing).
    */
   async retireOld() {
-    const boxes = this.cloud.boxes();
+    const boxes = await this.removeOverdue(this.cloud.boxes());
     const current = currentBox(boxes);
     const old = boxes.filter((b) => b.role === 'retiring' || (b.role === 'current' && b.id !== current?.id));
     if (!old.length) {
@@ -372,6 +430,14 @@ export class Fleet {
       // if that can't be checked or moved, this throws before removing it).
       if (candidate) {
         await this.moveNamesOff([candidate], current);
+        // With no box taking players, launch pointed the site's names here, and there's nowhere to
+        // move them. Removing the box would leave them on an address AWS hands to someone else. It
+        // stays, as launch keeps such a box: the next launch makes it the current box.
+        if (!current && this.holdsFrontDoor(candidate)) {
+          throw new Error(
+            `Box ${candidate.slot} (${release.slice(0, 7)}) stays: the site's names point at it and no other box takes players. Deploy a fixed release (the next launch keeps this box until that one goes live), or point the names elsewhere before removing it.`,
+          );
+        }
         this.cloud.terminate(candidate);
         this.cloud.log(`Rolled back: box ${candidate.slot} (${release.slice(0, 7)}) removed${current ? `; box ${current.slot} keeps everything` : ''}.`);
       } else this.cloud.log('No new box to roll back.');
@@ -404,6 +470,25 @@ function aws(args: string[]): unknown {
   return out.trim() ? JSON.parse(out) : null;
 }
 
+/** aws ssm send-command's arguments for one command on one box (see SEND_TIMEOUT_SECONDS). */
+export function sendCommandArgs(box: Box, command: string): string[] {
+  const params = JSON.stringify({ commands: [command], executionTimeout: ['1800'] });
+  return [
+    'ssm',
+    'send-command',
+    '--instance-ids',
+    box.id,
+    '--document-name',
+    'AWS-RunShellScript',
+    '--comment',
+    'games-drawer deploy',
+    '--timeout-seconds',
+    String(SEND_TIMEOUT_SECONDS),
+    '--parameters',
+    params,
+  ];
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 type Tagged = { Key: string; Value: string }[] | undefined;
 const tag = (tags: Tagged, key: string) => tags?.find((t) => t.Key === key)?.Value ?? '';
@@ -428,6 +513,7 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
     privateIp: i.PrivateIpAddress ?? '',
     publicIp: i.PublicIpAddress ?? '',
     launchedAt: i.LaunchTime,
+    retiredAt: tag(i.Tags, 'gd:retiredAt') || undefined,
   });
   const describe = (filters: string[]) => {
     const res = aws(['ec2', 'describe-instances', '--filters', ...filters]) as { Reservations: { Instances: Parameters<typeof toBox>[0][] }[] };
@@ -468,10 +554,7 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
       throw new Error(`Box ${id} never came online in Systems Manager.`);
     },
     async run(box, command) {
-      const params = JSON.stringify({ commands: [command], executionTimeout: ['1800'] });
-      const sent = aws(['ssm', 'send-command', '--instance-ids', box.id, '--document-name', 'AWS-RunShellScript', '--comment', 'games-drawer deploy', '--parameters', params]) as {
-        Command: { CommandId: string };
-      };
+      const sent = aws(sendCommandArgs(box, command)) as { Command: { CommandId: string } };
       const id = sent.Command.CommandId;
       for (let i = 0; i < 400; i++) {
         await sleep(3000);
@@ -489,6 +572,9 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
     },
     setRole(box, role) {
       aws(['ec2', 'create-tags', '--resources', box.id, '--tags', `Key=gd:role,Value=${role}`]);
+    },
+    noteRetired(box, at) {
+      aws(['ec2', 'create-tags', '--resources', box.id, '--tags', `Key=gd:retiredAt,Value=${at}`]);
     },
     terminate(box) {
       aws(['ec2', 'terminate-instances', '--instance-ids', box.id]);
@@ -524,6 +610,7 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
       }
       throw new Error(`${url} never answered with ${release.slice(0, 7)}.`);
     },
+    now: () => Date.now(),
     sleep,
     log: (msg) => console.log(msg),
   };
