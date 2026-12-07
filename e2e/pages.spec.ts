@@ -127,7 +127,7 @@ test('back at a table you just left: you’re told it’s yours, not that it’s
   const detail = page.locator('#join-detail');
   const join = page.getByRole('button', { name: 'Join with mic off' });
   await expect(title).toHaveText('You’re already at this table');
-  await expect(detail).toContainText('If you just closed it, this page lets you back in by itself');
+  await expect(detail).toContainText('If you just closed it, you can join again here in a moment');
   await expect(join).toBeHidden();
   // The page asks with this device's number (a header, never in the address).
   expect(device).toMatch(/^[0-9a-f]{32}$/);

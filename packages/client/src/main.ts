@@ -408,7 +408,7 @@ async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
       // One of the full table's people is you, on this device: usually a tab you've just closed
       // that the table hasn't noticed yet.
       title.textContent = 'You’re already at this table';
-      detail.textContent = 'It’s open in another tab or window on this device. If you just closed it, this page lets you back in by itself in a moment.';
+      detail.textContent = 'It’s open in another tab or window on this device. If you just closed it, you can join again here in a moment.';
       again(JOIN_REFRESH_HERE_MS);
       return;
     }
