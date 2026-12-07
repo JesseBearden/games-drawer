@@ -69,9 +69,6 @@ npm run -s admin-password   # make the admin page's password hash (see "Admin pa
 npm run dev:https   # dev server over https (needed for voice chat on phones)
 ```
 
-What to try by hand after a change (things the tests can't judge, like how it looks and feels on
-a real phone) is in [TESTING.md](TESTING.md).
-
 ## The look
 
 Everything is made of felt: pieces lie on the table in layers with real thickness and soft
