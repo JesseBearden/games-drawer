@@ -2,9 +2,11 @@ import './cardTable.css';
 import { DOMINO_SOUNDS, type SoundName } from './audio';
 import { type DominoesSeatView, type DominoesView, type GameServerMessage, type Move, type TileId } from '@tank/shared';
 import { bounds, clampCamera, feltOffset, fitBoard, ghostSpot, layoutSpots, limitsFor, pinchTo, tileSvg, zoomAround, type Camera, type TileSpot } from './dominoLayout';
+import { DOUBLE_TAP_MS, dropSpot, isFlick, onlyMove, type Box, type Sample } from './dominoPlace';
 import { focusForPad, type PadPress } from './gamepad';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
 import { nameHtml } from './html';
+import { seatFelts } from './felts';
 import { CardTable, stepCursor } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from './scoreSheet';
 import type { SafariGesture, ShellApi, View } from './views';
@@ -19,8 +21,40 @@ const ZOOM_UNIT = 64;
 const ZOOM_MIN_MAX = 1.6;
 /** Each tap of a controller's shoulder button. */
 const ZOOM_STEP = 1.5;
-/** A finger or mouse has to move this far (on screen) before it drags the board instead of tapping. */
+/** A finger or mouse has to move this far (on screen) before it drags the board, or a tile, instead of tapping. */
 const DRAG_SLOP = 8;
+/** A tile let go of this close to a spot (on screen) lands on it: held by its middle, it already covers it. */
+const DROP_REACH = 24;
+/** How far a picked tile is lifted in your hand (the design's px, as cardTable.css's .raised). */
+const RAISED = 12;
+/** A tile let go of, a drag that turned out to be a tap: the click that ends it isn't a tap on the tile (ms). */
+const NO_TAP_MS = 400;
+
+/**
+ * A finger (or the mouse) down on one of your tiles: a tap, until it moves; then a drag. Where it
+ * came down and where it's been since (on screen), to tell a flick from a drag; and how far the
+ * tile is moved from its place in your hand (the design's px).
+ */
+interface TilePress {
+  id: number;
+  tile: TileId;
+  el: HTMLElement;
+  x: number;
+  y: number;
+  touch: boolean;
+  dragging: boolean;
+  path: Sample[];
+  /** How far up a picked tile already was (the design's px: minus RAISED, or 0). */
+  lift: number;
+  dx: number;
+  dy: number;
+}
+
+/** A box on screen cut to what `clip` shows of it: null if nothing shows. */
+function cutTo(b: Box, clip: Box): Box | null {
+  const c = { left: Math.max(b.left, clip.left), top: Math.max(b.top, clip.top), right: Math.min(b.right, clip.right), bottom: Math.min(b.bottom, clip.bottom) };
+  return c.right > c.left && c.bottom > c.top ? c : null;
+}
 
 /** The board: the tiles' layer, in a window that reaches past it when zoomed, and the "+10" that floats up over it. */
 const BOARD_HTML = '<div class="dm-board"><div class="dm-window"><div class="dm-layout"></div></div><div class="dm-pop" hidden></div></div>';
@@ -92,7 +126,9 @@ const SEE_BOARD_HTML = '<button class="pc-btn pc-btn-plain" data-act="board" typ
  * designs, scaled to fit the screen, with the same tags, Scores and place for your hand. The
  * middle is the board: the line bends at the table's edges and shrinks to fit, and it zooms and
  * drags. Tap a tile to see where it can go, then tap the spot on the board (tapping the tile
- * again puts it back).
+ * again puts it back), or drag the tile onto its spot. A tile with only one spot also plays there
+ * with a double-tap (or double-click), or on a touch screen a flick toward the board
+ * (dominoPlace.ts).
  */
 export class DominoesTable implements View {
   readonly landscape = false;
@@ -127,6 +163,17 @@ export class DominoesTable implements View {
   private dragging = false;
   /** Right after a drag or pinch, the click it ends with isn't a tap. */
   private noClickUntil = 0;
+  /** A finger (or the mouse) down on one of your tiles. */
+  private press: TilePress | null = null;
+  /** The tile you're dragging, and the spot it would land on now (its line's id). */
+  private held: TileId | null = null;
+  private dragOver: string | null = null;
+  /** A tile a drag or a flick sent to the board, lying on its spot until the table says it's there. */
+  private thrown: TileId | null = null;
+  /** Right after a drag in your hand, the click it ends with isn't a tap on the tile. */
+  private noTapUntil = 0;
+  /** The last tap on one of your tiles: another on it soon after is a double-tap. */
+  private lastTap: { tile: TileId; at: number } | null = null;
   /**
    * The table every card game shares (cardTable.ts): the board in the middle, Draw a tile under
    * the line, and the Ends add up to chip on the table.
@@ -158,6 +205,14 @@ export class DominoesTable implements View {
     board.addEventListener('gesturechange', this.onGestureChange);
     board.addEventListener('gestureend', this.onGestureEnd);
     this.observer.observe(board);
+    // Your tiles: a tap picks one, a drag carries it to its spot, a flick throws it to its one spot.
+    const hand = this.hand();
+    hand.addEventListener('pointerdown', this.onTileDown);
+    hand.addEventListener('pointermove', this.onTileMove);
+    hand.addEventListener('pointerup', this.onTileUp);
+    hand.addEventListener('pointercancel', this.onTileCancel);
+    // (iPhones sometimes never send the finger lifting; losing the pointer ends the drag too.)
+    hand.addEventListener('lostpointercapture', this.onTileCancel);
     shell.sfx.preloadSounds([...DOMINO_SOUNDS, 'yourTurn', 'handEnd']);
   }
 
@@ -188,6 +243,14 @@ export class DominoesTable implements View {
     if (!prev || prev.phase !== m.view.phase) this.boardPeek = false;
     // A new hand starts with the whole (empty) board in view.
     if (!prev || prev.hand !== m.view.hand) this.zoom = 1;
+    // A tile sent to the board has gone from your hand by now; if it hasn't (the table said no),
+    // it slides back.
+    if (this.thrown) {
+      const el = this.tileEl(this.thrown);
+      if (el) el.style.transform = '';
+      this.thrown = null;
+    }
+    if (this.held && !(m.view.tiles.includes(this.held) && m.view.turn === m.view.seat)) this.dropHeld();
     if (this.selected && !m.view.tiles.includes(this.selected)) this.selected = null;
     if (m.view.turn !== m.view.seat) this.ghostIndex = -1;
     this.sounds(prev, m.view);
@@ -246,7 +309,17 @@ export class DominoesTable implements View {
       hand,
       v.tiles.map((t) => {
         const playable = v.moves.some((m) => m.tile === t);
-        const cls = ['dm-tile', 'dm-mine', myTurn ? (playable ? 'legal' : 'illegal') : '', this.selected === t ? 'raised' : '', this.cursor === t ? 'pad-cursor' : ''].filter(Boolean).join(' ');
+        const cls = [
+          'dm-tile',
+          'dm-mine',
+          myTurn ? (playable ? 'legal' : 'illegal') : '',
+          this.selected === t ? 'raised' : '',
+          this.cursor === t ? 'pad-cursor' : '',
+          this.held === t ? 'dm-held' : '',
+          this.thrown === t ? 'dm-thrown' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
         return {
           key: t,
           className: cls,
@@ -286,6 +359,8 @@ export class DominoesTable implements View {
       return `left:${ox + s.x * unit - tw / 2}px;top:${oy + s.y * unit - th / 2}px;width:${tw}px;height:${th}px`;
     };
     const last = v.lastPlay?.tile;
+    // The tile just played has an edge of its player's own felt (cards.css), like their tag.
+    const lastBy = v.lastPlay ? `;--by:var(--${seatFelts(v.seats)[v.lastPlay.seat]})` : '';
     // Drawn from the top of the table down, so each tile's shadow (which falls downward) tucks
     // under the tile below it, as if they lay flat side by side. In play order, a line growing
     // up drew each new tile over the last one, shadow and all (user, 2026-11-20).
@@ -294,13 +369,13 @@ export class DominoesTable implements View {
       // (Keyed by how it lies too: the board re-folds when its room changes.)
       key: `${s.tile} ${s.first} ${s.second} ${s.horizontal}`,
       className: `dm-tile dm-placed${s.tile === last ? ' dm-last' : ''}`,
-      style: placeStyle(s),
+      style: placeStyle(s) + (s.tile === last ? lastBy : ''),
       make: () => `<div>${tileSvg(s.first, s.second, s.horizontal)}</div>`,
     }));
     ghosts.forEach((g, i) =>
       items.push({
         key: `spot ${g.move.arm} ${g.spot.first} ${g.spot.second} ${g.spot.horizontal}`,
-        className: `dm-ghost${g.spot.horizontal ? ' h' : ''}${i === this.ghostIndex ? ' pad-cursor' : ''}`,
+        className: `dm-ghost${g.spot.horizontal ? ' h' : ''}${i === this.ghostIndex ? ' pad-cursor' : ''}${g.move.arm === this.dragOver ? ' dm-over' : ''}`,
         style: placeStyle(g.spot),
         make: () => `<button type="button" data-arm="${g.move.arm}" aria-label="Play here">${tileSvg(g.spot.first, g.spot.second, g.spot.horizontal)}</button>`,
       }),
@@ -373,8 +448,9 @@ export class DominoesTable implements View {
     layout.style.transform = zoomed ? `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})` : '';
     layout.style.setProperty('--dm-zoom', String(this.zoom));
     board.classList.toggle('zoomed', zoomed);
-    // Zoomed tiles carry on sideways past the board, out to the screen's edges (under the side
-    // tags), and fade there. (On screen, so in the design's px that's divided by the scale.)
+    // On a phone, zoomed tiles carry on sideways past the board, out to the screen's edges (under
+    // the side tags), and fade there; on tablets and computers they stay inside the board
+    // (cardTable.css). (On screen, so in the design's px that's divided by the scale.)
     if (zoomed) {
       const s = this.scale();
       const b = board.getBoundingClientRect();
@@ -569,10 +645,11 @@ export class DominoesTable implements View {
     if (prev.phase !== v.phase && (v.phase === 'handEnd' || v.phase === 'gameOver')) play(v.phase === 'gameOver' && v.seat !== null && v.winners.includes(v.seat) ? 'win' : 'handEnd');
   }
 
-  /** A "+10" that floats up over the board when someone scores. */
+  /** A "+10" that floats up over the board when someone scores, in the scorer's own felt (like their tag). */
   private popPoints(points: number, seat: number) {
     const pop = this.q('.dm-pop');
     pop.textContent = `${seat === this.view?.seat ? 'You' : this.view!.seats[seat].name} +${points}`;
+    pop.dataset.felt = seatFelts(this.view!.seats)[seat];
     pop.hidden = false;
     pop.classList.remove('go');
     void pop.offsetWidth;
@@ -613,8 +690,166 @@ export class DominoesTable implements View {
     const ghost = t.closest<HTMLElement>('.dm-ghost');
     if (ghost && this.selected) return this.play(this.selected, ghost.dataset.arm!);
     const tile = t.closest<HTMLElement>('.dm-mine')?.dataset.tile;
-    if (tile) this.tapTile(tile);
+    // (The end of a drag in your hand isn't a tap on the tile either.)
+    if (tile && performance.now() >= this.noTapUntil) this.tapOrDoubleTap(tile);
   };
+
+  /**
+   * A tap on one of your tiles. A second tap on it soon after is a double-tap: a tile with only
+   * one spot plays there (the first tap has picked it, so the second mustn't just put it back). A
+   * tile with more than one spot goes back down, as with any second tap.
+   */
+  private tapOrDoubleTap(tile: TileId) {
+    const now = performance.now();
+    const double = this.lastTap?.tile === tile && now - this.lastTap.at < DOUBLE_TAP_MS;
+    // (A third tap starts again: it's a tap, not another double.)
+    this.lastTap = double ? null : { tile, at: now };
+    const only = double && this.canPlay(tile) ? onlyMove(this.view!.moves, tile) : null;
+    if (only) return this.play(tile, only.arm);
+    this.tapTile(tile);
+  }
+
+  /** Whether you can play this tile now: your turn, nothing on its way, and it fits somewhere. */
+  private canPlay(tile: TileId) {
+    const v = this.view;
+    return !!v && v.seat !== null && !this.pending && this.myTurn() && v.moves.some((m) => m.tile === tile);
+  }
+
+  private tileEl(tile: TileId) {
+    return this.el.querySelector<HTMLElement>(`.ct-hand .dm-mine[data-tile="${tile}"]`);
+  }
+
+  // ------------------------------------------------------------------ dragging and flicking your tiles
+
+  private onTileDown = (e: PointerEvent) => {
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>('.dm-mine');
+    const tile = el?.dataset.tile;
+    if (!el || !tile) return;
+    this.press = {
+      id: e.pointerId,
+      tile,
+      el,
+      x: e.clientX,
+      y: e.clientY,
+      touch: e.pointerType !== 'mouse',
+      dragging: false,
+      path: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }],
+      // (A picked tile starts lifted.)
+      lift: this.selected === tile ? -RAISED : 0,
+      dx: 0,
+      dy: 0,
+    };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer may already be gone.
+    }
+  };
+
+  private onTileMove = (e: PointerEvent) => {
+    const p = this.press;
+    if (!p || e.pointerId !== p.id) return;
+    // Where it's been: where it came down, and the last moment or so (all a flick needs).
+    p.path.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
+    while (p.path.length > 2 && e.timeStamp - p.path[1].t > 250) p.path.splice(1, 1);
+    if (!p.dragging) {
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_SLOP) return;
+      // It moved, so it isn't a tap. Only a tile you can play now comes up off the hand with it,
+      // picked, its spots showing.
+      p.dragging = true;
+      if (!this.canPlay(p.tile)) return;
+      this.held = p.tile;
+      this.selected = p.tile;
+      this.ghostIndex = -1;
+      this.render();
+    }
+    if (this.held !== p.tile) return;
+    // It follows the pointer exactly (on screen; the hand is in the design's px, scaled), from
+    // where it was when the pointer came down.
+    const s = this.scale();
+    p.dx = (e.clientX - p.x) / s;
+    p.dy = p.lift + (e.clientY - p.y) / s;
+    p.el.style.transform = `translate(${p.dx}px, ${p.dy}px)`;
+    const over = this.spotUnder(e.clientX, e.clientY);
+    if (over !== this.dragOver) {
+      this.dragOver = over;
+      this.renderBoard();
+    }
+  };
+
+  private onTileUp = (e: PointerEvent) => {
+    const p = this.press;
+    if (!p || e.pointerId !== p.id) return;
+    this.press = null;
+    if (!p.dragging) return; // A tap: the click that follows it does the rest.
+    this.noTapUntil = performance.now() + NO_TAP_MS;
+    if (this.held !== p.tile) return;
+    p.path.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
+    // Let go on (or near) a spot, it goes there; flicked toward the board, it goes to its one spot.
+    const arm = this.spotUnder(e.clientX, e.clientY) ?? this.flickedTo(p);
+    if (arm && this.canPlay(p.tile)) {
+      this.held = null;
+      this.dragOver = null;
+      this.throwTo(p, arm);
+      this.play(p.tile, arm);
+      return;
+    }
+    // Anywhere else: it slides back into your hand, still picked, its spots still showing.
+    this.dropHeld();
+  };
+
+  private onTileCancel = (e: PointerEvent) => {
+    const p = this.press;
+    if (!p || e.pointerId !== p.id) return;
+    this.press = null;
+    if (p.dragging) this.noTapUntil = performance.now() + NO_TAP_MS;
+    if (this.held === p.tile) this.dropHeld();
+  };
+
+  /** The tile you were dragging goes back into your hand. */
+  private dropHeld() {
+    const tile = this.held;
+    this.held = null;
+    this.dragOver = null;
+    const el = tile && this.tileEl(tile);
+    if (el) el.style.transform = '';
+    this.render();
+  }
+
+  /** The spot (its line's id) a tile let go of at (x, y) on screen would land on: only where the board shows it. */
+  private spotUnder(x: number, y: number): string | null {
+    const board = this.board();
+    const shows = (board.querySelector('.dm-window') ?? board).getBoundingClientRect();
+    const ghosts = [...board.querySelectorAll<HTMLElement>('.dm-ghost')];
+    const i = dropSpot({ x, y }, ghosts.map((g) => cutTo(g.getBoundingClientRect(), shows)), DROP_REACH);
+    return i < 0 ? null : ghosts[i].dataset.arm!;
+  }
+
+  /** On a touch screen, a tile with one spot flicked toward it goes there: that spot's line, or null. */
+  private flickedTo(p: TilePress): string | null {
+    const only = p.touch && this.view ? onlyMove(this.view.moves, p.tile) : null;
+    if (!only) return null;
+    const ghost = this.board().querySelector<HTMLElement>(`.dm-ghost[data-arm="${only.arm}"]`);
+    const r = (ghost ?? this.board()).getBoundingClientRect();
+    return isFlick(p.path, { x: r.left + r.width / 2, y: r.top + r.height / 2 }) ? only.arm : null;
+  }
+
+  /** A tile let go of on its spot, or flicked to it: it slides the rest of the way and lies there until the table has it. */
+  private throwTo(p: TilePress, arm: string) {
+    const ghost = this.board().querySelector<HTMLElement>(`.dm-ghost[data-arm="${arm}"]`);
+    // (Held, it followed the pointer with no easing; thrown, it glides: cardTable.css.)
+    this.thrown = p.tile;
+    this.renderHand(this.myTurn());
+    if (!ghost) return;
+    // Its middle onto the spot's middle (on screen, so divided by the scale for the design's px).
+    const g = ghost.getBoundingClientRect();
+    const t = p.el.getBoundingClientRect();
+    const s = this.scale();
+    p.dx += (g.left + g.width / 2 - (t.left + t.width / 2)) / s;
+    p.dy += (g.top + g.height / 2 - (t.top + t.height / 2)) / s;
+    p.el.style.transform = `translate(${p.dx}px, ${p.dy}px)`;
+  }
 
   /** The Scores button: during a hand it opens the scores; between hands it flips between them and the board. */
   private toggleScores() {
@@ -765,6 +1000,12 @@ export class DominoesTable implements View {
     board.removeEventListener('gesturestart', this.onGestureStart);
     board.removeEventListener('gesturechange', this.onGestureChange);
     board.removeEventListener('gestureend', this.onGestureEnd);
+    const hand = this.hand();
+    hand.removeEventListener('pointerdown', this.onTileDown);
+    hand.removeEventListener('pointermove', this.onTileMove);
+    hand.removeEventListener('pointerup', this.onTileUp);
+    hand.removeEventListener('pointercancel', this.onTileCancel);
+    hand.removeEventListener('lostpointercapture', this.onTileCancel);
     this.table.dispose();
   }
 }

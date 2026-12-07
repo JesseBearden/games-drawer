@@ -2,12 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DominoesView } from '@tank/shared';
 
-vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
+vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: vi.fn() }));
 vi.mock('../src/dominoLayout', async (original) => {
   const real = await original<typeof import('../src/dominoLayout')>();
   return { ...real, limitsFor: vi.fn(real.limitsFor), fitBoard: vi.fn(real.fitBoard) };
 });
 
+import { syncKeyed } from '../src/dom';
 import { fitBoard, limitsFor } from '../src/dominoLayout';
 import { DominoesTable, drawLabel, endsChipHtml, hasBoneyard, resultHtml, seatLine, statusHtml } from '../src/dominoesView';
 
@@ -145,6 +146,10 @@ function part(sel: string): ReturnType<typeof element> {
 
 interface Inside {
   view: object | null;
+  shell: { sendGame: ReturnType<typeof vi.fn>; toast: ReturnType<typeof vi.fn> };
+  selected: string | null;
+  render(): void;
+  onClick(e: object): void;
   table: { stage: { scale: number } };
   pointers: Map<number, object>;
   zoom: number;
@@ -160,7 +165,7 @@ interface Inside {
 }
 
 function make() {
-  const table = new DominoesTable({ sfx: { preloadSounds() {} }, play() {} } as never);
+  const table = new DominoesTable({ sfx: { preloadSounds() {} }, play() {}, sendGame: vi.fn(), toast: vi.fn() } as never);
   // Reaching in: these are the screen's own parts, driven as its messages and pointers would.
   const t = table as unknown as Inside;
   t.table.stage.scale = scale;
@@ -185,12 +190,14 @@ beforeEach(() => {
   scale = 1;
   vi.mocked(limitsFor).mockClear();
   vi.mocked(fitBoard).mockClear();
+  vi.mocked(syncKeyed).mockClear();
   vi.stubGlobal('document', { getElementById: () => element(), querySelector: () => null });
   vi.stubGlobal('window', { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), devicePixelRatio: 1 });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -306,6 +313,82 @@ describe('the Dominoes board on the card table', () => {
     expect(part('.dm-pop').hidden).toBe(false);
     vi.advanceTimersByTime(1000);
     expect(part('.dm-pop').hidden).toBe(true);
+    t.dispose();
+  });
+});
+
+describe('playing a tile from your hand', () => {
+  /** You, tapping your tile at `at` ms. */
+  const tap = (t: Inside, tile: string, at: number) => {
+    vi.spyOn(performance, 'now').mockReturnValue(at);
+    t.onClick({ target: { closest: (sel: string) => (sel === '.dm-mine' ? { dataset: { tile } } : null) } });
+  };
+  function playing(more: Partial<DominoesView> = {}) {
+    const t = make();
+    t.render = vi.fn();
+    t.view = view(more);
+    return t;
+  }
+
+  it('a double-tap (or double-click) on a tile with one spot plays it there', () => {
+    const t = playing();
+    tap(t, '2-5', 1000);
+    expect(t.selected).toBe('2-5');
+    tap(t, '2-5', 1300);
+    expect(t.shell.sendGame).toHaveBeenCalledWith({ t: 'place', tile: '2-5', arm: 'e' });
+    t.dispose();
+  });
+
+  it('a double-tap on a tile with two spots puts it back, like any second tap', () => {
+    const t = playing({ moves: [{ tile: '2-5', arm: 'e' }, { tile: '2-5', arm: 'w' }] });
+    tap(t, '2-5', 1000);
+    tap(t, '2-5', 1300);
+    expect(t.selected).toBeNull();
+    expect(t.shell.sendGame).not.toHaveBeenCalled();
+    t.dispose();
+  });
+
+  it('two taps a moment apart pick the tile and put it back', () => {
+    const t = playing();
+    tap(t, '2-5', 1000);
+    tap(t, '2-5', 1600);
+    expect(t.selected).toBeNull();
+    expect(t.shell.sendGame).not.toHaveBeenCalled();
+    t.dispose();
+  });
+
+  it('a double-tap when it isn’t your turn plays nothing', () => {
+    const t = playing({ turn: 1, moves: [] });
+    tap(t, '2-5', 1000);
+    tap(t, '2-5', 1300);
+    expect(t.shell.sendGame).not.toHaveBeenCalled();
+    t.dispose();
+  });
+
+  it('a "+10" is in the scorer’s own felt, like their tag', () => {
+    const t = make();
+    t.view = view({ seats: [seat('Dot'), seat('Wendy', { color: 1 }), seat('Sam', { color: 2 }), seat('Robo-Bob', { bot: true })] });
+    t.popPoints(10, 1);
+    expect(part('.dm-pop').dataset).toEqual({ felt: 'lilac' });
+    // A computer's is the felt its tag has: the first nobody here has.
+    t.popPoints(15, 3);
+    expect(part('.dm-pop').dataset).toEqual({ felt: 'mint' });
+    t.dispose();
+  });
+
+  it('the tile just played has an edge of its player’s own felt', () => {
+    const t = make();
+    t.view = view({
+      seats: [seat('Dot'), seat('Wendy', { color: 1 }), seat('Sam', { color: 2 }), seat('Robo-Bob', { bot: true })],
+      layout: { root: { tile: '2-5', inner: 2, outer: 5, seat: 1 }, arms: [{ id: 'e', from: 'root', tiles: [] }, { id: 'w', from: 'root', tiles: [] }], spinner: null },
+      tiles: ['1-3', '5-6'],
+      moves: [{ tile: '5-6', arm: 'e' }],
+      lastPlay: { seat: 1, tile: '2-5', arm: 'e', points: 0 },
+    });
+    t.renderBoard();
+    const items = vi.mocked(syncKeyed).mock.lastCall![1];
+    const last = items.find((i) => i.className.includes('dm-last'))!;
+    expect(last.style).toMatch(/;--by:var\(--lilac\)$/);
     t.dispose();
   });
 });

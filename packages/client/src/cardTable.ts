@@ -74,7 +74,8 @@ export function designPoint(box: { left: number; top: number }, clientX: number,
  * that size and scales it (2D only, nothing that would make the browser stretch a stored picture
  * of it, so words stay sharp when it's scaled up). Centred across, with felt either side; height to
  * spare is felt too, spread through the design (--extra, in the design's px: cardTable.css puts
- * half of it above the middle of the table and half below it, as Mahjong does).
+ * half of it above the middle of the table and half below it, as Mahjong does). The felt either
+ * side is --beside (the design's px, on each side): Dominoes' board and side tags spread into it.
  */
 export class CardStage {
   /** Screen px per px of the design. */
@@ -110,6 +111,7 @@ export class CardStage {
     st.height = `${d.h + extra}px`;
     st.transform = `translate(${x}px, 0px) scale(${s})`;
     st.setProperty('--extra', `${extra}px`);
+    st.setProperty('--beside', `${Math.max(0, (w / s - d.w) / 2)}px`);
     const changed = this.design !== d;
     this.design = d;
     this.scale = s;

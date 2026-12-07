@@ -62,7 +62,7 @@ test('Dominoes in a private room: pick a tile and play it where it glows', async
   expect(errors).toEqual([]);
 });
 
-test('the board zooms with the mouse wheel; you play by tapping the spot, not the tile again', async ({ page }) => {
+test('the board zooms with the mouse wheel; you play by tapping the spot, and tapping the tile again a moment later puts it back', async ({ page }) => {
   test.setTimeout(90_000);
   const errors = watchErrors(page);
   await createRoom(page, 'Dot', 'dominoes');
@@ -70,7 +70,8 @@ test('the board zooms with the mouse wheel; you play by tapping the spot, not th
   await expect(view.locator('.dm-mine')).toHaveCount(7);
   // No zoom buttons: pinch on a phone or tablet, the mouse wheel on a computer.
   await expect(view.locator('[data-zoom]')).toHaveCount(0);
-  // Our first play: tapping the picked tile again puts it back; tapping its spot plays it.
+  // Our first play: tapping the picked tile again a moment later puts it back (two taps close
+  // together on a tile with one spot are a double-tap, which plays it); tapping its spot plays it.
   const status = view.locator('.ct-status');
   const deadline = Date.now() + 60_000;
   while ((await view.locator('.dm-mine').count()) === 7 && Date.now() < deadline) {
@@ -83,10 +84,12 @@ test('the board zooms with the mouse wheel; you play by tapping the spot, not th
       await expect(view.locator('.dm-ghost').first()).toBeVisible();
       // Whose turn it is shows on the yellow tag and where it goes on the board: no line of text.
       await expect(status).toBeHidden();
+      await page.waitForTimeout(600);
       await mine.click();
       await expect(mine).not.toHaveClass(/raised/);
       await expect(view.locator('.dm-ghost')).toHaveCount(0);
       await expect(status).toBeHidden();
+      await page.waitForTimeout(600);
       await mine.click();
       await view.locator('.dm-ghost').first().click();
       await expect(view.locator('.dm-mine')).toHaveCount(6);
@@ -270,7 +273,8 @@ async function showHand(page: Page, opts: { two?: boolean } = {}) {
       moves: movesFor(round.layout, tiles),
       mustDraw: false,
       turn: me,
-      lastPlay: round.lastPlay,
+      // (Played by the player on your left, so we know whose felt its edge is.)
+      lastPlay: round.lastPlay && { ...round.lastPlay, seat: (me + 1) % 4 },
       result: null,
     };
   };
@@ -352,17 +356,48 @@ test('Dominoes is a fixed design scaled to the window, with no words under Note'
   await expectFits(page);
   // A long name fits your tag on one line here.
   expect(await page.locator(`${VIEW} .ct-pos-0 .ct-nm`).evaluate((el) => el.scrollWidth <= el.clientWidth && !el.classList.contains('ct-two'))).toBe(true);
-  // A laptop, as big as the design goes; a tablet held upright; a window too narrow for the
-  // large design at full size, which gets the upright phone's, bigger.
+  // The tile just played has an edge of its player's own felt, as their tag has.
+  const edge = await page.locator(VIEW).evaluate((v) => {
+    const probe = document.createElement('i');
+    v.querySelector('.ct-pos-1')!.append(probe);
+    probe.style.color = 'var(--own)';
+    const own = getComputedStyle(probe).color;
+    probe.remove();
+    return { own, stroke: getComputedStyle(v.querySelector('.dm-placed.dm-last .dm-face')!).stroke };
+  });
+  expect(edge.stroke).toBe(edge.own);
+  // A laptop, as big as the design goes; a tablet held upright and sideways; a window too narrow
+  // for the large design at full size, which gets the upright phone's, bigger; a big monitor.
   for (const [w, h, design] of [
     [1280, 800, 'large-sideways'],
     [834, 1112, 'large-upright'],
+    [768, 1024, 'large-upright'],
+    [1024, 768, 'large-sideways'],
     [600, 640, 'small-upright'],
+    [2560, 1300, 'large-upright'],
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
+    // (Messages come back beside the table on a wider window: shut them again.)
+    if (await collapse.isVisible()) await collapse.click();
     await expect(stage).toHaveAttribute('data-design', design);
     await expectFits(page);
   }
+  // On the big monitor, wider than the table: the side players' tags go out near the window's
+  // edges, 12 of the design's px in, and the board takes the width between them (user,
+  // 2026-12-06), clear of them (expectFits).
+  const spread = await page.locator(VIEW).evaluate((v) => {
+    const s = new DOMMatrix(getComputedStyle(v.querySelector('.ct-stage')!).transform).a;
+    const box = (sel: string) => v.querySelector(sel)!.getBoundingClientRect();
+    const [room, left, right, board] = [v.getBoundingClientRect(), box('.ct-pos-1'), box('.ct-pos-3'), box('.dm-board')];
+    return { left: (left.left - room.left) / s, right: (room.right - right.right) / s, gapL: (board.left - left.right) / s, gapR: (right.left - board.right) / s, thick: left.width / s };
+  });
+  expect(spread.left).toBeCloseTo(12, 0);
+  expect(spread.right).toBeCloseTo(12, 0);
+  expect(spread.thick).toBeCloseTo(40, 0);
+  expect(spread.gapL).toBeGreaterThan(0);
+  expect(spread.gapL).toBeLessThan(12);
+  expect(spread.gapR).toBeGreaterThan(0);
+  expect(spread.gapR).toBeLessThan(12);
 });
 
 test('Dominoes on a table scaled up: the board zooms round the pointer, drags with it, and a tile goes where you tap', async ({ page, isMobile }) => {
@@ -404,6 +439,14 @@ test('Dominoes on a table scaled up: the board zooms round the pointer, drags wi
   await expect.poll(zoomOf).toBeGreaterThan(1.3);
   await page.waitForTimeout(100);
   const zoom = await zoomOf();
+  // On a tablet or computer the zoomed board stays inside its own edges (a phone's reaches under
+  // the side tags).
+  const inside = await view.evaluate((v) => {
+    const w = v.querySelector('.dm-window')!.getBoundingClientRect();
+    const b = v.querySelector('.dm-board')!.getBoundingClientRect();
+    return w.left >= b.left - 0.5 && w.right <= b.right + 0.5 && w.top >= b.top - 0.5 && w.bottom <= b.bottom + 0.5;
+  });
+  expect(inside).toBe(true);
   const after = await centres();
   after.forEach(([x, y], i) => {
     expect(Math.abs(x - (at.x + zoom * (before[i][0] - at.x)))).toBeLessThan(1.5);
@@ -440,5 +483,140 @@ test('Dominoes on a table scaled up: the board zooms round the pointer, drags wi
     expect(Math.abs(last.x + last.width / 2 - (g.x + g.width / 2))).toBeLessThan(1.5);
     expect(Math.abs(last.y + last.height / 2 - (g.y + g.height / 2))).toBeLessThan(1.5);
   }
+  expect(errors).toEqual([]);
+});
+
+// ------------------------------------------------------------------ dragging, double-tapping and flicking a tile
+
+/**
+ * Waits for our turn and finds a tile with only one spot to go to (picking each to see, then
+ * putting it back, a moment between taps so they aren't a double-tap). If every tile has two
+ * spots, plays one and waits for the next turn. Gives the tile and where its spot shows while it's
+ * picked; null if the hand ends first.
+ */
+async function oneSpotTile(page: Page, until: number): Promise<{ tile: string; spot: { x: number; y: number } } | null> {
+  const view = page.locator(VIEW);
+  while (Date.now() < until) {
+    if (await view.locator('.ht-overlay:not([hidden])').count()) return null;
+    const tiles = await view.locator('.ct-hand.my-turn .dm-mine.legal').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tile!));
+    for (const tile of tiles) {
+      const mine = view.locator(`.dm-mine[data-tile="${tile}"]`);
+      await mine.click();
+      await expect(view.locator('.dm-ghost').first()).toBeVisible();
+      await page.waitForTimeout(300);
+      const spots = await view.locator('.dm-ghost').count();
+      const g = (await view.locator('.dm-ghost').first().boundingBox())!;
+      await page.waitForTimeout(300);
+      await mine.click();
+      await expect(view.locator('.dm-ghost')).toHaveCount(0);
+      await page.waitForTimeout(600);
+      if (spots === 1) return { tile, spot: { x: g.x + g.width / 2, y: g.y + g.height / 2 } };
+    }
+    if (tiles.length) {
+      const placed = await view.locator('.dm-placed').count();
+      await view.locator(`.dm-mine[data-tile="${tiles[0]}"]`).click();
+      await view.locator('.dm-ghost').first().click();
+      await expect.poll(() => view.locator('.dm-placed').count()).toBeGreaterThan(placed);
+    }
+    await page.waitForTimeout(250);
+  }
+  return null;
+}
+
+test('Dominoes: drag a tile onto its spot; let go anywhere else and it goes back to your hand', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a mouse');
+  test.setTimeout(90_000);
+  const errors = watchErrors(page);
+  await createRoom(page, 'Dot', 'dominoes');
+  const collapse = page.locator('#chat-collapse');
+  if (await collapse.isVisible()) await collapse.click();
+  const view = page.locator(VIEW);
+  const legal = view.locator('.ct-hand.my-turn .dm-mine.legal');
+  await expect(legal.first()).toBeVisible({ timeout: 60_000 });
+  const tile = (await legal.first().getAttribute('data-tile'))!;
+  const mine = view.locator(`.dm-mine[data-tile="${tile}"]`);
+  const middle = async () => {
+    const b = (await mine.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+
+  // Picked up, then let go where it was: it's back in your hand, picked, its spots showing.
+  let from = await middle();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y - 40, { steps: 5 });
+  await expect(mine).toHaveClass(/dm-held/);
+  await expect(view.locator('.dm-ghost').first()).toBeVisible();
+  await page.mouse.move(from.x, from.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(mine).not.toHaveClass(/dm-held/);
+  // (And the click that ends the drag doesn't put it down.)
+  await page.waitForTimeout(300);
+  await expect(mine).toHaveClass(/raised/);
+  await expect(view.locator('.dm-mine')).toHaveCount(7);
+
+  // Carried to its spot: it follows the pointer, the spot shows it's there, and it goes there.
+  await page.waitForTimeout(500);
+  from = await middle();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y - 30, { steps: 3 });
+  const ghost = view.locator('.dm-ghost').first();
+  const arm = (await ghost.getAttribute('data-arm'))!;
+  const g = (await ghost.boundingBox())!;
+  const to = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await expect(view.locator(`.dm-ghost[data-arm="${arm}"]`)).toHaveClass(/dm-over/);
+  const held = await middle();
+  expect(Math.abs(held.x - to.x)).toBeLessThan(3);
+  expect(Math.abs(held.y - to.y)).toBeLessThan(3);
+  await page.mouse.up();
+  await expect(view.locator('.dm-mine')).toHaveCount(6);
+  await expect(view.locator('.dm-placed').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Dominoes: double-click a tile with only one spot and it goes there', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a mouse');
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await createRoom(page, 'Dot', 'dominoes');
+  const view = page.locator(VIEW);
+  await expect(view.locator('.dm-mine')).toHaveCount(7);
+  const found = await oneSpotTile(page, Date.now() + 90_000);
+  expect(found, 'a tile with one spot, before the hand ended').not.toBeNull();
+  const count = await view.locator('.dm-mine').count();
+  await view.locator(`.dm-mine[data-tile="${found!.tile}"]`).dblclick();
+  await expect(view.locator('.dm-mine')).toHaveCount(count - 1);
+  await expect(view.locator(`.dm-mine[data-tile="${found!.tile}"]`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Dominoes on a touch screen: flick a tile with only one spot toward the board and it goes there', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a touch screen');
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await createRoom(page, 'Pip', 'dominoes');
+  const view = page.locator(VIEW);
+  await expect(view.locator('.dm-mine')).toHaveCount(7);
+  const found = await oneSpotTile(page, Date.now() + 90_000);
+  expect(found, 'a tile with one spot, before the hand ended').not.toBeNull();
+  const { tile, spot } = found!;
+  const mine = view.locator(`.dm-mine[data-tile="${tile}"]`);
+  const count = await view.locator('.dm-mine').count();
+  const b = (await mine.boundingBox())!;
+  const from = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  // A quick throw of 60 px toward its spot, let go well short of it (so it's the throw that
+  // plays it, not being let go of on the spot).
+  const len = Math.hypot(spot.x - from.x, spot.y - from.y);
+  expect(len).toBeGreaterThan(130);
+  const step = { x: ((spot.x - from.x) / len) * 10, y: ((spot.y - from.y) / len) * 10 };
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', from.x, from.y);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', from.x + step.x * i, from.y + step.y * i);
+  await touch('touchEnd');
+  await expect(view.locator('.dm-mine')).toHaveCount(count - 1);
+  await expect(mine).toHaveCount(0);
   expect(errors).toEqual([]);
 });

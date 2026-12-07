@@ -921,13 +921,13 @@ GROUPS.push(
       },
       {
         title: 'Dominoes lying down, on the table',
-        about: 'A line with a double crosswise. The tile just played keeps a sunflower edge; where a picked tile can go is dashed cobalt.',
+        about: 'A line with a double crosswise. The tile just played has an edge of its player’s own felt (sky here); where a picked tile can go is dashed cobalt.',
         from: `Built by tileSvg() in dominoLayout.ts. ${copiedFrom('dominoesView.ts (the board)')}`,
         copied: true,
         stage: 'ds-baize hearts-view dominoes-view',
         html: `<div class="dm-board ds-board"><div class="dm-window"><div class="dm-layout">
           <div class="dm-tile dm-placed" style="left:0px;top:28px;width:80px;height:40px">${tileSvg(2, 4, true)}</div>
-          <div class="dm-tile dm-placed dm-last" style="left:80px;top:8px;width:40px;height:80px">${tileSvg(4, 4, false)}</div>
+          <div class="dm-tile dm-placed dm-last" style="left:80px;top:8px;width:40px;height:80px;--by:var(--sky)">${tileSvg(4, 4, false)}</div>
           <div class="dm-ghost h" style="left:120px;top:28px;width:80px;height:40px">${tileSvg(4, 1, true)}</div>
         </div></div></div>`,
         parts: [

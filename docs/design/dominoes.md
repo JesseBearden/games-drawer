@@ -15,19 +15,33 @@ East and west mirror each other (never a pinwheel).
   tile a tap, until something fits; with nothing left to draw, you pass. The boneyard shows
   only as its count, on the Ends add up to chip's second line ("Boneyard: 13"): no pile, the
   phone has no room for one.
-- **Playing:** tap a tile, then tap its spot. Tapping the picked tile again puts it back. No
-  hint text while you play: the yellow shows whose turn it is, the dashed spots where a tile
-  can go. The line under the board appears only when there's news ("Nothing fits: you pass").
+- **Playing** (user, 2026-12-06: "I think draggable. Also, if there's only one spot it can go,
+  double clicking should work"): tap a tile, then tap its dashed spot; or drag it onto its spot.
+  Dragged, it follows the finger or mouse, its spots show, and the one it would land on turns
+  solid white; let go anywhere else and it slides back into your hand, still picked. A tile with
+  only one spot also goes there with a double-tap or double-click, or, on a touch screen, a quick
+  flick toward the board (it slides the rest of the way). Tapping the picked tile again a moment
+  later puts it back; two taps within 450 ms are a double-tap, which plays a one-spot tile and
+  puts a two-spot one back. A drag that starts on the board still moves a zoomed board. The sums
+  (which spot a drop lands on, what counts as a flick) are in `dominoPlace.ts`. No hint text
+  while you play: the yellow shows whose turn it is, the dashed spots where a tile can go. The
+  line under the board appears only when there's news ("Nothing fits: you pass").
+- **The tile just played** has an edge of its player's own felt, like their tag (user,
+  2026-12-06): not sunflower, which says whose turn it is. When someone scores, their "+10"
+  floats up over the board and fades, in their own felt too (DESIGN.md: notes may fade, pieces
+  don't).
 - **The board zooms** with a pinch, the mouse wheel (or a trackpad pinch, Safari's own gesture
   on an iPad), or a controller's shoulder buttons; no zoom buttons. Drag to look around; a drag
-  is never a tap. The green cloth zooms with the tiles, and tiles fade near the screen's edges,
-  under the side tags.
+  is never a tap. The green cloth zooms with the tiles. On a phone the zoomed board reaches
+  under the side tags, its tiles fading there; on a tablet or computer it stays inside the
+  board's own edges and fades at them.
 - **The table** (2026-11-30) is the fixed card table every card game shares (DESIGN.md, "Card
   and tile games"): the same four designs, tag places and sizes, your tag and Scores as Hearts,
   Spades and Three Thirteen. Where each piece sits in each design is in the Dominoes part of
   `cardTable.css`. What's Dominoes' own:
   - **The middle is the board**, from under the player across to above your tag (on a tablet or
-    computer, the column between the side tags). Unlike the card games' middle, it takes the
+    computer, the whole width between the side tags: 588 of the design's 700 on a computer, 488
+    of 600 on a tablet held upright). Unlike the card games' middle, it takes the
     window's spare height: the board is felt, so a taller table gives the tiles room instead of
     leaving felt above and below them. Everything the board does is in the design's px: it fits
     the line to its own room in the design, never the window's, and a finger, the mouse wheel or
@@ -52,6 +66,14 @@ East and west mirror each other (never a pinwheel).
     players' lines has 99 px before it takes a second line (Hearts' is 111): room for an 11-letter
     word like "Bartholomew" in Note. To make that room, the across tag keeps 8 px at its ends
     there, as the side tags always have, not 10.
+  - **The side players' tags on a tablet or computer** (user, 2026-12-06, from pictures: more
+    room across) are turned on their side, as on a phone, 8 px in from the table's edge and 40
+    thick: a name on one line, or two where a long one needs them (Text, then Note, then "…").
+    On a tablet held upright they're 300 long, centred on the board. On a computer they're 264
+    long from 44 px down, not centred: centred, Ends add up to under the left one would leave
+    them 228, which cut "Sparky 3…". On a window wider than the table (`--beside`, the felt
+    either side), the side tags go out to 12 of the design's px from the window's edges and the
+    board takes the width between them (`--spill`). A phone held sideways keeps its own.
   - **Your tiles** stand in a row in the middle of your hand, their tops where the card games'
     cards have theirs: 44 px wide on a phone held upright, 56 on a computer, 60 on a tablet held
     upright, and 28 on a phone held sideways (a size smaller there, as before, to leave the chip
@@ -66,13 +88,18 @@ East and west mirror each other (never a pinwheel).
 
 **Waiting for the user's say** (2026-11-30, from moving onto the fixed table):
 
-- On a tablet held upright the board is the middle column between the side tags, 240 px of the
-  design's 600, with felt beside it above and below the side tags. Moving the side tags up to the
-  table's top corners for Dominoes would give the board the whole width, but the seat places are
-  the card games' own, so they stay for now.
 - The board takes the spare height (the card games' middle doesn't); the side tags stay centred
-  on it.
-- The tile just played was drawn in the old Cut Paper look's card stock under its sunflower edge
-  (an old rule that outranked the ceramic); it's ceramic now, like every other tile.
+  on it (on a tablet held upright; on a computer they start 44 px down, above).
 - "Boneyard: 0" stays on the chip once it's empty (it used to go).
 - "The first tile goes here." is Text in the near-white of words on the table, 400 (it was bold).
+
+**Waiting for the user's say** (2026-12-07, from building the 2026-12-06 pictures):
+
+- On a computer the side tags are 264 long from 44 px down rather than centred (above), so a
+  name like "Sparky 3000" isn't cut.
+- On a window wider than the table, "a 12 px margin" is taken as the tag's own edge 12 of the
+  design's px from the window's edge (17 on screen at the computer's 1.4).
+- A tile with only one spot needs a quick flick (0.5 px a ms as the finger lifts, at least
+  24 px, heading within 60° of its spot); a flick only throws on a touch screen, so a quick
+  mouse drag let go short of the spot goes back to the hand.
+- With a white or dove felt, the tile just played has only a faint edge.

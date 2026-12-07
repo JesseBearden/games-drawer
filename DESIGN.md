@@ -122,7 +122,8 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 - **Each person's own felt** (a trial, user 2026-11-22; `felts.ts`): a light felt that stays with
   the name. Their name tag on Your table, the seat they pick there, and their name tag in
   every card and tile game (Dominoes first; Hearts, Spades and Three Thirteen since 2026-11-25)
-  are all in it, and so are River Game's riders' clothes and the tags in its corner (2026-12-06);
+  are all in it, and so are River Game's riders' clothes and the tags in its corner (2026-12-06),
+  and in Dominoes the "+10" when they score and the edge of the tile they just played (2026-12-06);
   the computers take the colours nobody has. They're sky, lilac, peach and mint first, then blush, kraft, white and dove. Never sunflower or butter (whose turn it is),
   tomato (something's off), cobalt (a button) or grass (it vanishes into the green table). In
   a game whose turn it is shows as a band of sunflower round that person's tag. While Hearts
@@ -248,6 +249,9 @@ Mahjong, River Game.
 
 - **Pieces slide and drop into place, with a tiny settle at the end.** No fading pieces in and
   out, no spinning, no endless bouncing.
+- **Notes may fade; pieces don't** (user, 2026-12-06). A note that's there for a moment can fade
+  away: Dominoes' "+10" floats up and fades, Mahjong's New and its tips fade. A card, tile or
+  tag never does.
 - **Turn movement off when the device asks for less motion.**
 
 ## 6. Layout
@@ -486,7 +490,11 @@ game's file, and so does anything where a game departs from these rules on purpo
     line when there is one: held upright, phone or tablet, at the foot of the middle over your
     tag; on a computer, left of your tag and as tall as it; on a phone held sideways, right of
     your tiles, which are a size smaller there. Your tiles stand in a row and shrink evenly once
-    more than fit. Its own decisions are in [its file](docs/design/dominoes.md).
+    more than fit. On a tablet or computer the side players' tags are turned on their side, as
+    on a phone, and the board takes the whole width between them; on a window wider than the
+    table both spread into the felt beside it. You play a tile by tapping it and then its spot,
+    or dragging it there; one with only one spot also goes with a double-tap, or a flick on a
+    touch screen. Its own decisions are in [its file](docs/design/dominoes.md).
   - **Other players' hands** aren't shown; the tags keep just the name and score.
   - **Your hand is a straight row.** A hand fanned a touch, like a real hand of cards, was tried
     in Hearts and Spades and dropped (user, 2026-12-03).
@@ -550,7 +558,8 @@ game's file, and so does anything where a game departs from these rules on purpo
     (name, then the score), and your tag sits left of your hand: beside Scores in Hearts and
     Dominoes (Dominoes' tiles are a size smaller there, with Ends add up to on their right),
     under the bar in Spades and Three Thirteen. On tablets and computers the side players' tags
-    lie flat at the sides, as before.
+    lie flat at the sides, as before, except in Dominoes (2026-12-06), where they're turned on
+    their side too, 40 thick, so the board has the width between them.
 ## Where things live
 
 - **The stylesheets** (`packages/client/src/`): one look, each piece styled in one place.

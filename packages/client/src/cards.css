@@ -142,14 +142,20 @@ body.pad-mode #game .card.pad-cursor {
   stroke: #ffffff;
   opacity: 0.85;
 }
-/* The tile just played keeps its sunflower edge. */
+/* The tile just played has an edge of its player's own felt, like their name tag and their "+10"
+   (dominoesView sets --by): not sunflower, which means whose turn it is (user, 2026-12-06). */
 #game .dm-placed.dm-last .dm-face {
-  stroke: var(--sunflower);
+  stroke: var(--by);
   stroke-width: 9;
 }
 /* The tile you picked: lifted off the table (no outline), so its shadow falls further. */
 #game .dm-mine.raised svg {
   filter: drop-shadow(0 3px 0 #d3c9b9) drop-shadow(0 6px 5px rgb(var(--shade) / 0.4)) drop-shadow(0 14px 16px rgb(var(--shade) / 0.25));
+}
+/* One you're dragging, or that's sliding to its spot, is held (DESIGN.md's Held, as Three
+   Thirteen's dragged card): its shadow falls further still. */
+#game .dm-mine:is(.dm-held, .dm-thrown) svg {
+  filter: drop-shadow(0 3px 0 #d3c9b9) drop-shadow(0 6px 7px rgb(var(--shade) / 0.36)) drop-shadow(0 16px 22px rgb(var(--shade) / 0.26)) drop-shadow(0 28px 40px rgb(var(--shade) / 0.2));
 }
 /* The cloth's zoom and position belong to #game alone. Not inherited, so moving the cloth (every
    frame of a pan or pinch) restyles that one element, not everything inside it, chat and all. */

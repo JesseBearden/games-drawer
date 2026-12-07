@@ -4,7 +4,8 @@
  * of the four designs it is; inside a design every size and place below is a plain number or a
  * named value from felt.css, with no viewport units and no media queries. Height to spare
  * (--extra, set by cardTable.ts, in the design's px) is felt: half of it goes above the middle of
- * the table and half below, so your name and hand stay at the foot of the screen.
+ * the table and half below, so your name and hand stay at the foot of the screen. Width to spare is
+ * felt either side (--beside, on each side, in the design's px), which only Dominoes reaches into.
  *
  * Its own class names (ct-), so the older reflowing table's rules (the ht- ones) never reach it.
  * Shared pieces come as they are: cards (.card), buttons (.pc-btn) and
@@ -17,6 +18,7 @@
   top: 0;
   transform-origin: 0 0;
   --extra: 0px;
+  --beside: 0px;
 }
 /* Every piece has its own place in the design. */
 #game .ct-stage > * {
@@ -1287,6 +1289,11 @@
        drags (dominoesView.ts). The board is felt, so it takes the spare height too: the middle
        runs from below the player across to above your tag. Under the board, only when there's
        news, the line ("Nothing fits: draw a tile"), and Draw a tile when you have to.
+     - On tablets and computers (both large designs) the side players' tags are turned on their
+       side up the edges, as on a phone, so the board has nearly the whole width between them
+       (user, 2026-12-06, from pictures: on a tablet held upright it had 240 of the 600). On a
+       window wider than the table, the board and the side tags spread into the felt beside it,
+       the tags 12 px in from the window's edges (--spill, from cardTable.ts's --beside).
      - Ends add up to: a chip (.ct-chip), with the tiles left to draw on a second line in a game
        with a boneyard (two or three players). 136 wide (as Three Thirteen's Left over was before
        the bar): held upright (phone or tablet) at the foot of the middle, over your tag, the
@@ -1353,15 +1360,23 @@
   will-change: transform;
 }
 /* Zoomed in, the tiles fade out softly on all four sides instead of being sliced off along a
-   hard line. They show through a window that, sideways, reaches past the board out to the
-   screen's edges (under the side tags) and fades there; up and down it fades at the board's top
-   and bottom. dominoesView sets --fade-l and --fade-r: how far the screen's edges are beyond the
-   board's, in the design's px. The tiles' own layer stays exactly over the board. Clip, not
-   scroll: focusing a spot must never scroll the tiles out from under the zoom. (The mask is
-   black and white, as a cut-out's is.) */
-#game .dm-board.zoomed .dm-window {
+   hard line. They show through a window that fades at its edges. On tablets and computers the
+   window is the board, so zoomed tiles never run under the side tags (user, 2026-12-06: "the zoom
+   doesn't work on my computer. The name tags overrun"). On a phone, where the side tags are
+   slim, it still reaches past the board sideways out to the screen's edges (under the side tags)
+   and fades there: dominoesView sets --fade-l and --fade-r, how far the screen's edges are beyond
+   the board's, in the design's px. Up and down it fades at the board's top and bottom. The tiles'
+   own layer stays exactly over the board. Clip, not scroll: focusing a spot must never scroll the
+   tiles out from under the zoom. (The mask is black and white, as a cut-out's is.) */
+#game .dominoes-view [data-design^='small'] .dm-board.zoomed .dm-window {
   left: calc(-1 * var(--fade-l, 0px));
   right: calc(-1 * var(--fade-r, 0px));
+}
+#game .dominoes-view [data-design^='small'] .dm-board.zoomed .dm-layout {
+  left: var(--fade-l, 0px);
+  right: var(--fade-r, 0px);
+}
+#game .dm-board.zoomed .dm-window {
   overflow: hidden;
   overflow: clip;
   -webkit-mask-image:
@@ -1373,11 +1388,7 @@
     linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
   mask-composite: intersect;
 }
-#game .dm-board.zoomed .dm-layout {
-  left: var(--fade-l, 0px);
-  right: var(--fade-r, 0px);
-}
-/* A domino, on the board or in your hand (tileSvg; its ceramic is in felt.css). */
+/* A domino, on the board or in your hand (tileSvg; its ceramic is in cards.css). */
 #game .dm-tile {
   position: absolute;
   padding: 0;
@@ -1408,7 +1419,8 @@
   height: 100%;
   opacity: 0.5;
 }
-#game .dm-ghost.pad-cursor {
+/* (The spot a controller has chosen, or the one a tile you're dragging would land on.) */
+#game .dm-ghost:is(.pad-cursor, .dm-over) {
   background: color-mix(in oklab, var(--white) 85%, transparent);
   border-style: solid;
 }
@@ -1430,7 +1442,9 @@
   font-weight: 400;
   text-align: center;
 }
-/* "Liz +10": a chip of sunflower felt that floats up off the board. */
+/* "Liz +10": a chip of the scorer's own felt, like their name tag (dominoesView sets data-felt), that
+   floats up off the board and fades: a note, not a piece. Not sunflower, which means whose turn it
+   is (user, 2026-12-06, from pictures). */
 #game .dm-pop {
   position: absolute;
   left: 50%;
@@ -1439,8 +1453,8 @@
   transform: translate(-50%, 0);
   padding: 4px 14px;
   border-radius: var(--corner-m);
-  --fc: var(--sunflower);
-  background: var(--sunflower) var(--sunflower-img) 0 0 / var(--paper-size);
+  --fc: var(--own, var(--paper));
+  background: var(--own, var(--paper)) var(--own-img, var(--paper-img)) 0 0 / var(--paper-size);
   box-shadow: var(--lift-2);
   color: var(--ink);
   font: 800 var(--type-sub) / 1.2 var(--font);
@@ -1482,6 +1496,21 @@
   min-width: 0;
   aspect-ratio: 1 / 2;
   transition: transform 0.12s ease;
+  /* A finger on a tile drags or flicks it (dominoesView.ts), never the page, and two quick taps
+     are a double-tap, never the browser's zoom. */
+  touch-action: none;
+}
+/* A tile you're dragging follows the pointer exactly, held up over the table (cards.css drops its
+   shadow further), over the tags. Let go on a spot, or flicked to its one spot, it slides the
+   rest of the way there (.dm-thrown); let go anywhere else, it slides back into your hand. */
+#game .ct-hand .dm-mine.dm-held {
+  z-index: 2;
+  transition: none;
+  cursor: grabbing;
+}
+#game .ct-hand .dm-mine.dm-thrown {
+  z-index: 2;
+  transition: transform 0.16s ease-out;
 }
 #game .ct-hand .dm-mine :is(.dm-face, line, .dm-pips) {
   transition:
@@ -1588,10 +1617,63 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
   height: 64px;
 }
 
-/* Tablets and computers on their side: the board is the column between the side tags; the chip
-   is left of your tag and as tall as it. Seven tiles 56 wide, room for ten. */
+/* Tablets and computers, both ways up (user, 2026-12-06, from pictures): the players on your left
+   and right have their tags turned on their side up the table's edges, as on a phone, so the board
+   has the width between them (488 of the 600 held upright, 588 of the 700 on its side; it was 240
+   and 360). A side tag is a line, 40 thick and 8 in from the table's edge: the name, its mark and
+   "· 120 pts · 7 tiles". The name is Text, then Note, then two lines of Note (40 holds two), with
+   room beside the longest a tag says, "· 250 pts · 14 tiles". Tops of the letters toward the
+   screen's edge, left reading upward and right downward, as on a phone (mirror images).
+   On a window wider than the table, the board and the side tags spread into the felt either side
+   (--beside), each tag stopping 12 px short of the window's edge (--spill: how far they move out),
+   and the board 8 px inside each tag. Your tag, Scores and your hand stay where they are. */
+#game .dominoes-view [data-design^='large'] {
+  --spill: max(0px, var(--beside) - 4px);
+}
+#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) {
+  left: calc(8px - var(--spill));
+  width: 40px;
+}
+#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-in {
+  writing-mode: vertical-rl;
+  flex-wrap: nowrap;
+  align-content: normal;
+  justify-content: center;
+  padding: 8px 0;
+  text-align: center;
+}
+#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-score {
+  flex-basis: auto;
+}
+#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-score::before {
+  content: '· ';
+}
+#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-mark svg {
+  transform: rotate(90deg);
+}
+#game .dominoes-view [data-design^='large'] .ct-pos-1 .ct-in {
+  transform: rotate(180deg);
+}
+
+/* Tablets and computers on their side: the board is the width between the side tags; the chip
+   is left of your tag and as tall as it. The side tags are 264 long, from 44 down (they'd be
+   centred on the board, as on a tablet held upright, but the chip under the left one leaves room
+   for only 228 that way, and the name needs 98 beside the longest points). Seven tiles 56 wide,
+   room for ten. */
+#game .dominoes-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(44px + var(--extra) / 2);
+  height: 264px;
+}
+#game .dominoes-view [data-design='large-sideways'] .ct-pos-3 {
+  left: calc(652px + var(--spill));
+}
+#game .dominoes-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 98px;
+}
 #game .dominoes-view [data-design='large-sideways'] .ct-mid {
+  left: calc(56px - var(--spill));
   top: 76px;
+  width: calc(588px + 2 * var(--spill));
   height: calc(240px + var(--extra));
 }
 #game [data-design='large-sideways'] .dm-ends {
@@ -1604,10 +1686,23 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
   --dgap: 8px;
 }
 
-/* Tablets upright: the board is the column between the side tags, down to the chip at the foot
-   of the middle over your tag (as on a phone held upright). Seven tiles 60 wide. */
+/* Tablets upright: the board is the width between the side tags, down to the chip at the foot of
+   the middle over your tag (as on a phone held upright). The side tags are 300 long, centred on
+   the board. Seven tiles 60 wide. */
+#game .dominoes-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(136px + var(--extra) / 2);
+  height: 300px;
+}
+#game .dominoes-view [data-design='large-upright'] .ct-pos-3 {
+  left: calc(552px + var(--spill));
+}
+#game .dominoes-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 134px;
+}
 #game .dominoes-view [data-design='large-upright'] .ct-mid {
+  left: calc(56px - var(--spill));
   top: 80px;
+  width: calc(488px + 2 * var(--spill));
   height: calc(413px + var(--extra));
   padding-bottom: 34px;
 }
