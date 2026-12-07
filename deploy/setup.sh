@@ -284,6 +284,11 @@ fi
 # Caddy keeps certificates on the shared disk, so it waits for it after a reboot.
 install -d -m 755 /etc/systemd/system/caddy.service.d
 printf '[Unit]\nRequiresMountsFor=%s\n' "$mnt" > /etc/systemd/system/caddy.service.d/shared-disk.conf
+# Its admin API, which a reload goes through (systemctl reload caddy, as the rollout tool does when
+# routes change), is a socket in /run/caddy (the Caddyfiles): systemd makes that folder each time
+# Caddy starts, owned by Caddy's account and closed to every other but root. On localhost:2019, as
+# it was, any account on the box could have reconfigured Caddy.
+printf '[Service]\nRuntimeDirectory=caddy\nRuntimeDirectoryMode=0700\n' > /etc/systemd/system/caddy.service.d/admin-socket.conf
 systemctl daemon-reload
 sed -e "s|@DOMAIN@|${DOMAIN}|g" "$tpl/Caddyfile.${front_door}" > /etc/caddy/Caddyfile.new
 chmod 644 /etc/caddy/Caddyfile.new
@@ -291,7 +296,14 @@ caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null
 if ! cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
   mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
   systemctl enable caddy
-  systemctl reload-or-restart caddy
+  # A reload reaches Caddy through its admin socket. The Caddy the package started on a new box
+  # has none (it listens where the package's own Caddyfile says): restart that one, before anyone
+  # is sent to the box. Otherwise reload, which keeps every connection.
+  if [ -S /run/caddy/admin.sock ] && systemctl is-active --quiet caddy; then
+    systemctl reload caddy
+  else
+    systemctl restart caddy
+  fi
 else
   rm -f /etc/caddy/Caddyfile.new
 fi

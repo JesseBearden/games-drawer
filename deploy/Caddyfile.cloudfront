@@ -11,7 +11,9 @@
 
 {
 	auto_https off
-	admin localhost:2019
+	# The admin API (how a reload reaches Caddy) listens on a socket in a folder only Caddy's
+	# account and root can open (setup.sh makes it), never on a port any account could reach.
+	admin unix//run/caddy/admin.sock|0200
 	servers {
 		# Our other boxes pass on the player's address; keep it.
 		trusted_proxies static private_ranges

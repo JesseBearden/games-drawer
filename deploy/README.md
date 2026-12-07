@@ -19,9 +19,9 @@ players ──HTTPS──▶ the front door (below) ──▶ any box ──▶ 
   - Release bundles are in S3.
 - **Security updates** install themselves each night, but never restart the game server (that
   would end every table on the box) or the voice relay: those keep the libraries they started
-  with. A new box starts them on the libraries of its boot image, which is Ubuntu's latest as of
-  the stack's last `cdk deploy`. So a library fix (glibc, OpenSSL) reaches them once the stack is
-  deployed again and a new box goes live.
+  with. So every new box installs every update before anything starts on it, and each night the
+  nightly refresh puts a fresh box live if the live one needs a restart for an update
+  ([below](#security-updates-the-nightly-refresh)).
 - **A table lives on one box** (in that server's memory), and **its code says which**: every box
   has a slot letter (a–d), and room codes are made so they map to their box's letter
   (`slotOfCode` in the shared protocol). The page adds `?slot=` to its requests for a table.
@@ -97,8 +97,10 @@ Staging is step 1 alone; going live first checks it's the release that staging s
 all of them:
 
 1. **launch**: a new box with the release, in a free slot. Its first boot installs the deploy
-   command; the fleet tool then has it fetch the release, set itself up ([setup.sh](setup.sh)),
-   and start the server. Every box is told the new map: staging is the new box; new tables stay
+   command; the fleet tool then has it install every package update there is (its boot image is
+   Ubuntu's as of the stack's last `cdk deploy`), restarting it first if an update asks (a new
+   kernel), then fetch the release, set itself up ([setup.sh](setup.sh)), and start the server.
+   That adds a few minutes. Every box is told the new map: staging is the new box; new tables stay
    where they were. Smoke tests (`npx playwright test --grep @smoke`) run against
    `staging.<domain>`.
 2. **canary**: the new box gets a share of new tables (10% by default). Smoke tests run against
@@ -150,7 +152,64 @@ and a computer, then either:
 After a go-live, staging shows the live box; there's no separate staging box until the next push.
 While one is up it's a second server (about 1.4¢ an hour), so don't leave it waiting for long. It
 shares the site's disk and secrets: saved puzzles and logs are the real ones, so testing there
-shows up on the admin page.
+shows up on the admin page. No email alert is ever about a staging box: the health numbers come
+only from the live site's boxes, and the site check leaves a box being tried out of its count of
+boxes failing a status check.
+
+## Security updates: the nightly refresh
+
+Each box installs Ubuntu's security updates every night, and Ubuntu's `needrestart` then restarts
+whatever still uses a replaced library: every service except the game server and the voice relay
+(setup.sh tells it not to, as either restart would end games or calls). Nor does a box ever reboot
+for a new kernel. So those two, and the kernel, stay on what they started with until a new box.
+
+So each night at 12:00 UTC (4am Pacific in winter, 5am in summer) a CodeBuild run,
+`games-drawer-refresh` ([refresh.ts](refresh.ts); its build command is `REFRESH_COMMAND` in
+[infra/lib/stack.ts](../infra/lib/stack.ts)),
+asks the live box whether it wants a reboot (`/run/reboot-required`), and whether the game server
+or the relay uses a replaced library or program (`needrestart -b`, which only lists here, and a
+look of its own at what each has loaded). Most nights the answer is no, and it stops there. If
+yes, it emails the alert address, then puts the **same release** live again on a fresh box,
+exactly as going live does (`REFRESH=1 deploy.sh`): the fresh box installs every update first,
+smoke tests, a 10% canary, ten minutes of checks, then everything; the old box finishes its games
+(up to 3 hours) and shuts down. Nobody is cut off. It takes about half an hour, and the fresh box
+is marked as the refresh's (`gd:refresh`).
+
+It keeps out of the way. It does nothing, and says why in its log, while the pipeline is putting
+a release on staging or live, while any box is being tried (staging, or an approval waiting),
+while a box stands stopped (the kill switch), while every slot is taken by boxes finishing their
+games, or if the live box doesn't answer (the site-down and box alarms cover that). While a
+refresh runs, a staging deploy waits for it (as it does for a go-live), and won't remove its box.
+A failed refresh removes only its own new box (like any failed deploy, never the one the site
+points at), and the `games-drawer-refresh-failed` alarm emails. A failure email means a look at
+the build's log in CodeBuild; the site stays as it was.
+
+It runs the live release's own deploy tools: the go-live step leaves a copy of its checkout
+(without `node_modules`) at `tools/live-tools.zip` in the releases bucket, replaced each go-live
+and never expiring. The build fetches them itself (it has no source of its own). Until the first
+go-live after the stack is set up there are none, and each night's log just says "No deploy
+tools yet: a go-live leaves them. Nothing to do tonight.": a quiet night, not a failure, so no
+email. Any other trouble fetching them fails the build, and the alarm emails. Its role
+(`RefreshRole`) has what the fleet tool needs, a look at the pipeline's state, read-only access
+to the releases bucket (with a listing, so S3 can say a file isn't there rather than "Access
+Denied"), and sending to the alert topic: it can't approve anything, start the pipeline, or
+write a release. It only ever launches the release the live box runs. Two things it can't fix by
+itself:
+
+- **A live release older than 60 days.** Release bundles expire 60 days after they go live, and
+  no box can be made without one: the refresh fails, saying so. Going live with any release puts
+  it right.
+- **Node.js updates.** The game server's Node comes from nodejs.org, not Ubuntu, and a box
+  installs the latest Node 24 when it's new. So a Node fix arrives with the next new box (any
+  go-live or refresh), not by itself.
+
+Cost: the nightly check is 2–3 minutes of the small CodeBuild machine (30–45¢ a month). A night
+that refreshes is about 35 minutes of it (about 18¢) plus the second box for up to 3½ hours
+(about 5¢). Updates that need one come every week or two, so about $1–2 a month in all.
+
+By hand, with the settings from [The fleet tool by hand](#the-fleet-tool-by-hand), and
+`RELEASE_BUCKET` and `ALERT_TOPIC` (the stack's alert topic) too: `npx tsx deploy/refresh.ts`. Or
+start a build of `games-drawer-refresh` in CodeBuild.
 
 ## The fleet tool by hand
 
@@ -166,8 +225,10 @@ npx tsx deploy/fleet.ts rollback <commit>      # remove a new box by hand
 npx tsx deploy/fleet.ts launch <commit>        # e.g. bring the site back after the kill switch
 npx tsx deploy/fleet.ts promote <commit>
 npx tsx deploy/fleet.ts retire                 # tell old boxes again to finish their games and shut down
+npx tsx deploy/fleet.ts is-live <commit>       # may a refresh put it live again?
 bash deploy/deploy.sh <commit>                 # put a release on staging, as the pipeline does
 GO_LIVE=1 bash deploy/deploy.sh <commit>       # take what's on staging live: a fresh box, canary, checks, promote
+REFRESH=1 bash deploy/deploy.sh <commit>       # what's live, again on a fresh box (the nightly refresh's step)
 ```
 
 `deploy.sh` takes releases already in the releases bucket: each commit the pipeline put on
@@ -179,12 +240,54 @@ voice relay's firewall). From a git checkout, `launch` refuses one; a box refuse
 without `deploy/relay-firewall.sh` (for a box's first command, once the stack has been deployed
 since: the launch template carries that command).
 
+## After the kill switch
+
+At the kill-switch amount of real spend in a month ([infra/README.md](../infra/README.md)), AWS
+Budgets emails you and a small function stops every box, then deletes the site's A records that
+deploys point at boxes (`origin.<domain>`, and with the boxes as the front door the domain, `www`
+and `staging`): a stopped box gives its address back to AWS, which may hand it to someone else.
+The site is down. While any box stands stopped, the fleet tool launches nothing, so the next push
+can't start the spending again (its staging step fails, saying a box is stopped).
+
+To turn the site back on:
+
+1. Find out what the spending was (Billing → Bills, and Cost Explorer by service) and deal with
+   it. If the month isn't over, raise `killSwitchUsd` in [infra/config.json](../infra/config.json)
+   and deploy the stack, or the switch trips again at the next billing update.
+2. Remove the stopped boxes (EC2 → Instances, filter `project = games-drawer`, select the stopped
+   ones, Instance state → Terminate). Don't start them again: they'd come back on new addresses
+   with no DNS records pointing at them. Their games ended when they stopped; saved puzzles and
+   logs are on the shared disk.
+3. In CodePipeline, **Release change** on `games-drawer`. With no box taking players, the staging
+   step's new box takes the site's names straight away, and the site is back (on main's latest,
+   tested build). Approve it when you're happy, as usual.
+
+## Caddy's admin API
+
+Caddy reloads its config through its admin API: `systemctl reload caddy`, which the rollout tool
+runs whenever the routes change, sends the new config there, and nobody's connection drops. It
+listens on a socket, `/run/caddy/admin.sock`, never a port: the folder `/run/caddy` is made by
+systemd each time Caddy starts, owned by Caddy's account, and closed to every other account but
+root (a drop-in setup.sh writes, `caddy.service.d/admin-socket.conf`). Before, on
+`localhost:2019`, any account on the box (the game server's, the relay's) could have reconfigured
+Caddy. Boxes set up before this keep the old address until they're replaced; nothing on them
+needs it changed.
+
+A box set up with it proves it at once: the launch step runs setup.sh (which restarts the Caddy
+the package started, now on the socket) and then reloads Caddy twice for the routes (`start`,
+then `route`). If the socket didn't work, the staging step fails at launch with `games-drawer-deploy
+… start … ended Failed` and "Job for caddy.service failed" in its log, and the box is removed. On a
+box, `journalctl -u caddy` would then say why (for example `dial unix /run/caddy/admin.sock:
+connect: no such file or directory`), and `sudo ls -l /run/caddy` shows the socket
+(`s-w------- caddy caddy admin.sock`).
+
 ## What's on a box
 
 [setup.sh](setup.sh) sets each box up, and every deploy re-runs it when it changes:
 
 - **Caddy** ([Caddyfile.direct](Caddyfile.direct), or [Caddyfile.cloudfront](Caddyfile.cloudfront)
   behind CloudFront). The routes (`/etc/caddy/games-drawer-routes.caddy`) come from the fleet map.
+  Its admin API is a socket only Caddy and root can open ([above](#caddys-admin-api)).
 - **coturn** ([turnserver.conf](turnserver.conf)), the voice relay for players whose networks
   block direct voice connections. Each box runs its own, on its own address. It starts only once
   its config is written, and behind its own firewall ([relay-firewall.sh](relay-firewall.sh)).
@@ -256,7 +359,10 @@ with no box name, so a minute's Sum is the whole site even while an old box drai
 
 Each box's health goes with them every minute, even with nobody on (so a gap means trouble), with
 a `Box` dimension (its slot) ([packages/server/src/health.ts](../packages/server/src/health.ts)):
-`CPU` and `Memory` (% of the box), `Disk` (% of the box's own disk, `/`: logs and saved puzzles are on
+`CPU` and `Memory` (% of the box), `ServerMemory` (the game server's memory, without the file
+cache the kernel can drop, as % of its own limit, `MemoryMax=450M` in
+[games-drawer@.service](games-drawer@.service), past which systemd stops it and every table on the
+box ends; from its cgroup), `Disk` (% of the box's own disk, `/`: logs and saved puzzles are on
 the shared disk, which EFS grows as needed, so that one can't fill), `Lag` (the event
 loop's 99th percentile over the minute, ms), `Connections` (open game sockets), `DataOut` (bytes
 the box sent in the minute, from `/proc/net/dev`) and `RelaySlots` (relay places in use, out of

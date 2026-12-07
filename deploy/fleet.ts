@@ -2,14 +2,18 @@
  * The fleet tool: runs a deploy across game server boxes. deploy.sh runs it (in the pipeline, with
  * the deploy role), and so can you, from the repo, with the games-drawer AWS profile:
  *
- *   npx tsx deploy/fleet.ts launch <release>             a new box with this release (staging shows it)
+ *   npx tsx deploy/fleet.ts launch <release> [refresh]   a new box with this release (staging shows it);
+ *                                                        "refresh" marks it as the nightly refresh's
  *   npx tsx deploy/fleet.ts canary <release> <percent>   send it that share of new tables
  *   npx tsx deploy/fleet.ts check <release>              is it healthy? (exit 1 if not)
  *   npx tsx deploy/fleet.ts promote <release>            it takes every new table and the front
  *                                                        door; the old box finishes its games and
  *                                                        shuts down
- *   npx tsx deploy/fleet.ts rollback <release>           remove the new box; the current one keeps everything
+ *   npx tsx deploy/fleet.ts rollback <release> [refresh] remove the new box (the refresh's, with "refresh");
+ *                                                        the current one keeps everything
  *   npx tsx deploy/fleet.ts on-staging <release>         may it go live? (exit 1 unless it's what staging shows)
+ *   npx tsx deploy/fleet.ts is-live <release>            may a refresh put it live again? (exit 1 unless it's
+ *                                                        what's live, with nothing on staging)
  *   npx tsx deploy/fleet.ts retire                       tell old boxes again to finish their games and
  *                                                        shut down (after a promote that couldn't)
  *   npx tsx deploy/fleet.ts status                       the live boxes, and where the front door points
@@ -30,6 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SLOTS, type FleetMap, type Slot } from './fleetMap';
+import { REFRESH, refreshUnderWay } from './pipeline';
 import { RETIRE_DEADLINE_MS } from './rollout';
 
 export type Role = 'candidate' | 'current' | 'retiring';
@@ -44,6 +49,8 @@ export interface Box {
   launchedAt: string;
   /** When a retiring box was first told to retire (its gd:retiredAt tag, an ISO time). */
   retiredAt?: string;
+  /** Launched by the nightly refresh (its gd:refresh tag): the live release again, on a fresh box. */
+  refresh?: boolean;
 }
 
 /** Minutes a retired box keeps passing players on before it may shut down (the front door's DNS settles well within this). */
@@ -73,6 +80,34 @@ export const EXIT_LIVE_OLD_BOX_NOT_RETIRED = 3;
 
 /** A promote that put the new release live but couldn't retire an old box. */
 export class OldBoxNotRetired extends Error {}
+
+/**
+ * Run on a new box before its release starts (as root, through Systems Manager; plain sh): every
+ * package update there is. Its image is Ubuntu's as of the stack's last cdk deploy, maybe weeks
+ * old, and the box's own nightly updates never restart the game server or the relay (setup.sh).
+ * So they start on fixed libraries, and the nightly check (refresh.ts) doesn't find the new box
+ * wanting a restart. If an update asks for one (a new kernel), the box restarts before anything
+ * starts, 20 seconds on so that Systems Manager first hears this finished. needrestart only lists
+ * what it would restart (NEEDRESTART_MODE=l): nothing that matters has started yet anyway.
+ */
+export const UPDATE_COMMAND = [
+  'set -eu',
+  'export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l',
+  // The box's own security updates may be installing as it boots: installs wait up to 10 minutes
+  // for them, and apt-get update, which can't wait for its lock, tries again (as setup.sh does).
+  'tries=60',
+  'until apt-get -o DPkg::Lock::Timeout=600 update -q >/dev/null; do tries=$((tries - 1)); [ "$tries" -gt 0 ] || exit 1; sleep 10; done',
+  'apt-get -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -y -q --with-new-pkgs upgrade >/dev/null',
+  'echo "BOOT=$(cat /proc/sys/kernel/random/boot_id)"',
+  'if [ -e /run/reboot-required ]; then systemd-run --on-active=20 --unit=games-drawer-update-restart /bin/systemctl reboot >/dev/null; echo RESTARTING; fi',
+].join('\n');
+/** After that restart: the box's boot id, once its first-boot work is done (a new id: it has restarted). */
+export const BOOT_ID_COMMAND = 'cloud-init status --wait >/dev/null 2>&1 || true; cat /proc/sys/kernel/random/boot_id';
+/** Wait this long before first asking (the restart is 20 seconds on), then ask this often, for up to this long. */
+export const RESTART_FIRST_WAIT_MS = 60_000;
+export const RESTART_POLL_MS = 15_000;
+export const RESTART_WAIT_MS = 10 * 60_000;
+const RESTART_TRIES = 40;
 
 /**
  * The oldest release a deploy may use. a85fbc8 fixed the deploy's rollback; anything older also
@@ -146,8 +181,10 @@ const encode = (map: FleetMap) => Buffer.from(JSON.stringify(map)).toString('bas
 export interface Cloud {
   /** Live boxes (pending or running). */
   boxes(): Box[];
-  /** Launch a box from the launch template; returns once it runs and Systems Manager can reach it. */
-  launch(release: string, slot: Slot): Promise<Box>;
+  /** Our boxes that are stopped or stopping (the kill switch stops them): their ids. */
+  stopped(): string[];
+  /** Launch a box from the launch template (tagged as the refresh's if it is); returns once it runs and Systems Manager can reach it. */
+  launch(release: string, slot: Slot, refresh: boolean): Promise<Box>;
   /** Run a shell command on a box through Systems Manager; throws if it fails. */
   run(box: Box, command: string): Promise<string>;
   setRole(box: Box, role: Role): void;
@@ -280,8 +317,74 @@ export class Fleet {
     }
   }
 
-  async launch(release: string): Promise<Box> {
+  /**
+   * The kill switch stops every box (infra/lib/stack.ts). While one stands stopped, nothing
+   * launches: a push after it would otherwise start a new box and the spending with it.
+   */
+  private notStopped() {
+    const stopped = this.cloud.stopped();
+    if (stopped.length) {
+      throw new Error(
+        `Box ${stopped.join(', ')} is stopped (the kill switch?), so no new box launches. To turn the site back on, see "After the kill switch" in deploy/README.md.`,
+      );
+    }
+  }
+
+  /**
+   * May the nightly refresh put this release live again on a fresh box? Only if it's what's live,
+   * nothing is on trial (staging, or a go-live under way: launching would remove that box), and a
+   * slot is free (otherwise a box still finishing its games would have to stop). Throws saying
+   * why not.
+   */
+  isLive(release: string, boxes = this.cloud.boxes()) {
+    const current = currentBox(boxes);
+    if (!current) throw new Error('No box takes players: there is nothing to refresh.');
+    if (current.release !== release) throw new Error(`${release.slice(0, 7)} isn't live: box ${current.slot} runs ${current.release.slice(0, 7)}.`);
+    const tried = boxes.find((b) => b.role === 'candidate');
+    if (tried) throw new Error(`Box ${tried.slot} (${tried.release.slice(0, 7)}) is being tried (staging, or going live): a refresh waits until it's done.`);
+    if (chooseSlot(boxes).evict) throw new Error('Every slot is taken by boxes still finishing their games: a refresh would end games on one.');
+    this.cloud.log(`${release.slice(0, 7)} is live on box ${current.slot}, and nothing else is being tried.`);
+  }
+
+  /** Every package update for a new box, and a restart if one asks for it (UPDATE_COMMAND). */
+  private async update(box: Box) {
+    this.cloud.log(`Installing updates on box ${box.slot}…`);
+    const out = await this.cloud.run(box, UPDATE_COMMAND);
+    if (!/^RESTARTING$/m.test(out)) return;
+    const before = /^BOOT=(\S+)$/m.exec(out)?.[1];
+    if (!before) throw new Error(`Box ${box.slot} restarts for its updates, but didn't say which boot it was on.`);
+    this.cloud.log(`Box ${box.slot} restarts for its updates (a new kernel)…`);
+    await this.cloud.sleep(RESTART_FIRST_WAIT_MS);
+    const started = this.cloud.now();
+    // While it's restarting, commands to it fail or wait: ask again until a new boot answers.
+    for (let i = 0; i < RESTART_TRIES && this.cloud.now() - started < RESTART_WAIT_MS; i++) {
+      try {
+        const now = (await this.cloud.run(box, BOOT_ID_COMMAND)).trim();
+        if (now && now !== before) {
+          this.cloud.log(`Box ${box.slot} is back up.`);
+          return;
+        }
+      } catch {
+        /* not back yet */
+      }
+      await this.cloud.sleep(RESTART_POLL_MS);
+    }
+    throw new Error(`Box ${box.slot} didn't come back from restarting for its updates.`);
+  }
+
+  /**
+   * A new box with this release; staging shows it. With refresh, the nightly refresh's: only for
+   * the live release with nothing else on trial (isLive), and tagged so staging waits for it
+   * (pipeline.ts). Otherwise a refresh's box on trial is never removed as left over.
+   */
+  async launch(release: string, opts: { refresh?: boolean } = {}): Promise<Box> {
+    this.notStopped();
     let boxes = this.cloud.boxes();
+    if (opts.refresh) this.isLive(release, boxes);
+    const refreshing = boxes.find((b) => b.role === 'candidate' && b.refresh && refreshUnderWay([b.launchedAt], this.cloud.now()));
+    if (!opts.refresh && refreshing) {
+      throw new Error(`Box ${refreshing.slot} is the nightly refresh's, putting the live release on a fresh box: try again once it has finished (about half an hour).`);
+    }
     // With no box taking players, a new box the site's names point at is the live site (the very
     // first deploy, or the site brought back after the kill switch, before anyone went live): it
     // stays, as the current box, rather than being cleared away with the site and its games.
@@ -313,10 +416,11 @@ export class Fleet {
     }
     const current = currentBox(boxes);
     this.cloud.log(`Launching box ${slot} with ${release.slice(0, 7)}…`);
-    const box = await this.cloud.launch(release, slot);
+    const box = await this.cloud.launch(release, slot, !!opts.refresh);
     // Systems Manager can reach a new box before its first-boot script (which installs the deploy
     // command) has finished: wait for it.
     await this.cloud.run(box, 'cloud-init status --wait >/dev/null 2>&1 || true; test -x /usr/local/bin/games-drawer-deploy');
+    await this.update(box);
     this.cloud.log((await this.cloud.run(box, `games-drawer-deploy ${release} start ${slot} ${current?.release ?? 'none'}`)).trim());
     // Booting takes minutes, and a retiring box may have finished and shut itself down meanwhile.
     const live = new Set(this.cloud.boxes().map((b) => b.id));
@@ -415,9 +519,17 @@ export class Fleet {
     if (stuck.length) throw new Error(`Box ${stuck.map((b) => `${b.slot} (${b.id})`).join(', ')} still couldn't be told to retire.`);
   }
 
-  async rollback(release: string) {
+  /** Remove the new box with this release: the refresh's own with refresh, never it otherwise. */
+  async rollback(release: string, opts: { refresh?: boolean } = {}) {
     const boxes = this.cloud.boxes();
-    const candidate = boxes.find((b) => b.role === 'candidate' && b.release === release);
+    const candidate = boxes.find((b) => b.role === 'candidate' && b.release === release && !!b.refresh === !!opts.refresh);
+    // Another deploy's new box (a staging deploy that stopped at a refresh under way, say): left
+    // as it is, routes and all.
+    const others = boxes.filter((b) => b.role === 'candidate' && b !== candidate);
+    if (!candidate && others.length) {
+      this.cloud.log(`No new box of this deploy to roll back; box ${others.map((b) => b.slot).join(', ')} is another deploy's, and stays as it is.`);
+      return;
+    }
     const rest = boxes.filter((b) => b !== candidate);
     const current = currentBox(rest);
     try {
@@ -514,6 +626,7 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
     publicIp: i.PublicIpAddress ?? '',
     launchedAt: i.LaunchTime,
     retiredAt: tag(i.Tags, 'gd:retiredAt') || undefined,
+    refresh: !!tag(i.Tags, REFRESH.tag) || undefined,
   });
   const describe = (filters: string[]) => {
     const res = aws(['ec2', 'describe-instances', '--filters', ...filters]) as { Reservations: { Instances: Parameters<typeof toBox>[0][] }[] };
@@ -524,13 +637,18 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
       describe(['Name=tag:project,Values=games-drawer', 'Name=instance-state-name,Values=pending,running', 'Name=tag-key,Values=gd:role']).filter((b) =>
         (SLOTS as readonly string[]).includes(b.slot),
       ),
-    async launch(release, slot) {
+    stopped: () =>
+      (aws(['ec2', 'describe-instances', '--filters', 'Name=tag:project,Values=games-drawer', 'Name=instance-state-name,Values=stopping,stopped', '--query', 'Reservations[].Instances[].InstanceId']) as
+        | string[]
+        | null) ?? [],
+    async launch(release, slot, refresh) {
       const tags = [
         { Key: 'project', Value: 'games-drawer' },
         { Key: 'Name', Value: `games-drawer-${slot}-${release.slice(0, 7)}` },
         { Key: 'gd:slot', Value: slot },
         { Key: 'gd:release', Value: release },
         { Key: 'gd:role', Value: 'candidate' },
+        ...(refresh ? [{ Key: REFRESH.tag, Value: 'yes' }] : []),
       ];
       const res = aws([
         'ec2',
@@ -618,7 +736,7 @@ export function awsCloud(env: NodeJS.ProcessEnv = process.env): Cloud {
 }
 
 /** infra/config.json: what the site's infrastructure was built with (the CDK app reads it too). */
-function readSiteConfig(): SiteConfig {
+export function readSiteConfig(): SiteConfig {
   try {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'infra', 'config.json'), 'utf8'));
   } catch {
@@ -657,17 +775,23 @@ async function main() {
     if (!release || !/^[0-9a-f]{7,40}$/.test(release)) throw new Error('Give the release (a git commit).');
     return release;
   };
+  const refreshArg = () => {
+    if (arg !== undefined && arg !== 'refresh') throw new Error(`Unknown option ${arg} (only "refresh").`);
+    return arg === 'refresh';
+  };
   const { domain, frontDoor } = siteSettings(process.env, readSiteConfig());
   const fleet = new Fleet(awsCloud(), { domain, frontDoor });
   switch (cmd) {
     case 'launch': {
       const rel = needRelease();
       if (olderThanOldest(rel)) throw new Error(`${rel.slice(0, 7)} is older than ${OLDEST_RELEASE.slice(0, 7)}, the oldest release a deploy may use.`);
-      await fleet.launch(rel);
+      await fleet.launch(rel, { refresh: refreshArg() });
       return;
     }
     case 'on-staging':
       return fleet.onStaging(needRelease());
+    case 'is-live':
+      return fleet.isLive(needRelease());
     case 'canary':
       return fleet.canary(needRelease(), Number(arg ?? 10));
     case 'check':
@@ -685,11 +809,11 @@ async function main() {
     case 'retire':
       return fleet.retireOld();
     case 'rollback':
-      return fleet.rollback(needRelease());
+      return fleet.rollback(needRelease(), { refresh: refreshArg() });
     case 'status':
       return fleet.status();
     default:
-      console.error('usage: fleet.ts launch|on-staging|canary|check|promote|rollback <release> [percent] | retire | status');
+      console.error('usage: fleet.ts launch|on-staging|is-live|canary|check|promote|rollback <release> [percent|refresh] | retire | status');
       process.exitCode = 2;
   }
 }

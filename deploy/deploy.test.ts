@@ -40,7 +40,7 @@ function deploy(env: Record<string, string>) {
   const calls = path.join(dir, 'calls');
   fs.writeFileSync(calls, '');
   // Windows may spell it Path; two spellings in one environment would hide the pretend npx.
-  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|go_live)$/i.test(k)));
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|go_live|refresh)$/i.test(k)));
   const res = spawnSync(bash, ['-c', 'export PATH="$(cd "$FAKES" && pwd):$PATH"; exec bash "$0" "$1"', script, release], {
     encoding: 'utf8',
     env: {
@@ -79,8 +79,30 @@ describe('deploy.sh', { timeout: 120_000 }, () => {
     expect(r.ran).toMatch(/on-staging[\s\S]*launch[\s\S]*canary[\s\S]*check[\s\S]*check[\s\S]*promote/);
   });
 
+  it('a refresh: what’s live, again on a fresh box marked as the refresh’s, the way going live goes', () => {
+    const r = deploy({ REFRESH: '1' });
+    expect(r.code, r.ran).toBe(0);
+    expect(r.rollbacks).toBe(0);
+    expect(r.ran).toMatch(/fleet\.ts is-live c0ffee0[0-9a-f]*\n[\s\S]*fleet\.ts launch c0ffee0[0-9a-f]* refresh\n[\s\S]*canary[\s\S]*check[\s\S]*check[\s\S]*promote/);
+    expect(r.ran).not.toMatch(/pipeline\.ts turn|on-staging/);
+    expect(r.out).toContain('Refreshed:');
+  });
+
+  it('a failed refresh removes only its own new box', () => {
+    const r = deploy({ REFRESH: '1', FAIL: 'fleet.ts check' });
+    expect(r.code, r.ran).not.toBe(0);
+    expect(r.rollbacks, r.ran).toBe(1);
+    expect(r.ran).toMatch(/fleet\.ts rollback c0ffee0[0-9a-f]* refresh\n/);
+  });
+
+  it('won’t be told to go live and refresh at once', () => {
+    const r = deploy({ REFRESH: '1', GO_LIVE: '1' });
+    expect(r.code).toBe(2);
+    expect(r.ran).toBe('');
+  });
+
   it('a failed first check touches nothing, not even to roll back', () => {
-    for (const env of [{ FAIL: 'pipeline.ts turn' }, { GO_LIVE: '1', FAIL: 'on-staging' }] as Record<string, string>[]) {
+    for (const env of [{ FAIL: 'pipeline.ts turn' }, { GO_LIVE: '1', FAIL: 'on-staging' }, { REFRESH: '1', FAIL: 'is-live' }] as Record<string, string>[]) {
       const r = deploy(env);
       expect(r.code, r.ran).not.toBe(0);
       expect(r.ran, r.ran).not.toMatch(/fleet\.ts (launch|rollback)/);

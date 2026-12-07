@@ -26,7 +26,21 @@ if (!domain) throw new Error('Set SITE_DOMAIN (or "domain" in infra/config.json)
 
 // Account-agnostic on purpose: nothing about the account ends up in the (public) repo.
 const env = { region: config.region };
-const dns = new GamesDrawerDnsStack(app, 'GamesDrawerDns', { env, description: 'Games Drawer: the domain’s DNS zone', domain });
+const frontDoor = config.frontDoor === 'direct' ? 'direct' : 'cloudfront';
+// Optional: pin the CAA record to Caddy's Let's Encrypt account(s), comma-separated, with
+// `-c letsEncryptAccountUris=…` or in cdk.json's context (infra/README.md). Left out, any Let's
+// Encrypt account may issue.
+const accountUris = String(app.node.tryGetContext('letsEncryptAccountUris') ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const dns = new GamesDrawerDnsStack(app, 'GamesDrawerDns', {
+  env,
+  description: 'Games Drawer: the domain’s DNS zone',
+  domain,
+  frontDoor,
+  letsEncryptAccountUris: accountUris.length ? accountUris : undefined,
+});
 const github = new GamesDrawerGitHubStack(app, 'GamesDrawerGitHub', { env, description: 'Games Drawer: the link to the GitHub repo that deploys read from' });
 
 if (alertEmail) {
@@ -42,7 +56,7 @@ if (alertEmail) {
     monthlyBudgetUsd: config.monthlyBudgetUsd,
     killSwitchUsd: config.killSwitchUsd,
     instanceType: config.instanceType,
-    frontDoor: config.frontDoor === 'direct' ? 'direct' : 'cloudfront',
+    frontDoor,
     amiId: config.amiId ?? undefined,
     anomalyAlerts: config.anomalyAlerts,
   });

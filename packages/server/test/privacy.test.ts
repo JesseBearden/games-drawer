@@ -79,6 +79,8 @@ describe('the privacy page and house rules match the code', () => {
       CPU: 'how hard it’s working',
       Lag: 'how quickly it answers',
       Memory: 'how full its memory and disk are',
+      // The game server's own share of its memory limit: still how full its memory is, about the server, not anyone.
+      ServerMemory: 'how full its memory and disk are',
       Disk: 'how full its memory and disk are',
       Connections: 'how many connections and voice relay places it has in use',
       RelaySlots: 'how many connections and voice relay places it has in use',
@@ -96,6 +98,8 @@ describe('the privacy page and house rules match the code', () => {
     expect(privacy).toContain('A note says what went wrong, in which game, whether it was on a phone, tablet or computer, the browser and its version, and which version of the site it was');
     expect(privacy).toContain('It never includes a name, what anyone said in chat, a device number or an internet address');
     expect(privacy).toContain(`Each browser sends at most ${PROBLEM_REPORTS_PER_DAY} a day`);
+    // The server's own notes about a connection (a dropped one, voice that failed, a full table).
+    expect(privacy).toContain('The server adds a few of its own, like a dropped connection, under the same rules');
     expect(privacy).toContain('they’re deleted after 30 days');
     expect(privacy).toContain('when it sent us any problem reports in the last day, with any still waiting to be sent');
     // The log group keeps them 30 days.

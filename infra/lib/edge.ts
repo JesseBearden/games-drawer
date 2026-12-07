@@ -8,6 +8,37 @@ import { Construct } from 'constructs';
 
 export interface GamesDrawerDnsProps extends cdk.StackProps {
   domain: string;
+  /**
+   * Which front door (config.json): with CloudFront, Amazon issues its certificate, so the CAA
+   * record lets Amazon issue too. cloudfront unless it says direct, as for the main stack.
+   */
+  frontDoor?: 'cloudfront' | 'direct';
+  /**
+   * Optional: the Let's Encrypt account(s) Caddy uses (each its ACME account URI). Given, only
+   * those accounts may get certificates for the domain from Let's Encrypt (CAA accounturi).
+   * Leave it out unless every account Caddy may use is listed (infra/README.md).
+   */
+  letsEncryptAccountUris?: string[];
+}
+
+/** The ACME account URIs Let's Encrypt gives out (its live and its staging service). */
+const LETS_ENCRYPT_ACCOUNT = /^https:\/\/acme-(staging-)?v02\.api\.letsencrypt\.org\/acme\/acct\/\d+$/;
+
+/**
+ * The CAA record: which certificate authorities may issue HTTPS certificates for the domain (and
+ * every name under it). Let's Encrypt, which Caddy uses (Caddyfile.direct; it falls back to
+ * ZeroSSL only when given an email address, and ours has none), and with CloudFront, Amazon. No
+ * wildcard certificates from anyone.
+ */
+export function caaValues(o: { frontDoor: 'cloudfront' | 'direct'; letsEncryptAccountUris?: string[] }): route53.CaaRecordValue[] {
+  const uris = o.letsEncryptAccountUris ?? [];
+  for (const uri of uris) if (!LETS_ENCRYPT_ACCOUNT.test(uri)) throw new Error(`${uri} isn't a Let's Encrypt account URI (https://acme-v02.api.letsencrypt.org/acme/acct/<number>).`);
+  const letsEncrypt = uris.length ? uris.map((uri) => `letsencrypt.org; accounturi=${uri}`) : ['letsencrypt.org'];
+  return [
+    ...letsEncrypt.map((value) => ({ flag: 0, tag: route53.CaaTag.ISSUE, value })),
+    ...(o.frontDoor === 'cloudfront' ? [{ flag: 0, tag: route53.CaaTag.ISSUE, value: 'amazon.com' }] : []),
+    { flag: 0, tag: route53.CaaTag.ISSUEWILD, value: ';' },
+  ];
 }
 
 /**
@@ -30,6 +61,11 @@ export class GamesDrawerDnsStack extends cdk.Stack {
     new route53.TxtRecord(this, 'NoMail', { zone: this.zone, values: ['v=spf1 -all'] });
     new route53.TxtRecord(this, 'NoMailPolicy', { zone: this.zone, recordName: '_dmarc', values: ['v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s'] });
     new route53.TxtRecord(this, 'NoMailKeys', { zone: this.zone, recordName: '_domainkey', values: ['v=DKIM1; p='] });
+    // Only the certificate authorities the site uses may issue it HTTPS certificates (caaValues).
+    new route53.CaaRecord(this, 'OnlyOurCertificates', {
+      zone: this.zone,
+      values: caaValues({ frontDoor: props.frontDoor ?? 'cloudfront', letsEncryptAccountUris: props.letsEncryptAccountUris }),
+    });
     new cdk.CfnOutput(this, 'NameServers', {
       value: cdk.Fn.join(' ', this.zone.hostedZoneNameServers!),
       description: 'Enter these at the registrar (Squarespace) as the domain’s nameservers',

@@ -5,7 +5,8 @@ to that region):
 
 - **GamesDrawerDns** ([edge.ts](lib/edge.ts)): the domain's DNS zone (Route 53), on its own
   and created first, because the registrar has to point the domain at it before HTTPS
-  certificates can be issued.
+  certificates can be issued. Its records say the domain sends no email, and which certificate
+  authorities may issue it certificates ([below](#which-certificate-authorities-may-issue)).
 - **GamesDrawerGitHub** ([github.ts](lib/github.ts)): the link from AWS to the GitHub repo
   (a CodeConnections connection, through AWS's own GitHub app), on its own because you approve
   it once on GitHub before deploys can use it.
@@ -21,6 +22,11 @@ to that region):
   - **The pipeline** (CodePipeline, with three CodeBuild projects): each push to main gets every
     test, goes to staging, and waits for approval to go live. It's all inside the account; GitHub
     never signs in to AWS. GitHub Actions tests every push and pull request too.
+  - **The nightly refresh** (a fourth CodeBuild project, `games-drawer-refresh`, started by
+    EventBridge at 12:00 UTC): a fresh box on the live release when the live one needs a restart
+    for security updates ([deploy/README.md](../deploy/README.md#security-updates-the-nightly-refresh)).
+    It runs the deploy tools each go-live leaves in the releases bucket, so until the first
+    go-live after setup it has nothing to run and each night is quiet (no email).
   - **The spending guardrails.**
   - **Watching the site** ([below](#watching-the-site)): the GamesDrawer dashboard (CloudWatch),
     the every-minute site check, the problem feed's log group, and the email alerts.
@@ -39,9 +45,11 @@ How a deploy moves from box to box is in [deploy/README.md](../deploy/README.md)
 | Voice relayed through a box | | free for the first 100 GB a month, then $0.09/GB |
 | The pipeline (CodeBuild and CodePipeline) | Tests each push, deploys staging, then the site | free for 100 build minutes and 100 pipeline minutes a month, then about half a cent and a fifth of a cent a minute: roughly 25¢ a push that goes live |
 | A staging box | The release being tried, until it's live or taken down | about 1.4¢/hour |
+| The nightly refresh | Security updates that need a restart, without ending games | the nightly check is 2–3 build minutes (30–45¢ a month); each refresh about 23¢ (35 build minutes and a second box for up to 3½ hours): about $1–2 a month |
 | Budgets, the kill switch, the GitHub connection | Guardrails and deploy access | free |
-| CloudWatch counts, health and the dashboard | How busy the site is, and whether it's well | 30¢ a month per number for the hours it's sent. The 7 health numbers and `SiteUp` send all the time: about $2.40 a month (a little more during a deploy, when two boxes send). People counts aren't sent as zeros, so about 50¢–$1 a month. Sending is one request a minute, inside the free million a month. The dashboard is free as one of the account's first three |
-| The alerts | Email when the site is down or a box is unwell | 10¢ a month per number an alarm watches: the CPU, memory and disk alarms each watch the 4 slots, so about $1.40 a month in all |
+| CloudWatch counts, health and the dashboard | How busy the site is, and whether it's well | 30¢ a month per number for the hours it's sent. The 8 health numbers and `SiteUp` send all the time: about $2.70 a month (a little more during a deploy, when two boxes send). People counts aren't sent as zeros, so about 50¢–$1 a month. Sending is one request a minute, inside the free million a month. The dashboard is free as one of the account's first three |
+| The alerts | Email when the site is down, a box is unwell, or the nightly refresh fails | 10¢ a month per number an alarm watches: the CPU, memory, game server memory and disk alarms each watch the 4 slots, so about $1.90 a month in all |
+| The CAA record | Only Let's Encrypt (and Amazon, with CloudFront) may issue the site certificates | free |
 | The site check and the problem feed | Is the site up; what went wrong | the check fits in Lambda's free tier; the feed's few lines a day cost pennies |
 
 No load balancer or NAT gateway: either one costs more than the server. With the `direct` front
@@ -53,7 +61,11 @@ $0.09/GB. Behind CloudFront it would count against CloudFront's free terabyte in
 - **Alerts:** an email at 50% and 80% of $30 in a month, and when AWS forecasts the month going over.
 - **Kill switch:** when actual spend for the month reaches $65, AWS Budgets emails you and
   triggers a small function that stops every game server box (it finds them by their
-  `project=games-drawer` tag, since boxes change with every deploy). Billing data lags by a few
+  `project=games-drawer` tag, since boxes change with every deploy), then deletes the A records
+  deploys point at boxes: a stopped box's address goes back to AWS, which may give it to someone
+  else, who would then get our visitors (and could get a certificate for our name). Its role may
+  delete only those records' A records, in the site's own zone. While a box stands stopped, no
+  deploy launches a new one, so a push can't start the spending again. Billing data lags by a few
   hours, so it's a backstop, not a hard cap.
 - **No surprise CPU bills:** boxes use "standard" CPU credits, which can't bill extra.
 - **Bandwidth caps in the software:** at most 50 tables at once per box, of up to 4 people (6 for
@@ -79,28 +91,60 @@ The plan is [docs/metrics-plan.md](../docs/metrics-plan.md); what the boxes send
   table, in voice, tables, the share of voice through the relay); people at a table and by game
   (every game in `GAME_IDS`, River Game too); phone, tablet and computer; tables and people per
   table (`People` ÷ `Tables`); each game's share of play time; voice and the relay; devices per
-  day (Pacific days, the last 30). Then each box's health by slot (CPU, memory, disk, lag,
-  connections, data sent out, relay slots of 60), whether the site is up, the alerts, and the
-  problem feed: the latest 50 problems and a count of each kind.
+  day (Pacific days, the last 30). The "People at a table" graph has the average at once and each
+  minute's count for the whole site (both boxes added together during a deploy): its highest
+  point is the busiest minute. Then each box's health by slot (CPU, memory, the game server's
+  memory as a share of its 450 MB limit, disk, lag, connections, data sent out, relay slots of
+  60), whether the site is up, the alerts, and the problem feed: the latest 50 problems and a
+  count of each kind.
 - **The site check:** a small function (`SiteCheck`, Lambda) loads `https://<domain>/healthz`
   every minute from outside, as a visitor would, and records `SiteUp` (1 if it answered ok
   within 10 seconds, else 0) straight away. Then it asks EC2 about the running boxes (so a slow
   answer there can't make the site look down) and records
-  `BoxesFailingStatus` when any fails a status check. (Route 53 health checks would need
-  us-east-1, which the account blocks.)
+  `BoxesFailingStatus` when any fails a status check, leaving out a box being tried (staging)
+  while another takes players. (Route 53 health checks would need us-east-1, which the account
+  blocks.)
 - **The problem feed:** the `games-drawer-problems` log group, kept 30 days. The boxes' role
   may write to it.
 - **Email alerts**, to `ALERT_EMAIL` (confirm the subscription from the first email; an alert
   also emails when it clears): the site down for 3 minutes (no answer counts as down), a box's
-  CPU over 80% or memory over 85% for 10 minutes, the disk over 80%, or a box failing EC2's
-  status check for 2 minutes. Boxes change with every deploy, so the box alarms watch the worst of
-  the 4 slots. None for errors or the relay: the dashboard shows those.
+  CPU over 80% or memory over 85% for 10 minutes, the game server over 80% of its memory limit
+  for 5 minutes (at the limit systemd stops it, ending every table on the box), the disk over
+  80%, or a box failing EC2's status check for 2 minutes. Boxes change with every deploy, so the
+  box alarms watch the worst of the 4 slots. None for errors or the relay: the dashboard shows
+  those. None for staging: its box sends no health numbers and isn't counted by the site check.
+  The nightly refresh emails when it starts one, and its alarm, `games-drawer-refresh-failed`,
+  when one fails (not when the next night is quiet).
 
-**If the kill switch fires:** the site goes down. Check the bill first. Then launch a fresh box,
-which takes the front door straight away (`npx tsx deploy/fleet.ts launch <commit>` then
-`promote <commit>`; see [deploy/README.md](../deploy/README.md#the-fleet-tool-by-hand)), and
-terminate the stopped ones in the EC2 console. Nothing is lost: saves and logs are on the shared
-disk.
+**If the kill switch fires:** the site goes down. Check the bill first; then
+[deploy/README.md](../deploy/README.md#after-the-kill-switch) says how to bring it back.
+Nothing is lost: saves and logs are on the shared disk.
+
+## Which certificate authorities may issue
+
+The zone's CAA record lets only Let's Encrypt issue HTTPS certificates for the domain and every
+name under it (Caddy uses it; it would fall back to ZeroSSL only if the Caddyfile gave an email
+address, and it gives none), plus Amazon with `"frontDoor": "cloudfront"` (CloudFront's
+certificate comes from Amazon). Nobody may issue a wildcard certificate (`issuewild ";"`). Should
+the Caddyfile ever get an email address, add ZeroSSL's own authority (`sectigo.com`) first, or
+renewals could fail once Let's Encrypt has trouble.
+
+It can also name the Let's Encrypt account(s) allowed to issue (CAA `accounturi`), so that nobody
+else's Let's Encrypt account could get a certificate for the domain even by passing its checks.
+That's left off, and best left off: after a failed attempt, Caddy tries Let's Encrypt's staging
+service, whose account is a different one, and an account change on the shared disk would also
+stop renewals until the record is updated. If you want it anyway, read the accounts Caddy has
+from a box (a shell through Session Manager:
+[deploy/README.md](../deploy/README.md#handy-commands)):
+
+```bash
+sudo find /mnt/games-drawer/caddy/acme -path '*users*' -name '*.json' -exec grep -ho '"location": *"[^"]*"' {} +
+```
+
+then give each (`https://acme-v02.api.letsencrypt.org/acme/acct/<number>`, comma-separated) when
+deploying the DNS stack: `npm run infra -- deploy GamesDrawerDns -c letsEncryptAccountUris=<uri>,<uri> --profile games-drawer`
+(or put `"letsEncryptAccountUris"` in [cdk.json](cdk.json)'s context, so every later deploy keeps
+it). Deploying without it takes the pin off again.
 
 ## First-time setup
 
@@ -184,8 +228,9 @@ Done once, from your computer, to build the AWS side in a ready AWS account.
    aws ec2 describe-launch-template-versions --launch-template-name games-drawer-box --versions '$Latest' --query "LaunchTemplateVersions[0].LaunchTemplateData.ImageId" --output text --profile games-drawer
    ```
 
-   Unpinned, each stack update picks up Ubuntu's latest image for boxes launched after it
-   (security updates install themselves on running boxes either way).
+   Unpinned, each stack update picks up Ubuntu's latest image for boxes launched after it.
+   Either way, each new box installs every update before it starts, and running boxes install
+   security updates themselves (with the nightly refresh for the ones that need a restart).
 
 ## Day to day
 

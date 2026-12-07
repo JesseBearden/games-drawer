@@ -21,3 +21,10 @@ phases:
     commands:
       - aws s3 cp "$CODEBUILD_SRC_DIR_Release/release.tar.gz" "s3://$RELEASE_BUCKET/releases/$COMMIT.tar.gz" --only-show-errors
       - GO_LIVE=1 bash deploy/deploy.sh "$COMMIT"
+      # Once it's live: its own deploy tools (this checkout, without node_modules), for the nightly
+      # refresh to run (deploy/refresh.ts, REFRESH_COMMAND in infra/lib/stack.ts). Replaced at each
+      # go-live. The release is live by now, so this can't fail the step: if it doesn't take (a
+      # stack not yet deployed with the permission), the refresh runs the last tools it had, or
+      # with none yet, does nothing.
+      - echo "$COMMIT" > TOOLS_RELEASE
+      - zip -q -r /tmp/live-tools.zip . -x 'node_modules/*' '*/node_modules/*' '.git/*' && aws s3 cp /tmp/live-tools.zip "s3://$RELEASE_BUCKET/tools/live-tools.zip" --only-show-errors || echo "Couldn't leave the deploy tools for the nightly refresh (above)."

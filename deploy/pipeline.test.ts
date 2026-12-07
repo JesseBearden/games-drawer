@@ -1,27 +1,43 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MAX_WAIT_MS, productionOf, takeTurn, type PipelineCloud, type PipelineState, type Production } from './pipeline';
+import {
+  MAX_WAIT_MS,
+  productionOf,
+  REFRESH,
+  refreshUnderWay,
+  stagingBusy,
+  takeTurn,
+  type PipelineCloud,
+  type PipelineState,
+  type Production,
+} from './pipeline';
 
 const read = (file: string) => fs.readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
-/** A pretend pipeline whose Production stage goes through `states`, one a look. */
-function fake(states: (Production | null)[], canClose = true) {
+/**
+ * A pretend pipeline whose Production stage goes through `states`, one a look, while the nightly
+ * refresh goes through `refreshing` (none: never).
+ */
+function fake(states: (Production | null)[], canClose = true, refreshing: boolean[] = [false]) {
   let at = 0;
+  let refreshAt = 0;
   let now = 0;
   const closed: { token: string; why: string }[] = [];
+  const said: string[] = [];
   const cloud: PipelineCloud = {
     production: () => states[Math.min(at++, states.length - 1)],
     closeApproval(token, why) {
       closed.push({ token, why });
       return canClose;
     },
+    refreshing: () => refreshing[Math.min(refreshAt++, refreshing.length - 1)],
     async sleep(ms) {
       now += ms;
     },
     now: () => now,
-    log() {},
+    log: (m) => said.push(m),
   };
-  return { cloud, closed, looks: () => at };
+  return { cloud, closed, said, looks: () => at };
 }
 
 const nothing: Production = { doing: 'nothing' };
@@ -70,6 +86,19 @@ describe('staging’s turn in the pipeline', () => {
     expect(MAX_WAIT_MS).toBeGreaterThan(60 * 60_000); // longer than a go-live build can run
   });
 
+  it('waits while the nightly refresh puts a fresh box live (launching would remove it)', async () => {
+    const f = fake([nothing], true, [true, true, false]);
+    await takeTurn(f.cloud, 'bbbbbbb2');
+    expect(f.looks()).toBe(3);
+    expect(f.said).toEqual([expect.stringContaining('the nightly refresh')]);
+  });
+
+  it('gives up on a refresh that never finishes, saying so', async () => {
+    const f = fake([nothing], true, [true]);
+    await expect(takeTurn(f.cloud, 'bbbbbbb2')).rejects.toThrow(/nightly refresh never finished.*left as it is/);
+    expect(MAX_WAIT_MS).toBeGreaterThan(REFRESH.minutes * 60_000); // longer than a refresh's build can run
+  });
+
   it('stops if it can’t find out', async () => {
     const f = fake([nothing]);
     f.cloud.production = () => {
@@ -112,6 +141,24 @@ describe('reading the pipeline', () => {
 
   it('never guesses at a pipeline it doesn’t recognise', () => {
     expect(() => productionOf({ stageStates: [] })).toThrow('Production');
+  });
+
+  it('knows when a release is being put on staging (the refresh keeps out of the way)', () => {
+    expect(stagingBusy(state())).toBe(true);
+    for (const status of ['Succeeded', 'Failed', 'Stopped', undefined]) {
+      expect(stagingBusy({ stageStates: [{ stageName: 'Staging', latestExecution: status ? { status } : undefined }] })).toBe(false);
+    }
+    expect(stagingBusy({ stageStates: [{ stageName: 'Staging', latestExecution: { status: 'Stopping' } }] })).toBe(true);
+  });
+});
+
+describe('the nightly refresh’s box, as staging sees it', () => {
+  const now = Date.parse('2026-12-07T12:20:00Z');
+  it('is on trial for as long as a refresh may run, and left over after that', () => {
+    expect(refreshUnderWay([], now)).toBe(false);
+    expect(refreshUnderWay(['2026-12-07T12:01:00Z'], now)).toBe(true);
+    expect(refreshUnderWay(['2026-12-07T11:20:00Z'], now)).toBe(false); // REFRESH.minutes ago
+    expect(refreshUnderWay(['2026-12-06T12:01:00Z', '2026-12-07T12:01:00Z'], now)).toBe(true);
   });
 });
 
@@ -161,5 +208,20 @@ describe('the build steps', () => {
   it('means staging unless told to go live', () => {
     expect(deploy).toContain('go_live="${GO_LIVE:-}"');
     expect(deploy.indexOf('exit 0', deploy.indexOf('== Smoke tests against staging'))).toBeLessThan(deploy.indexOf('fleet canary'));
+  });
+
+  it('a refresh checks it’s putting what’s live back, before it can remove anything, and removes only its own box', () => {
+    const i = deploy.indexOf('fleet is-live "$rel"');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(i).toBeLessThan(deploy.indexOf('trap ended EXIT'));
+    expect(deploy).toContain('fleet launch "$rel" ${refresh:+refresh}');
+    expect(deploy).toContain('fleet rollback "$rel" ${refresh:+refresh}');
+  });
+
+  it('the go-live step leaves the live release’s deploy tools for the refresh, once it’s live', () => {
+    const s = steps(goLive);
+    expect(s.indexOf(`s3://$RELEASE_BUCKET/${REFRESH.toolsKey}`)).toBeGreaterThan(s.indexOf('GO_LIVE=1 bash deploy/deploy.sh'));
+    expect(s).toContain('echo "$COMMIT" > TOOLS_RELEASE');
+    expect(s).toMatch(/zip [^\n]*-x 'node_modules\/\*' '\*\/node_modules\/\*'/);
   });
 });

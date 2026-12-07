@@ -1,12 +1,28 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
 import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { describe, expect, it, vi } from 'vitest';
-import { GamesDrawerDnsStack } from '../lib/edge';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { caaValues, GamesDrawerDnsStack } from '../lib/edge';
 import { GamesDrawerGitHubStack } from '../lib/github';
 import { GAME_IDS, GAME_NAMES } from '@tank/shared';
-import { PIPELINE } from '../../deploy/pipeline';
-import { bootScript, GamesDrawerStack, LAUNCH_TEMPLATE_NAME, METRICS_NAMESPACE, PROBLEM_LOG_GROUP, RELAY_SLOTS, SITE_CHECK_CODE, type GamesDrawerProps } from '../lib/stack';
+import { PIPELINE, REFRESH } from '../../deploy/pipeline';
+import {
+  bootScript,
+  GamesDrawerStack,
+  KILL_SWITCH_CODE,
+  LAUNCH_TEMPLATE_NAME,
+  METRICS_NAMESPACE,
+  PROBLEM_LOG_GROUP,
+  REFRESH_COMMAND,
+  RELAY_SLOTS,
+  SERVER_MEMORY_MAX_MB,
+  SITE_CHECK_CODE,
+  type GamesDrawerProps,
+} from '../lib/stack';
 import { METRICS_NAMESPACE as SERVER_NAMESPACE } from '../../packages/server/src/metrics';
 import { PROBLEM_LOG_GROUP as SERVER_PROBLEM_LOG_GROUP } from '../../packages/server/src/problems';
 
@@ -86,7 +102,8 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     expect(body).toContain('midnight to midnight Pacific');
     for (const kind of ['\\"Kind\\",\\"phone\\"', '\\"Kind\\",\\"tablet\\"', '\\"Kind\\",\\"computer\\"']) expect(body).toContain(kind);
     expect(body).toMatch(/p\d+ \/ t\d+/); // People ÷ Tables, no metric of its own
-    for (const name of ['CPU', 'Memory', 'Disk', 'Lag', 'Connections', 'DataOut', 'RelaySlots', 'SiteUp', 'BoxesFailingStatus']) expect(body).toContain(`\\"${name}\\"`);
+    for (const name of ['CPU', 'Memory', 'ServerMemory', 'Disk', 'Lag', 'Connections', 'DataOut', 'RelaySlots', 'SiteUp', 'BoxesFailingStatus']) expect(body).toContain(`\\"${name}\\"`);
+    expect(body).toContain(`Game server memory (% of its ${SERVER_MEMORY_MAX_MB} MB limit)`);
     expect(body).toContain(`of ${RELAY_SLOTS}`);
     expect(RELAY_SLOTS).toBe(60);
     expect(body).toContain('{"Ref":"ProblemFeed'); // the problem feed's log group
@@ -108,6 +125,13 @@ describe('Games Drawer AWS stack (the boxes)', () => {
       expect(expression[0]).toMatchObject({ expression: expect.stringMatching(/^MAX\(FILL\(m\d+, 0\)\)$/) });
       expect(metric).toEqual(expect.arrayContaining(['GamesDrawer2', name[0], expect.objectContaining({ stat: 'Sum', period: 60, visible: false })]));
     }
+    // The graph: every minute of the whole site, not one box's busiest 5 minutes.
+    const people = body.widgets.find((w) => w.properties.title === 'People at a table')!.properties.metrics!;
+    const each = people.find((m) => JSON.stringify(m).includes('"label":"Each minute"'))!;
+    expect(each[0]).toMatchObject({ expression: expect.stringMatching(/^FILL\(m\d+, 0\)$/), period: 60 });
+    const id = /FILL\((m\d+)/.exec((each[0] as { expression: string }).expression)![1];
+    expect(people).toContainEqual(expect.arrayContaining(['GamesDrawer2', 'People', expect.objectContaining({ id, stat: 'Sum', period: 60 })]));
+    expect(JSON.stringify(people)).not.toMatch(/"stat":"Maximum"/);
   });
 
   it('checks the site from outside every minute, and emails the budget’s address when something’s wrong', () => {
@@ -120,21 +144,43 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'alerts@example.com' });
     const alarms = Object.values(t.findResources('AWS::CloudWatch::Alarm')) as { Properties: any }[];
     const by = Object.fromEntries(alarms.map((a) => [a.Properties.AlarmName, a.Properties]));
-    expect(Object.keys(by).sort()).toEqual(['games-drawer-box-status-check', 'games-drawer-cpu-high', 'games-drawer-disk-full', 'games-drawer-memory-high', 'games-drawer-site-down']);
+    expect(Object.keys(by).sort()).toEqual([
+      'games-drawer-box-status-check',
+      'games-drawer-cpu-high',
+      'games-drawer-disk-full',
+      'games-drawer-memory-high',
+      'games-drawer-refresh-failed',
+      'games-drawer-server-memory-high',
+      'games-drawer-site-down',
+    ]);
     // Down: no good answer for 3 minutes running (no answer at all counts as down).
     expect(by['games-drawer-site-down']).toMatchObject({ MetricName: 'SiteUp', Namespace: 'GamesDrawer2', Threshold: 1, ComparisonOperator: 'LessThanThreshold', EvaluationPeriods: 3, DatapointsToAlarm: 3, TreatMissingData: 'breaching', Period: 60 });
     // A box over 80% CPU or 85% memory for 10 minutes; a disk over 80%: the worst slot, whichever box is in it.
     expect(by['games-drawer-cpu-high']).toMatchObject({ Threshold: 80, EvaluationPeriods: 10, DatapointsToAlarm: 10, ComparisonOperator: 'GreaterThanThreshold' });
     expect(by['games-drawer-memory-high']).toMatchObject({ Threshold: 85, EvaluationPeriods: 10, DatapointsToAlarm: 10 });
     expect(by['games-drawer-disk-full']).toMatchObject({ Threshold: 80 });
-    for (const name of ['games-drawer-cpu-high', 'games-drawer-memory-high', 'games-drawer-disk-full']) {
+    // The game server over 80% of its own memory limit for 5 minutes (systemd stops it at the limit).
+    expect(by['games-drawer-server-memory-high']).toMatchObject({ Threshold: 80, EvaluationPeriods: 5, DatapointsToAlarm: 5, ComparisonOperator: 'GreaterThanThreshold', TreatMissingData: 'notBreaching' });
+    expect(by['games-drawer-server-memory-high'].AlarmDescription).toContain(`${SERVER_MEMORY_MAX_MB} MB`);
+    expect(SERVER_MEMORY_MAX_MB).toBe(450); // read from deploy/games-drawer@.service
+    for (const name of ['games-drawer-cpu-high', 'games-drawer-memory-high', 'games-drawer-server-memory-high', 'games-drawer-disk-full']) {
       expect(JSON.stringify(by[name].Metrics)).toContain('MAX([');
       expect(JSON.stringify(by[name].Metrics).match(/"Name":"Box"/g)).toHaveLength(4);
     }
+    expect(JSON.stringify(by['games-drawer-server-memory-high'].Metrics)).toContain('"MetricName":"ServerMemory"');
     expect(by['games-drawer-box-status-check']).toMatchObject({ MetricName: 'BoxesFailingStatus', Threshold: 1, ComparisonOperator: 'GreaterThanOrEqualToThreshold', TreatMissingData: 'notBreaching' });
+    // The nightly refresh failing: an email, and none when the next night is quiet.
+    expect(by['games-drawer-refresh-failed']).toMatchObject({
+      Namespace: 'AWS/CodeBuild',
+      MetricName: 'FailedBuilds',
+      Dimensions: [{ Name: 'ProjectName', Value: { Ref: expect.stringMatching(/^RefreshProject/) } }],
+      Threshold: 1,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      TreatMissingData: 'notBreaching',
+    });
     for (const a of alarms) {
       expect(a.Properties.AlarmActions).toHaveLength(1);
-      expect(a.Properties.OKActions).toHaveLength(1);
+      expect(a.Properties.OKActions ?? []).toHaveLength(a.Properties.AlarmName === 'games-drawer-refresh-failed' ? 0 : 1);
     }
     // None for errors or the relay.
     expect(JSON.stringify(alarms)).not.toMatch(/RelaySlots|problems/);
@@ -187,6 +233,104 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     status = 'ok';
     await exports.handler!();
     expect(put.slice(3)).toEqual([[expect.objectContaining({ MetricName: 'SiteUp', Value: 1 })]]);
+  });
+
+  it('never counts a staging box failing its status check, unless it’s the only box (then it’s the site)', async () => {
+    const asked: string[][] = [];
+    let boxes: { InstanceId: string; Tags: { Key: string; Value: string }[] }[] = [];
+    class Command {
+      constructor(public input: { InstanceIds?: string[]; MetricData?: { MetricName: string; Value: number }[] }) {}
+    }
+    const put: { MetricName: string; Value: number }[] = [];
+    const sdk = {
+      '@aws-sdk/client-cloudwatch': {
+        CloudWatchClient: class {
+          send = async (c: Command) => void put.push(...c.input.MetricData!);
+        },
+        PutMetricDataCommand: Command,
+      },
+      '@aws-sdk/client-ec2': {
+        EC2Client: class {
+          send = async (c: Command) => {
+            if (c instanceof sdk['@aws-sdk/client-ec2'].DescribeInstancesCommand) return { Reservations: [{ Instances: boxes }] };
+            asked.push(c.input.InstanceIds!);
+            return { InstanceStatuses: c.input.InstanceIds!.map(() => ({ InstanceStatus: { Status: 'impaired' } })) };
+          };
+        },
+        DescribeInstancesCommand: class extends Command {},
+        DescribeInstanceStatusCommand: class extends Command {},
+      },
+    };
+    const exports: { handler?: () => Promise<{ up: number }> } = {};
+    vm.runInNewContext(SITE_CHECK_CODE, {
+      require: (id: keyof typeof sdk) => sdk[id],
+      exports,
+      process: { env: { SITE_URL: 'https://games.example.com/healthz', NAMESPACE: 'GamesDrawer2' } },
+      fetch: async () => new Response(JSON.stringify({ ok: true })),
+      AbortSignal,
+      console: { log() {} },
+    });
+    const box = (id: string, role: string) => ({ InstanceId: id, Tags: [{ Key: 'project', Value: 'games-drawer' }, { Key: 'gd:role', Value: role }] });
+    boxes = [box('i-live', 'current'), box('i-staging', 'candidate'), box('i-old', 'retiring')];
+    await exports.handler!();
+    expect(asked.at(-1)).toEqual(['i-live', 'i-old']);
+    expect(put.at(-1)).toMatchObject({ MetricName: 'BoxesFailingStatus', Value: 2 });
+    // After the kill switch, say: the box being tried is all there is, and the site with it.
+    boxes = [box('i-new', 'candidate')];
+    await exports.handler!();
+    expect(asked.at(-1)).toEqual(['i-new']);
+  });
+
+  it('the kill switch: stops every box, then deletes the A records deploys point at them, and nothing else', async () => {
+    const sent: { type: string; input: any }[] = [];
+    class Command {
+      constructor(public input: any) {}
+    }
+    const commands = {
+      DescribeInstancesCommand: class extends Command {},
+      StopInstancesCommand: class extends Command {},
+      ListResourceRecordSetsCommand: class extends Command {},
+      ChangeResourceRecordSetsCommand: class extends Command {},
+    };
+    const name = (c: Command) => Object.entries(commands).find(([, k]) => c instanceof k)![0];
+    const a = (n: string, ip = '3.0.0.1') => ({ Name: n, Type: 'A', TTL: 60, ResourceRecords: [{ Value: ip }] });
+    const pages = [
+      { ResourceRecordSets: [a('games.example.com.'), { Name: 'games.example.com.', Type: 'TXT', ResourceRecords: [{ Value: '"v=spf1 -all"' }] }, a('other.games.example.com.')], IsTruncated: true, NextRecordName: 'origin.games.example.com.', NextRecordType: 'A' },
+      { ResourceRecordSets: [a('origin.games.example.com.'), { Name: 'staging.games.example.com.', Type: 'A', AliasTarget: { DNSName: 'd1.cloudfront.net.' } }, a('WWW.games.example.com.')], IsTruncated: false },
+    ];
+    const client = class {
+      send = async (c: Command) => {
+        sent.push({ type: name(c), input: c.input });
+        if (c instanceof commands.DescribeInstancesCommand) return { Reservations: [{ Instances: [{ InstanceId: 'i-1' }, { InstanceId: 'i-2' }] }] };
+        if (c instanceof commands.ListResourceRecordSetsCommand) return pages[sent.filter((s) => s.type === 'ListResourceRecordSetsCommand').length - 1];
+        return {};
+      };
+    };
+    const exports: { handler?: () => Promise<{ stopped: string[]; deleted: string[] }> } = {};
+    vm.runInNewContext(KILL_SWITCH_CODE, {
+      require: (id: string) => (id === '@aws-sdk/client-ec2' ? { EC2Client: client, ...commands } : { Route53Client: client, ...commands }),
+      exports,
+      process: { env: { ZONE_ID: 'Z123', NAMES: 'origin.games.example.com,games.example.com,www.games.example.com,staging.games.example.com' } },
+      console: { log() {} },
+    });
+    expect(await exports.handler!()).toEqual({ stopped: ['i-1', 'i-2'], deleted: ['games.example.com.', 'origin.games.example.com.', 'WWW.games.example.com.'] });
+    expect(sent.map((s) => s.type)).toEqual(['DescribeInstancesCommand', 'StopInstancesCommand', 'ListResourceRecordSetsCommand', 'ListResourceRecordSetsCommand', 'ChangeResourceRecordSetsCommand']);
+    expect(sent[3].input).toMatchObject({ HostedZoneId: 'Z123', StartRecordName: 'origin.games.example.com.', StartRecordType: 'A' });
+    const change = sent[4].input;
+    expect(change.HostedZoneId).toBe('Z123');
+    expect(change.ChangeBatch.Changes.map((c: any) => c.Action)).toEqual(['DELETE', 'DELETE', 'DELETE']);
+    // Deleted exactly as they are (Route 53 needs the whole record to delete it).
+    expect(change.ChangeBatch.Changes[0].ResourceRecordSet).toEqual(a('games.example.com.'));
+
+    // Its permissions: that zone only, A records of those names only, and only to delete them.
+    const t = synth({ frontDoor: 'direct' });
+    const killer = JSON.stringify(Object.entries(t.findResources('AWS::IAM::Policy')).filter(([key]) => /^KillSwitch/.test(key)));
+    expect(killer).toContain('"route53:ChangeResourceRecordSetsActions":["DELETE"]');
+    expect(killer).toContain('"route53:ChangeResourceRecordSetsRecordTypes":["A"]');
+    expect(killer).toContain('"route53:ChangeResourceRecordSetsNormalizedRecordNames":["origin.games.example.com","games.example.com","www.games.example.com","staging.games.example.com"]');
+    expect(killer).not.toContain('hostedzone/*');
+    expect(killer).toContain('ImportValue'); // the zone's id, from the DNS stack
+    expect(killer).not.toContain('UPSERT');
   });
 
   it('keeps what matters off the boxes: a shared disk that survives them, reachable only from them', () => {
@@ -286,7 +430,9 @@ describe('Games Drawer AWS stack (the boxes)', () => {
 
     // A project for each step. None builds on a push by itself, and none has a limit on builds at
     // once (CodeBuild refuses those over it, so a push would be lost).
-    const projects = Object.values(t.findResources('AWS::CodeBuild::Project')).map((r: any) => r.Properties);
+    const projects = Object.values(t.findResources('AWS::CodeBuild::Project'))
+      .map((r: any) => r.Properties)
+      .filter((x) => x.Name !== REFRESH.project); // the nightly refresh's (below)
     expect(Object.fromEntries(projects.map((x) => [x.Name, x.Source.BuildSpec]))).toEqual({
       'games-drawer-test': 'deploy/buildspec.yml',
       'games-drawer-staging': 'deploy/buildspec.staging.yml',
@@ -324,6 +470,55 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     expect(byRole(/^PipelineRole/)).toContain('"codeconnections:UseConnection"');
     // Nothing broad: no wildcard actions anywhere.
     expect(policies).not.toMatch(/"Action":"\*"|"[a-z0-9-]+:\*"/);
+  });
+
+  it('each night, a fresh box on the live release when security updates need one: a role that can’t approve or write releases', () => {
+    const project = (Object.values(t.findResources('AWS::CodeBuild::Project')) as { Properties: any }[]).find((r) => r.Properties.Name === REFRESH.project)!.Properties;
+    expect(project).toMatchObject({
+      Source: { Type: 'NO_SOURCE' },
+      TimeoutInMinutes: REFRESH.minutes,
+      ConcurrentBuildLimit: 1,
+      Environment: { ComputeType: 'BUILD_GENERAL1_SMALL' },
+    });
+    // It runs only the refresh, from the live release's tools, with no install scripts, and never goes live with anything else.
+    const spec = JSON.parse(project.Source.BuildSpec);
+    expect(spec).toEqual({
+      version: '0.2',
+      env: { variables: { CI: 'true' }, shell: 'bash' },
+      phases: { install: { 'runtime-versions': { nodejs: 24 } }, build: { commands: [REFRESH_COMMAND] } },
+    });
+    expect(REFRESH_COMMAND).toContain(`--key '${REFRESH.toolsKey}'`);
+    expect(REFRESH_COMMAND).not.toMatch(/GO_LIVE|deploy\.sh|npm test|npm run release|aws s3 cp|put-object/);
+    const env = Object.fromEntries(project.Environment.EnvironmentVariables.map((v: any) => [v.Name, v.Value]));
+    expect(Object.keys(env).sort()).toEqual(['ALERT_TOPIC', 'CANARY_MINUTES', 'CANARY_PERCENT', 'FRONT_DOOR', 'LAUNCH_TEMPLATE', 'RELEASE_BUCKET', 'SITE_DOMAIN']);
+    expect(env.ALERT_TOPIC).toEqual({ Ref: expect.stringMatching(/^AlertTopic/) });
+    // 12:00 UTC: 4am Pacific in winter, 5am in summer. Never retried by EventBridge.
+    t.hasResourceProperties('AWS::Events::Rule', {
+      ScheduleExpression: 'cron(0 12 * * ? *)',
+      Targets: [Match.objectLike({ Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('RefreshProject'), 'Arn'] }, RetryPolicy: { MaximumRetryAttempts: 0 } })],
+    });
+    // Its own role: what the fleet tool needs, a look at the pipeline, read-only releases, and the alert email.
+    const refresh = JSON.stringify(Object.entries(t.findResources('AWS::IAM::Policy')).filter(([key]) => /^RefreshRole/.test(key)));
+    for (const action of ['ec2:RunInstances', 'ec2:TerminateInstances', 'ssm:SendCommand', 'route53:ChangeResourceRecordSets', 'codepipeline:GetPipelineState', 'sns:Publish']) {
+      expect(refresh, action).toContain(`"${action}"`);
+    }
+    // It reads the tools and the release bundles, and may list the bucket, so S3 can say a file isn't there.
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([key]) => /^RefreshRole/.test(key))
+      .flatMap(([, p]: any) => p.Properties.PolicyDocument.Statement);
+    const s3Reads = statements.filter((s: any) => /^s3:/.test(String(s.Action)));
+    const inReleases = (key: string) => ({ 'Fn::Join': ['', [{ 'Fn::GetAtt': [expect.stringMatching(/^Releases/), 'Arn'] }, `/${key}`]] });
+    expect(s3Reads).toEqual([
+      expect.objectContaining({ Action: 's3:GetObject', Resource: expect.arrayContaining([inReleases(REFRESH.toolsKey), inReleases('releases/*')]) }),
+      expect.objectContaining({ Action: 's3:ListBucket', Resource: { 'Fn::GetAtt': [expect.stringMatching(/^Releases/), 'Arn'] } }),
+    ]);
+    expect(s3Reads[0].Resource).toHaveLength(2);
+    expect(refresh).not.toMatch(/PutApprovalResult|StartPipelineExecution|s3:PutObject|s3:DeleteObject|codebuild:StartBuild|iam:CreateRole/);
+    expect(refresh).toContain('"route53:ChangeResourceRecordSetsActions":["UPSERT"]');
+    // Going live leaves it the live release's tools; release bundles expire, the tools don't.
+    const deploy = JSON.stringify(Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]: any) => JSON.stringify(p.Properties.Roles).includes('games-drawer-deploy')));
+    expect(deploy).toContain(`/${REFRESH.toolsKey}`);
+    t.hasResourceProperties('AWS::S3::Bucket', { LifecycleConfiguration: { Rules: [Match.objectLike({ Prefix: 'releases/', ExpirationInDays: 60 })] } });
   });
 
   it('pins the machine image once one is chosen', () => {
@@ -372,7 +567,23 @@ describe('the front door and the DNS zone', () => {
     // It says the domain sends no email, so forged mail "from" it is rejected.
     dns.hasResourceProperties('AWS::Route53::RecordSet', { Type: 'TXT', Name: 'games.example.com.', ResourceRecords: ['"v=spf1 -all"'] });
     dns.hasResourceProperties('AWS::Route53::RecordSet', { Type: 'TXT', Name: '_dmarc.games.example.com.', ResourceRecords: ['"v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s"'] });
-    dns.resourceCountIs('AWS::Route53::RecordSet', 3);
+    // Only the site's certificate authorities may issue it certificates, and nobody a wildcard.
+    dns.hasResourceProperties('AWS::Route53::RecordSet', { Type: 'CAA', Name: 'games.example.com.', ResourceRecords: ['0 issue "letsencrypt.org"', '0 issue "amazon.com"', '0 issuewild ";"'] });
+    dns.resourceCountIs('AWS::Route53::RecordSet', 4);
+  });
+
+  it('lets Amazon issue only with CloudFront, and pins Let’s Encrypt accounts only when given', () => {
+    const app = new cdk.App();
+    const direct = Template.fromStack(new GamesDrawerDnsStack(app, 'Direct', { env: { region: 'us-east-2' }, domain: 'games.example.com', frontDoor: 'direct' }));
+    direct.hasResourceProperties('AWS::Route53::RecordSet', { Type: 'CAA', ResourceRecords: ['0 issue "letsencrypt.org"', '0 issuewild ";"'] });
+    const uri = 'https://acme-v02.api.letsencrypt.org/acme/acct/123456789';
+    const staging = 'https://acme-staging-v02.api.letsencrypt.org/acme/acct/42';
+    expect(caaValues({ frontDoor: 'direct', letsEncryptAccountUris: [uri, staging] }).map((v) => `${v.tag} ${v.value}`)).toEqual([
+      `issue letsencrypt.org; accounturi=${uri}`,
+      `issue letsencrypt.org; accounturi=${staging}`,
+      'issuewild ;',
+    ]);
+    expect(() => caaValues({ frontDoor: 'direct', letsEncryptAccountUris: ['https://acme.zerossl.com/v2/DV90/account/abc'] })).toThrow("isn't a Let's Encrypt account URI");
   });
 });
 
@@ -432,5 +643,78 @@ describe('first-boot script', () => {
     expect(script).not.toContain('\r');
     // The heredoc is quoted, so $variables reach the file unexpanded.
     expect(script).toContain("<<'GAMES_DRAWER_EOF'");
+  });
+});
+
+// Runs the refresh's build command in bash, with pretend aws, unzip, npm and npx in front of it.
+describe('the nightly refresh’s build command', { timeout: 60_000 }, () => {
+  /** On Windows, Git's bash: a plain "bash" can be WSL's, which may not be installed. */
+  const bash = process.platform === 'win32' ? path.resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe') : 'bash';
+  let dir = '';
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-refresh-'));
+    const fake = (name: string, lines: string[]) => fs.writeFileSync(path.join(dir, name), ['#!/usr/bin/env bash', ...lines, ''].join('\n'), { mode: 0o755 });
+    fake('aws', ['echo "aws $*" >> "$CALLS"', 'if [ -n "$AWS_SAYS" ]; then echo "$AWS_SAYS" >&2; exit 254; fi']);
+    fake('unzip', ['echo "unzip $*" >> "$CALLS"']);
+    fake('npm', ['echo "npm $* in $PWD" >> "$CALLS"']);
+    fake('npx', ['echo "npx $* in $PWD" >> "$CALLS"', 'exit "${NPX_CODE:-0}"']);
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  function tonight(env: Record<string, string>) {
+    const calls = path.join(dir, 'calls');
+    fs.writeFileSync(calls, '');
+    const work = fs.mkdtempSync(path.join(dir, 'build-'));
+    // Windows may spell it Path; two spellings in one environment would hide the pretend ones.
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k)));
+    const res = spawnSync(bash, ['-c', `export PATH="$(cd "$FAKES" && pwd):$PATH"\n${REFRESH_COMMAND}`], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        ...base,
+        PATH: process.env.PATH ?? process.env.Path ?? '',
+        FAKES: dir.replaceAll('\\', '/'),
+        CALLS: calls.replaceAll('\\', '/'),
+        RELEASE_BUCKET: 'releases-1',
+        AWS_SAYS: '',
+        NPX_CODE: '',
+        ...env,
+      },
+    });
+    return { code: res.status, out: res.stdout, err: res.stderr, ran: fs.readFileSync(calls, 'utf8') };
+  }
+
+  it('fetches the live release’s tools and runs the refresh from them, with no install scripts', () => {
+    const r = tonight({});
+    expect(r.code, r.err).toBe(0);
+    const lines = r.ran.trim().split('\n');
+    expect(lines[0]).toMatch(new RegExp(`^aws s3api get-object --bucket releases-1 --key ${REFRESH.toolsKey} \\S+$`));
+    const to = /^unzip -q \S+ -d (\S+)$/.exec(lines[1])?.[1];
+    expect(to, lines[1]).toBeTruthy();
+    expect(lines.slice(2)).toEqual([`npm ci --ignore-scripts in ${to}`, `npx tsx deploy/refresh.ts in ${to}`]);
+  });
+
+  it('with no tools there yet (no go-live since the stack went up): a quiet night, not a failure', () => {
+    const r = tonight({ AWS_SAYS: 'An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.' });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('No deploy tools yet: a go-live leaves them. Nothing to do tonight.');
+    expect(r.ran).not.toMatch(/unzip|npm|npx/);
+  });
+
+  it('any other trouble fetching them fails the build, so the alarm emails', () => {
+    for (const says of [
+      'An error occurred (AccessDenied) when calling the GetObject operation: Access Denied',
+      'An error occurred (NoSuchBucket) when calling the GetObject operation: The specified bucket does not exist',
+      'Could not connect to the endpoint URL: "https://releases-1.s3.us-east-2.amazonaws.com/tools/live-tools.zip"',
+    ]) {
+      const r = tonight({ AWS_SAYS: says });
+      expect(r.code, says).not.toBe(0);
+      expect(r.err).toContain(says);
+      expect(r.ran).not.toMatch(/unzip|npm|npx/);
+    }
+  });
+
+  it('a refresh that fails fails the build', () => {
+    expect(tonight({ NPX_CODE: '1' }).code).not.toBe(0);
   });
 });

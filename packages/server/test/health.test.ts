@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bytesSent, HealthSampler, memoryInUse, RELAY_PORTS, relaySockets, turnserverUid, type HealthFiles } from '../src/health';
+import { bytesSent, HealthSampler, memoryInUse, ownCgroup, RELAY_PORTS, relaySockets, serverMemoryInUse, turnserverUid, type HealthFiles } from '../src/health';
 
 const PROC_NET_DEV = `Inter-|   Receive                                                |  Transmit
  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
@@ -14,6 +14,14 @@ const MEMINFO = `MemTotal:         940000 kB
 MemFree:           50000 kB
 MemAvailable:     235000 kB
 Buffers:           10000 kB
+`;
+
+/** The game server's control group, as systemd names it (the slice's dash is escaped). */
+const CGROUP = '/system.slice/system-games\\x2ddrawer.slice/games-drawer@b.service';
+const MEMORY_STAT = `anon 240000000
+file 60000000
+active_file 30000000
+inactive_file 30000000
 `;
 
 const PASSWD = `root:x:0:0:root:/root:/bin/bash
@@ -43,6 +51,19 @@ describe('a box’s health', () => {
     expect(turnserverUid('root:x:0:0::/root:/bin/bash')).toBeNull();
   });
 
+  it('reads the game server’s own memory as a share of its limit, leaving out file cache the kernel drops first', () => {
+    expect(ownCgroup(`0::${CGROUP}\n`)).toBe(CGROUP);
+    expect(ownCgroup('12:memory:/user.slice\n')).toBeNull(); // the old kind of control groups
+    expect(ownCgroup('0::/../etc\n')).toBeNull();
+    // 300 MB charged, 30 MB of it cache that goes first, of 450 MB (MemoryMax=450M).
+    expect(serverMemoryInUse('300000000\n', '471859200\n', MEMORY_STAT)).toBe(57.2);
+    expect(serverMemoryInUse('300000000\n', 'max\n', MEMORY_STAT)).toBeNull(); // no limit: your own computer
+    expect(serverMemoryInUse('300000000\n', '471859200\n', 'anon 1\n')).toBeNull();
+    // That limit is the unit's.
+    const unit = fs.readFileSync(path.resolve(__dirname, '../../../deploy/games-drawer@.service'), 'utf8');
+    expect(unit).toMatch(/^MemoryMax=450M$/m);
+  });
+
   it('counts relay slots as coturn’s own sockets on its relay ports, and those ports are coturn’s', () => {
     expect(relaySockets(PROC_NET_UDP, 112)).toBe(3);
     const conf = fs.readFileSync(path.resolve(__dirname, '../../../deploy/turnserver.conf'), 'utf8');
@@ -58,6 +79,10 @@ describe('a box’s health', () => {
       '/etc/passwd': PASSWD,
       '/proc/net/udp': PROC_NET_UDP,
       '/proc/net/udp6': PROC_NET_UDP.split('\n')[0],
+      '/proc/self/cgroup': `0::${CGROUP}\n`,
+      [`/sys/fs/cgroup${CGROUP}/memory.current`]: '300000000\n',
+      [`/sys/fs/cgroup${CGROUP}/memory.max`]: '471859200\n',
+      [`/sys/fs/cgroup${CGROUP}/memory.stat`]: MEMORY_STAT,
       ...over,
     };
     return {
@@ -81,6 +106,7 @@ describe('a box’s health', () => {
       const by = (d: typeof first) => Object.fromEntries(d.map((m) => [m.name, m]));
       expect(first.every((m) => m.dims?.Box === 'b')).toBe(true);
       expect(by(first).Memory).toMatchObject({ value: 75, unit: 'Percent' });
+      expect(by(first).ServerMemory).toEqual({ name: 'ServerMemory', value: 57.2, unit: 'Percent', dims: { Box: 'b' } });
       expect(by(first).Disk).toMatchObject({ value: 73.7, unit: 'Percent' }); // 700 used of 700 + 250 usable
       expect(by(first).Connections).toMatchObject({ value: 7, unit: 'Count' });
       expect(by(first).RelaySlots).toMatchObject({ value: 3, unit: 'Count' });
@@ -99,7 +125,7 @@ describe('a box’s health', () => {
 
   it('leaves out what it can’t read: no relay here, a disk that doesn’t answer, files that aren’t there', async () => {
     const stalled = () => new Promise<never>(() => {});
-    const s = new HealthSampler({ box: 'a', diskPath: '/mnt/logs', connections: () => 0, relay: false, files: files({ '/proc/meminfo': undefined, '/proc/net/dev': undefined }, stalled) });
+    const s = new HealthSampler({ box: 'a', diskPath: '/mnt/logs', connections: () => 0, relay: false, files: files({ '/proc/meminfo': undefined, '/proc/net/dev': undefined, '/proc/self/cgroup': undefined }, stalled) });
     try {
       const started = Date.now();
       const got = await s.sample();
@@ -108,6 +134,7 @@ describe('a box’s health', () => {
       expect(names).toContain('Memory'); // from Node's own figures instead
       expect(names).toContain('Connections'); // 0 is sent: health numbers send every minute
       expect(names).not.toContain('RelaySlots');
+      expect(names).not.toContain('ServerMemory'); // no control group to read
       expect(names).not.toContain('Disk');
       expect(names).not.toContain('DataOut');
       expect(Date.now() - started).toBeGreaterThanOrEqual(4900); // the shared disk got 5 seconds

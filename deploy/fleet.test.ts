@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { REFRESH } from './pipeline';
 import {
+  BOOT_ID_COMMAND,
   chooseSlot,
   Fleet,
   fleetMap,
@@ -8,9 +10,12 @@ import {
   OLDEST_RELEASE,
   RETIRE_GRACE_MINUTES,
   RETIRE_OVERDUE_MS,
+  RESTART_FIRST_WAIT_MS,
+  RESTART_WAIT_MS,
   RETIRE_TRIES,
   sendCommandArgs,
   siteSettings,
+  UPDATE_COMMAND,
   type Box,
   type Cloud,
   type FrontDoor,
@@ -20,20 +25,31 @@ import type { FleetMap, Slot } from './fleetMap';
 import { RETIRE_DEADLINE_MS } from './rollout';
 
 /** A pretend AWS: boxes, the commands run on them, and where the front door points. */
-function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: string) => boolean; whileBooting?: () => void } = {}) {
+function fakeCloud(
+  opts: {
+    failOn?: RegExp;
+    runFails?: (box: Box, command: string) => boolean;
+    whileBooting?: () => void;
+    /** What a command says, if not the usual. */
+    answer?: (box: Box, command: string) => string | undefined;
+  } = {},
+) {
   let boxes: Box[] = [];
   const records: Record<string, string> = {};
   const waited: string[] = [];
   const slept: number[] = [];
+  const stopped: string[] = [];
   let n = 0;
   const ran: { slot: Slot; command: string }[] = [];
   const logs: string[] = [];
   const clock = { now: Date.parse('2026-11-20T12:00:00Z') };
   const cloud: Cloud = {
     boxes: () => boxes.map((b) => ({ ...b })),
-    async launch(release, slot) {
+    stopped: () => [...stopped],
+    async launch(release, slot, refresh) {
       n++;
       const box: Box = { id: `i-${n}`, slot, release, role: 'candidate', privateIp: `10.0.0.${n}`, publicIp: `3.0.0.${n}`, launchedAt: `2026-11-20T10:0${n}:00Z` };
+      if (refresh) box.refresh = true;
       boxes.push(box);
       opts.whileBooting?.();
       return { ...box };
@@ -44,7 +60,7 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
       if (!boxes.some((b) => b.id === box.id)) throw new Error('InvalidInstanceId');
       if (opts.runFails?.(box, command)) throw new Error('timed out');
       if (opts.failOn?.test(command)) throw new Error('failed');
-      return `ran ${command.split(' ')[2]}`;
+      return opts.answer?.(box, command) ?? `ran ${command.split(' ')[2]}`;
     },
     setRole(box, role: Role) {
       boxes = boxes.map((b) => (b.id === box.id ? { ...b, role } : b));
@@ -72,7 +88,7 @@ function fakeCloud(opts: { failOn?: RegExp; runFails?: (box: Box, command: strin
     const r = ran.filter((x) => x.slot === slot && x.command.includes(' route ')).at(-1);
     return r ? JSON.parse(Buffer.from(r.command.split(' ').at(-1)!, 'base64').toString()) : null;
   };
-  return { cloud, ran, logs, lastMap, records, waited, slept, clock, boxes: () => boxes, origin: () => records['origin.games.example'] ?? null };
+  return { cloud, ran, logs, lastMap, records, waited, slept, clock, stopped, boxes: () => boxes, origin: () => records['origin.games.example'] ?? null };
 }
 
 const fleetOf = (f: ReturnType<typeof fakeCloud>, frontDoor: FrontDoor = 'cloudfront') => new Fleet(f.cloud, { domain: 'games.example', frontDoor });
@@ -101,9 +117,10 @@ describe('the fleet tool', () => {
     const f = fakeCloud();
     const fleet = fleetOf(f);
     await fleet.launch('aaaaaaa1');
-    // It waits for the box's first boot to finish, then starts the release.
+    // It waits for the box's first boot to finish, installs every update, then starts the release.
     expect(f.ran[0].command).toContain('cloud-init status --wait');
-    expect(f.ran[1]).toEqual({ slot: 'a', command: 'games-drawer-deploy aaaaaaa1 start a none' });
+    expect(f.ran[1]).toEqual({ slot: 'a', command: UPDATE_COMMAND });
+    expect(f.ran[2]).toEqual({ slot: 'a', command: 'games-drawer-deploy aaaaaaa1 start a none' });
     expect(f.lastMap('a')).toEqual({ boxes: { a: '10.0.0.1' }, newTables: [['a', 100]], staging: 'a' });
     expect(f.logs).toContain('CANARY_SLOT=a');
     // Nobody is playing anywhere, so the front door points here at once (staging comes in through it).
@@ -481,6 +498,160 @@ describe('a launch never leaves the site, or staging, pointing at a box it remov
     await f.cloud.pointAt(fleet.frontNames(), '3.9.9.9');
     await fleet.launch('bbbbbbb2');
     expect(f.boxes().map((b) => `${b.release.slice(0, 1)}:${b.role}`)).toEqual(['b:candidate']);
+  });
+});
+
+describe('a new box installs every update before its release starts', () => {
+  const restarting = 'BOOT=boot-1\nRESTARTING\n';
+
+  it('restarts it first if an update asks (a new kernel), and waits until it’s back', async () => {
+    const boots = ['boot-1', 'boot-2']; // not restarted yet, then back
+    let down = 1; // the first ask finds it restarting
+    const f = fakeCloud({
+      answer: (_, command) => (command === UPDATE_COMMAND ? restarting : command === BOOT_ID_COMMAND ? boots.shift() : undefined),
+      runFails: (_, command) => command === BOOT_ID_COMMAND && down-- > 0,
+    });
+    await fleetOf(f).launch('aaaaaaa1');
+    const label = (c: string) =>
+      c === UPDATE_COMMAND ? 'update' : c === BOOT_ID_COMMAND ? 'boot id' : c.startsWith('cloud-init') ? 'first boot' : c.split(' ').slice(0, 3).join(' ');
+    expect(f.ran.map((r) => label(r.command))).toEqual([
+      'first boot',
+      'update',
+      'boot id',
+      'boot id',
+      'boot id',
+      'games-drawer-deploy aaaaaaa1 start',
+      'games-drawer-deploy aaaaaaa1 route',
+    ]);
+    expect(f.slept[0]).toBe(RESTART_FIRST_WAIT_MS);
+    expect(f.logs).toContain('Box a is back up.');
+  });
+
+  it('a box that never comes back fails the launch before anything starts (deploy.sh then removes it)', async () => {
+    const f = fakeCloud({ answer: (_, command) => (command === UPDATE_COMMAND ? restarting : command === BOOT_ID_COMMAND ? 'boot-1' : undefined) });
+    await expect(fleetOf(f).launch('aaaaaaa1')).rejects.toThrow("Box a didn't come back from restarting for its updates.");
+    expect(f.ran.some((r) => r.command.includes(' start '))).toBe(false);
+    // Bounded by tries as well as time.
+    expect(f.ran.filter((r) => r.command === BOOT_ID_COMMAND).length).toBeLessThanOrEqual(RESTART_WAIT_MS / 15_000);
+  });
+
+  it('so does an update that fails', async () => {
+    const f = fakeCloud({ failOn: /apt-get/ });
+    await expect(fleetOf(f).launch('aaaaaaa1')).rejects.toThrow('failed');
+    expect(f.ran.some((r) => r.command.includes(' start '))).toBe(false);
+  });
+
+  it('every update, not only security ones, keeping our config files, in plain sh', () => {
+    expect(UPDATE_COMMAND).toContain('--with-new-pkgs upgrade'); // a new kernel is a new package
+    expect(UPDATE_COMMAND).toContain('--force-confold');
+    expect(UPDATE_COMMAND).toContain('NEEDRESTART_MODE=l');
+    expect(UPDATE_COMMAND).toMatch(/if \[ -e \/run\/reboot-required \]; then systemd-run --on-active=20 /);
+    // Systems Manager runs it with sh (dash on Ubuntu): refresh.test.ts checks it parses as one.
+    expect(UPDATE_COMMAND).not.toMatch(/\[\[|\bfunction\s|(^|\s)local\s|<<<|\$\{[^}]*:[0-9]/);
+  });
+});
+
+describe('after the kill switch (it stops every box and deletes the names that point at them)', () => {
+  it('nothing launches while a box stands stopped', async () => {
+    const f = fakeCloud();
+    const fleet = fleetOf(f);
+    f.stopped.push('i-9');
+    await expect(fleet.launch('aaaaaaa1')).rejects.toThrow(/Box i-9 is stopped \(the kill switch\?\), so no new box launches/);
+    expect(f.boxes()).toEqual([]);
+    expect(f.ran).toEqual([]);
+  });
+
+  it('once the stopped boxes are gone, a launch brings the site back, names and all', async () => {
+    for (const frontDoor of ['direct', 'cloudfront'] as const) {
+      const f = fakeCloud();
+      const fleet = fleetOf(f, frontDoor);
+      await fleet.launch('aaaaaaa1');
+      await fleet.promote('aaaaaaa1');
+      // The kill switch, then the owner removing the stopped box.
+      for (const b of f.boxes()) f.cloud.terminate(b);
+      for (const name of Object.keys(f.records)) delete f.records[name];
+      fleet.status();
+      expect(f.logs).toContain(`${fleet.frontNames()[0]} → not set`);
+      await fleet.launch('bbbbbbb2');
+      for (const name of [...fleet.frontNames(), ...fleet.stagingNames()]) expect(f.records[name]).toBe('3.0.0.2');
+      await fleet.promote('bbbbbbb2');
+      expect(f.boxes().map((b) => `${b.release.slice(0, 1)}:${b.role}`)).toEqual(['b:current']);
+    }
+  });
+});
+
+describe('the nightly refresh: the live release again, on a fresh box', () => {
+  /** a is live with aaaaaaa1. */
+  async function live(frontDoor: FrontDoor = 'cloudfront') {
+    const f = fakeCloud();
+    const fleet = fleetOf(f, frontDoor);
+    await fleet.launch('aaaaaaa1');
+    await fleet.promote('aaaaaaa1');
+    return { f, fleet };
+  }
+
+  it('goes live as a release does: a canary share, then everything, and the old box finishes its games', async () => {
+    const { f, fleet } = await live();
+    fleet.isLive('aaaaaaa1');
+    await fleet.launch('aaaaaaa1', { refresh: true });
+    expect(f.boxes().find((b) => b.slot === 'b')).toMatchObject({ role: 'candidate', refresh: true, release: 'aaaaaaa1' });
+    // It got every update before starting.
+    expect(f.ran.filter((r) => r.slot === 'b').map((r) => r.command)).toContain(UPDATE_COMMAND);
+    await fleet.canary('aaaaaaa1', 10);
+    expect(f.lastMap('a')!.newTables).toEqual([['a', 90], ['b', 10]]);
+    expect(await fleet.check('aaaaaaa1')).toBe(true);
+    await fleet.promote('aaaaaaa1');
+    expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:retiring', 'b:current']);
+    expect(f.origin()).toBe('3.0.0.2');
+    expect(f.ran).toContainEqual({ slot: 'a', command: `games-drawer-deploy aaaaaaa1 retire ${RETIRE_GRACE_MINUTES}` });
+  });
+
+  it('only for what’s live, with nothing on trial and a slot free: otherwise it touches nothing', async () => {
+    const empty = fakeCloud();
+    await expect(fleetOf(empty).launch('aaaaaaa1', { refresh: true })).rejects.toThrow('No box takes players');
+
+    const { f, fleet } = await live();
+    await expect(fleet.launch('bbbbbbb2', { refresh: true })).rejects.toThrow("bbbbbbb isn't live: box a runs aaaaaaa");
+
+    await fleet.launch('bbbbbbb2'); // on staging
+    const before = f.boxes().map((b) => b.id);
+    await expect(fleet.launch('aaaaaaa1', { refresh: true })).rejects.toThrow(/Box b \(bbbbbbb\) is being tried/);
+    expect(f.boxes().map((b) => b.id)).toEqual(before);
+
+    // Every slot taken: three boxes still finishing their games, and the live one.
+    const g = fakeCloud();
+    const full = fleetOf(g);
+    for (const rel of ['aaaaaaa1', 'bbbbbbb2', 'ccccccc3', 'ddddddd4']) {
+      await full.launch(rel);
+      await full.promote(rel);
+    }
+    expect(() => full.isLive('ddddddd4')).toThrow('Every slot is taken');
+  });
+
+  it('staging waits rather than remove a refresh’s box on trial, and each rollback removes only its own kind', async () => {
+    const { f, fleet } = await live();
+    const box = await fleet.launch('aaaaaaa1', { refresh: true });
+    f.clock.now = Date.parse(box.launchedAt) + 10 * 60_000;
+    await expect(fleet.launch('bbbbbbb2')).rejects.toThrow(/nightly refresh/);
+    expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:current', 'b:candidate']);
+    // The staging deploy that stopped there rolls back: it leaves the refresh's box alone, routes
+    // and all, even for the same release (a re-run of the live commit, say)…
+    for (const rel of ['bbbbbbb2', 'aaaaaaa1']) {
+      await fleet.rollback(rel);
+      expect(f.boxes().map((b) => b.slot)).toEqual(['a', 'b']);
+      expect(f.lastMap('a')!.staging).toBe('b');
+    }
+    // …and the refresh's own removes it, never the live box.
+    await fleet.rollback('aaaaaaa1', { refresh: true });
+    expect(f.boxes().map((b) => `${b.slot}:${b.role}`)).toEqual(['a:current']);
+  });
+
+  it('a refresh’s box left from a refresh that was cut off goes like any leftover', async () => {
+    const { f, fleet } = await live();
+    const box = await fleet.launch('aaaaaaa1', { refresh: true });
+    f.clock.now = Date.parse(box.launchedAt) + REFRESH.minutes * 60_000;
+    await fleet.launch('bbbbbbb2');
+    expect(f.boxes().map((b) => `${b.release.slice(0, 1)}:${b.role}`)).toEqual(['a:current', 'b:candidate']);
   });
 });
 

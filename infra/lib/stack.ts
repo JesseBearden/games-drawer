@@ -23,7 +23,7 @@ import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
 import { DEVICE_KINDS, GAME_IDS, GAME_NAMES, SLOTS } from '@tank/shared';
-import { PIPELINE } from '../../deploy/pipeline';
+import { PIPELINE, REFRESH } from '../../deploy/pipeline';
 import { FrontDoor } from './edge';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -42,6 +42,8 @@ export const OLD_METRICS_NAMESPACE = 'GamesDrawer';
 export const PROBLEM_LOG_GROUP = 'games-drawer-problems';
 /** Relay slots coturn hands out at once (its total-quota). */
 export const RELAY_SLOTS = Number(/^total-quota=(\d+)/m.exec(fs.readFileSync(path.join(repoRoot, 'deploy', 'turnserver.conf'), 'utf8'))?.[1] ?? 60);
+/** The game server's memory limit in MB (MemoryMax in deploy/games-drawer@.service): systemd stops it there. */
+export const SERVER_MEMORY_MAX_MB = Number(/^MemoryMax=(\d+)M$/m.exec(fs.readFileSync(path.join(repoRoot, 'deploy', 'games-drawer@.service'), 'utf8'))?.[1] ?? NaN);
 /** The launch template the fleet tool starts boxes from (LAUNCH_TEMPLATE in GitHub). */
 export const LAUNCH_TEMPLATE_NAME = 'games-drawer-box';
 
@@ -134,11 +136,13 @@ export class GamesDrawerStack extends cdk.Stack {
     }
 
     // ------------------------------------------------------------ what outlives a box
+    // Release bundles expire 60 days after upload (going live uploads the bundle again). The live
+    // release's deploy tools, for the nightly refresh, are kept (one file, replaced each go-live).
     const releases = new s3.Bucket(this, 'Releases', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      lifecycleRules: [{ expiration: cdk.Duration.days(60) }],
+      lifecycleRules: [{ prefix: 'releases/', expiration: cdk.Duration.days(60) }],
     });
 
     // Jigsaw saves and logs, shared by every box (mounted at /mnt/games-drawer by deploy/setup.sh).
@@ -287,7 +291,7 @@ export class GamesDrawerStack extends cdk.Stack {
       stages: [
         { stageName: 'Source', actions: [fromGitHub] },
         { stageName: 'Test', actions: [new actions.CodeBuildAction({ actionName: 'EveryTest', project: testProject, input: source, outputs: [tested] })] },
-        { stageName: 'Staging', actions: [deployStep('DeployToStaging', stagingProject)] },
+        { stageName: PIPELINE.staging, actions: [deployStep('DeployToStaging', stagingProject)] },
         {
           // One stage, so nothing else can be going live between the approval and the deploy.
           stageName: PIPELINE.production,
@@ -312,53 +316,64 @@ export class GamesDrawerStack extends cdk.Stack {
     deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['codepipeline:GetPipelineState'], resources: [pipelineArn] }));
     deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['codepipeline:PutApprovalResult'], resources: [`${pipelineArn}/${PIPELINE.production}/${PIPELINE.approve}`] }));
     releases.grantPut(deployRole, 'releases/*');
+    // Going live leaves the release's deploy tools for the nightly refresh (below).
+    releases.grantPut(deployRole, REFRESH.toolsKey);
     const ec2Arn = (what: string) => `arn:${this.partition}:ec2:${this.region}:${this.account}:${what}`;
     const ours = { StringEquals: { 'aws:ResourceTag/project': 'games-drawer' } };
-    // Launch boxes from our template, tagged as ours.
-    deployRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        actions: ['ec2:RunInstances'],
-        resources: [
-          ec2Arn(`launch-template/${template.ref}`),
-          ec2Arn('instance/*'),
-          ec2Arn('volume/*'),
-          ec2Arn('network-interface/*'),
-          ec2Arn(`subnet/${subnet.subnetId}`),
-          ec2Arn(`security-group/${boxFirewall.securityGroupId}`),
-          ec2Arn(`security-group/${webFirewall.securityGroupId}`),
-          `arn:${this.partition}:ec2:${this.region}::image/*`,
-        ],
-      }),
-    );
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:CreateTags'], resources: [ec2Arn('instance/*'), ec2Arn('volume/*')], conditions: { StringEquals: { 'ec2:CreateAction': 'RunInstances' } } }));
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['iam:PassRole'], resources: [role.roleArn], conditions: { StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } } }));
-    // Change and remove only our own boxes.
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:CreateTags', 'ec2:TerminateInstances'], resources: [ec2Arn('instance/*')], conditions: ours }));
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:DescribeInstances', 'ssm:DescribeInstanceInformation', 'ssm:GetCommandInvocation'], resources: ['*'] }));
-    // Run the deploy command on our boxes only.
-    deployRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({ actions: ['ssm:SendCommand'], resources: [ec2Arn('instance/*')], conditions: { StringEquals: { 'ssm:resourceTag/project': 'games-drawer' } } }),
-    );
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ssm:SendCommand'], resources: [`arn:${this.partition}:ssm:${this.region}::document/AWS-RunShellScript`] }));
-    // Point the front door at the new box: the origin record (and, with no CloudFront, the site's
-    // own names and staging), and nothing else in the zone.
-    deployRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        actions: ['route53:ChangeResourceRecordSets'],
-        resources: [`arn:${this.partition}:route53:::hostedzone/*`],
-        conditions: {
-          'ForAllValues:StringEquals': {
-            'route53:ChangeResourceRecordSetsNormalizedRecordNames':
-              props.frontDoor === 'direct' ? [`origin.${props.domain}`, props.domain, `www.${props.domain}`, `staging.${props.domain}`] : [`origin.${props.domain}`],
-            'route53:ChangeResourceRecordSetsRecordTypes': ['A'],
-            'route53:ChangeResourceRecordSetsActions': ['UPSERT'],
+    // The names deploys point at a box (fleet.ts frontNames and stagingNames): the origin record,
+    // and with no CloudFront the site's own names and staging. Nothing else in the zone.
+    const boxNames = props.frontDoor === 'direct' ? [`origin.${props.domain}`, props.domain, `www.${props.domain}`, `staging.${props.domain}`] : [`origin.${props.domain}`];
+    /**
+     * What running the fleet tool takes (deploy/fleet.ts): launch boxes from our template, tell our
+     * boxes what to do through Systems Manager, end only our own, and point those names at a box.
+     * The deploy steps have it, and so does the nightly refresh (below).
+     */
+    const runTheFleet = (who: iam.IRole) => {
+      // Launch boxes from our template, tagged as ours.
+      who.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          actions: ['ec2:RunInstances'],
+          resources: [
+            ec2Arn(`launch-template/${template.ref}`),
+            ec2Arn('instance/*'),
+            ec2Arn('volume/*'),
+            ec2Arn('network-interface/*'),
+            ec2Arn(`subnet/${subnet.subnetId}`),
+            ec2Arn(`security-group/${boxFirewall.securityGroupId}`),
+            ec2Arn(`security-group/${webFirewall.securityGroupId}`),
+            `arn:${this.partition}:ec2:${this.region}::image/*`,
+          ],
+        }),
+      );
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:CreateTags'], resources: [ec2Arn('instance/*'), ec2Arn('volume/*')], conditions: { StringEquals: { 'ec2:CreateAction': 'RunInstances' } } }));
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['iam:PassRole'], resources: [role.roleArn], conditions: { StringEquals: { 'iam:PassedToService': 'ec2.amazonaws.com' } } }));
+      // Change and remove only our own boxes.
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:CreateTags', 'ec2:TerminateInstances'], resources: [ec2Arn('instance/*')], conditions: ours }));
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ec2:DescribeInstances', 'ssm:DescribeInstanceInformation', 'ssm:GetCommandInvocation'], resources: ['*'] }));
+      // Run the deploy command on our boxes only.
+      who.addToPrincipalPolicy(
+        new iam.PolicyStatement({ actions: ['ssm:SendCommand'], resources: [ec2Arn('instance/*')], conditions: { StringEquals: { 'ssm:resourceTag/project': 'games-drawer' } } }),
+      );
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ssm:SendCommand'], resources: [`arn:${this.partition}:ssm:${this.region}::document/AWS-RunShellScript`] }));
+      // Point the front door at the new box, and nothing else in the zone.
+      who.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          actions: ['route53:ChangeResourceRecordSets'],
+          resources: [`arn:${this.partition}:route53:::hostedzone/*`],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'route53:ChangeResourceRecordSetsNormalizedRecordNames': boxNames,
+              'route53:ChangeResourceRecordSetsRecordTypes': ['A'],
+              'route53:ChangeResourceRecordSetsActions': ['UPSERT'],
+            },
           },
-        },
-      }),
-    );
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:ListResourceRecordSets'], resources: [`arn:${this.partition}:route53:::hostedzone/*`] }));
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:GetChange'], resources: [`arn:${this.partition}:route53:::change/*`] }));
-    deployRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:ListHostedZonesByName'], resources: ['*'] }));
+        }),
+      );
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:ListResourceRecordSets'], resources: [`arn:${this.partition}:route53:::hostedzone/*`] }));
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:GetChange'], resources: [`arn:${this.partition}:route53:::change/*`] }));
+      who.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['route53:ListHostedZonesByName'], resources: ['*'] }));
+    };
+    runTheFleet(deployRole);
 
     // ------------------------------------------------------------ spending guardrails
     const email = [{ subscriptionType: 'EMAIL', address: props.alertEmail }];
@@ -373,22 +388,43 @@ export class GamesDrawerStack extends cdk.Stack {
 
     // The kill switch: at this much real spend in a month, Budgets tells a small function, which
     // stops every game server box (boxes come and go with deploys, so it finds them by tag).
-    // Billing data lags by hours, so this is a backstop, not an instant cut-off.
+    // Billing data lags by hours, so this is a backstop, not an instant cut-off. A stopped box gives
+    // its public address back to AWS, which can hand it to someone else: they would get our
+    // visitors, and could get an HTTPS certificate for our name. So it also deletes the A records
+    // deploys point at boxes (the next launch puts them back). And while a box stands stopped, the
+    // fleet tool launches nothing (deploy/fleet.ts), so a push can't start the spending again.
+    const zoneArn = `arn:${this.partition}:route53:::hostedzone/${props.zone.hostedZoneId}`;
     const killTopic = new sns.Topic(this, 'KillSwitchTopic', { displayName: 'Games Drawer kill switch' });
     killTopic.addToResourcePolicy(
       new iam.PolicyStatement({ actions: ['sns:Publish'], principals: [new iam.ServicePrincipal('budgets.amazonaws.com')], resources: [killTopic.topicArn] }),
     );
     const stopBoxes = new lambda.Function(this, 'KillSwitch', {
-      description: 'Games Drawer kill switch: stops every game server box',
+      description: 'Games Drawer kill switch: stops every game server box, then deletes the A records that pointed at them',
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
       handler: 'index.handler',
       timeout: cdk.Duration.seconds(30),
       code: lambda.Code.fromInline(KILL_SWITCH_CODE),
+      environment: { ZONE_ID: props.zone.hostedZoneId, NAMES: boxNames.join(',') },
       logGroup: new logs.LogGroup(this, 'KillSwitchLogs', { retention: logs.RetentionDays.ONE_YEAR, removalPolicy: cdk.RemovalPolicy.DESTROY }),
     });
     stopBoxes.addToRolePolicy(new iam.PolicyStatement({ actions: ['ec2:DescribeInstances'], resources: ['*'] }));
     stopBoxes.addToRolePolicy(new iam.PolicyStatement({ actions: ['ec2:StopInstances'], resources: [ec2Arn('instance/*')], conditions: ours }));
+    // Delete those A records, in the site's own zone only, and nothing else there.
+    stopBoxes.addToRolePolicy(new iam.PolicyStatement({ actions: ['route53:ListResourceRecordSets'], resources: [zoneArn] }));
+    stopBoxes.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['route53:ChangeResourceRecordSets'],
+        resources: [zoneArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'route53:ChangeResourceRecordSetsNormalizedRecordNames': boxNames,
+            'route53:ChangeResourceRecordSetsRecordTypes': ['A'],
+            'route53:ChangeResourceRecordSetsActions': ['DELETE'],
+          },
+        },
+      }),
+    );
     killTopic.addSubscription(new subs.LambdaSubscription(stopBoxes));
     new budgets.CfnBudget(this, 'KillSwitchBudget', {
       budget: { budgetName: 'games-drawer-kill-switch', budgetType: 'COST', timeUnit: 'MONTHLY', budgetLimit: { amount: props.killSwitchUsd, unit: 'USD' } },
@@ -457,7 +493,73 @@ export class GamesDrawerStack extends cdk.Stack {
       alarm.addOkAction(new cwActions.SnsAction(alertTopic));
     }
 
-    siteDashboard(this, problemLog, alarms);
+    // ------------------------------------------------------------ security updates: a fresh box each night one is needed
+    // The boxes install security updates nightly but never restart the game server or the relay
+    // (that would end every table: setup.sh). So once a night, about 4am Pacific, a CodeBuild run
+    // asks the live box whether anything needs a restart for an update (or the box wants a reboot),
+    // and if so puts a fresh box live on the same release, just as a go-live does: the old box
+    // finishes its games, for up to 3 hours (deploy/refresh.ts, deploy/README.md).
+    //
+    // It runs the live release's own deploy tools, which the go-live step leaves in the releases
+    // bucket (REFRESH_COMMAND; none before the first go-live: a quiet night), with a role of its
+    // own: everything the fleet tool needs and no more. Not the deploy role: that one can answer
+    // the pipeline's approval and write releases, and this can do neither. It reads the pipeline's
+    // state, to keep out of its way, and emails when it starts a refresh.
+    const refreshRole = new iam.Role(this, 'RefreshRole', {
+      description: 'Games Drawer nightly refresh: a fresh box on the live release when the live box needs a restart for security updates',
+      assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
+    });
+    runTheFleet(refreshRole);
+    refreshRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['codepipeline:GetPipelineState'], resources: [pipelineArn] }));
+    // Read only: the live release's deploy tools, and is the live release still in the bucket (kept
+    // 60 days after it went live)? Listing lets S3 say a file isn't there, rather than "Access Denied".
+    refreshRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({ actions: ['s3:GetObject'], resources: [releases.arnForObjects(REFRESH.toolsKey), releases.arnForObjects('releases/*')] }),
+    );
+    refreshRole.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [releases.bucketArn] }));
+    alertTopic.grantPublish(refreshRole);
+    const refreshProject = new codebuild.Project(this, 'RefreshProject', {
+      projectName: REFRESH.project,
+      description: 'Games Drawer: each night, a fresh box on the live release if the live box needs a restart for security updates (deploy/README.md)',
+      role: refreshRole,
+      // No source: it fetches the live release's deploy tools itself.
+      buildSpec: codebuild.BuildSpec.fromObject({
+        version: '0.2',
+        env: { variables: { CI: 'true' }, shell: 'bash' },
+        phases: {
+          install: { 'runtime-versions': { nodejs: 24 } },
+          build: { commands: [REFRESH_COMMAND] },
+        },
+      }),
+      environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0, computeType: codebuild.ComputeType.SMALL },
+      environmentVariables: Object.fromEntries(
+        Object.entries({ ...deployEnv, CANARY_PERCENT: '10', CANARY_MINUTES: '10', ALERT_TOPIC: alertTopic.topicArn }).map(([k, value]) => [k, { value }]),
+      ),
+      timeout: cdk.Duration.minutes(REFRESH.minutes),
+      // One at a time: CodeBuild refuses a second while one runs.
+      concurrentBuildLimit: 1,
+      logging: { cloudWatch: { logGroup: buildLogs } },
+    });
+    // 12:00 UTC: 4am Pacific in winter, 5am in summer.
+    new events.Rule(this, 'RefreshEachNight', {
+      description: 'Games Drawer: the nightly check for security updates that need a fresh box (about 4am Pacific)',
+      schedule: events.Schedule.cron({ minute: '0', hour: '12' }),
+      targets: [new targets.CodeBuildProject(refreshProject, { retryAttempts: 0 })],
+    });
+    // An email when it fails (its own goes when it starts one). Not when it clears: that's just the next quiet night.
+    const refreshFailed = new cw.Alarm(this, 'RefreshFailed', {
+      alarmName: 'games-drawer-refresh-failed',
+      alarmDescription:
+        'Games Drawer: the nightly refresh for security updates failed. Its log is in CodeBuild, games-drawer-refresh. A failed refresh removes its new box, so the site stays on the box it was on (deploy/README.md).',
+      metric: refreshProject.metricFailedBuilds({ statistic: 'Sum', period: cdk.Duration.minutes(5) }),
+      threshold: 1,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    });
+    refreshFailed.addAlarmAction(new cwActions.SnsAction(alertTopic));
+
+    siteDashboard(this, problemLog, [...alarms, refreshFailed]);
   }
 }
 
@@ -478,8 +580,13 @@ function worstBox(name: string, statistic: string, label: string, period = cdk.D
 
 /**
  * The email alerts (the user, 2026-12-06): the site down for 3 minutes, a box's CPU over 80% or
- * memory over 85% for 10 minutes, a disk over 80% full, or a box failing EC2's status checks.
- * None for errors or the relay: the dashboard shows those.
+ * memory over 85% for 10 minutes, a disk over 80% full, or a box failing EC2's status checks; and
+ * (2026-12-07) the game server over 80% of its own memory limit for 5 minutes. None for errors or
+ * the relay: the dashboard shows those.
+ *
+ * None for staging either (the user, 2026-12-07): the health numbers come only from the live
+ * site's boxes (metrics.ts), the site check loads the site itself, and it leaves a box being tried
+ * out of its count of boxes failing a status check (SITE_CHECK_CODE).
  */
 function siteAlarms(scope: Construct): cw.Alarm[] {
   const minute = cdk.Duration.minutes(1);
@@ -516,6 +623,18 @@ function siteAlarms(scope: Construct): cw.Alarm[] {
       datapointsToAlarm: 10,
       treatMissingData: cw.TreatMissingData.NOT_BREACHING,
     }),
+    // systemd stops the game server at its limit (MemoryMax), ending every table on the box with
+    // no crash line to show for it: this comes early enough to do something first.
+    new cw.Alarm(scope, 'ServerMemoryHigh', {
+      alarmName: 'games-drawer-server-memory-high',
+      alarmDescription: `Games Drawer: a box's game server has been over 80% of its ${SERVER_MEMORY_MAX_MB} MB memory limit for 5 minutes. At the limit, systemd stops it and every table on that box ends.`,
+      metric: worstBox('ServerMemory', 'Average', 'Fullest game server memory (% of its limit)'),
+      threshold: 80,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 5,
+      datapointsToAlarm: 5,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    }),
     new cw.Alarm(scope, 'BoxDiskFull', {
       alarmName: 'games-drawer-disk-full',
       alarmDescription: 'Games Drawer: a box’s own disk is over 80% full.',
@@ -525,10 +644,11 @@ function siteAlarms(scope: Construct): cw.Alarm[] {
       evaluationPeriods: 1,
       treatMissingData: cw.TreatMissingData.NOT_BREACHING,
     }),
-    // The site check only records this when some box is failing (no zeros).
+    // The site check only records this when some box is failing (no zeros), and never counts a
+    // staging box.
     new cw.Alarm(scope, 'BoxStatusFailing', {
       alarmName: 'games-drawer-box-status-check',
-      alarmDescription: 'Games Drawer: a box is failing an EC2 status check.',
+      alarmDescription: 'Games Drawer: a box of the live site is failing an EC2 status check (a staging box is left out).',
       metric: new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: 'BoxesFailingStatus', statistic: 'Maximum', period: minute }),
       threshold: 1,
       comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -586,11 +706,16 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
       metrics: [new cw.MathExpression({ expression: `MAX(FILL(${id}, 0))`, usingMetrics: { [id]: metric(name, 'Sum') }, label: title, period: minute })],
     });
   };
+  /** Every minute's number for the whole site (both boxes added together during a deploy), 0 when none was sent. */
+  const eachMinute = (name: string, label: string) => {
+    const id = `m${n++}`;
+    return new cw.MathExpression({ expression: `FILL(${id}, 0)`, usingMetrics: { [id]: metric(name, 'Sum') }, label, period: minute });
+  };
   /** One of a box's health numbers, a line for each slot. */
-  const healthGraph = (title: string, name: string, statistic: string, o: { max?: number; annotation?: cw.HorizontalAnnotation } = {}) =>
+  const healthGraph = (title: string, name: string, statistic: string, o: { max?: number; annotation?: cw.HorizontalAnnotation; width?: number } = {}) =>
     new cw.GraphWidget({
       title,
-      width: 8,
+      width: o.width ?? 8,
       height: 6,
       left: SLOTS.map((s) => health(name, s, statistic, cdk.Duration.minutes(5))),
       leftYAxis: { min: 0, max: o.max, showUnits: false },
@@ -625,7 +750,10 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
       title: 'People at a table',
       width: 12,
       height: 7,
-      left: [atOnce('People', 'At once (average)'), metric('People', 'Maximum').with({ label: 'Busiest minute', period: cdk.Duration.minutes(5) })],
+      // Each minute's Sum, the whole site (during a deploy both boxes send for the same minute).
+      // Metric math can't take the busiest of those minutes per 5-minute point on a graph, so the
+      // minutes themselves are drawn: the highest point is the busiest minute.
+      left: [atOnce('People', 'At once (average)'), eachMinute('People', 'Each minute')],
       leftYAxis: { min: 0, showUnits: false },
     }),
     new cw.GraphWidget({
@@ -696,9 +824,14 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
     }),
   );
   dashboard.addWidgets(
-    healthGraph('CPU (%)', 'CPU', 'Average', { max: 100, annotation: { value: 80, label: 'Alert after 10 minutes' } }),
-    healthGraph('Memory (%)', 'Memory', 'Average', { max: 100, annotation: { value: 85, label: 'Alert after 10 minutes' } }),
-    healthGraph('Disk (% full)', 'Disk', 'Maximum', { max: 100, annotation: { value: 80, label: 'Alert' } }),
+    healthGraph('CPU (%)', 'CPU', 'Average', { max: 100, annotation: { value: 80, label: 'Alert after 10 minutes' }, width: 6 }),
+    healthGraph('Memory (%)', 'Memory', 'Average', { max: 100, annotation: { value: 85, label: 'Alert after 10 minutes' }, width: 6 }),
+    healthGraph(`Game server memory (% of its ${SERVER_MEMORY_MAX_MB} MB limit)`, 'ServerMemory', 'Average', {
+      max: 100,
+      annotation: { value: 80, label: 'Alert after 5 minutes' },
+      width: 6,
+    }),
+    healthGraph('Disk (% full)', 'Disk', 'Maximum', { max: 100, annotation: { value: 80, label: 'Alert' }, width: 6 }),
   );
   dashboard.addWidgets(
     healthGraph('Lag: how long the server takes to get round to things (ms)', 'Lag', 'Maximum'),
@@ -741,10 +874,41 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
 }
 
 /**
+ * The nightly refresh's one build command (RefreshProject, which has no source). It fetches the
+ * live release's deploy tools, which each go-live leaves in the releases bucket
+ * (deploy/buildspec.go-live.yml, with TOOLS_RELEASE in them), and runs deploy/refresh.ts from
+ * them. Until the first go-live there are none: a quiet night, not a failure. Any other trouble
+ * fetching them fails the build, and the alarm emails. The script runs in a bash of its own (the
+ * build image has bash, unzip and the AWS CLI), so its exit ends only it.
+ */
+export const REFRESH_COMMAND = `cat > refresh-tonight.sh <<'TONIGHT'
+set -euo pipefail
+zip="$(mktemp)"
+if ! problem="$(aws s3api get-object --bucket "$RELEASE_BUCKET" --key '${REFRESH.toolsKey}' "$zip" 2>&1 >/dev/null)"; then
+  # The role may list the bucket, so a missing file says NoSuchKey; anything else is trouble.
+  if [[ "$problem" == *'(NoSuchKey)'* ]]; then
+    echo 'No deploy tools yet: a go-live leaves them. Nothing to do tonight.'
+    exit 0
+  fi
+  echo "$problem" >&2
+  exit 1
+fi
+tools="$(mktemp -d)"
+unzip -q "$zip" -d "$tools"
+cd "$tools"
+# This step may deploy, so packages' install scripts don't run in it.
+npm ci --ignore-scripts
+npx tsx deploy/refresh.ts
+TONIGHT
+bash refresh-tonight.sh`;
+
+/**
  * The site check's function (AWS's Node runtime includes the SDK): /healthz answering ok is up,
  * anything else in 10 seconds is down. That goes at once, on its own, so a slow EC2 lookup can't
  * hold it past the function's time limit (no value counts as down). Then any of our running boxes
- * failing an EC2 status check, sent only when there are some.
+ * failing an EC2 status check, sent only when there are some. No alarms for staging: a box being
+ * tried (gd:role candidate, deploy/fleet.ts) isn't counted while another box takes players. (With
+ * none taking players, as after the kill switch, the box being tried is the site itself.)
  */
 export const SITE_CHECK_CODE = `
 const { CloudWatchClient, PutMetricDataCommand } = require('@aws-sdk/client-cloudwatch');
@@ -767,7 +931,10 @@ exports.handler = async () => {
     const found = await ec2.send(new DescribeInstancesCommand({
       Filters: [{ Name: 'tag:project', Values: ['games-drawer'] }, { Name: 'instance-state-name', Values: ['running'] }],
     }));
-    const ids = (found.Reservations || []).flatMap((r) => (r.Instances || []).map((i) => i.InstanceId));
+    const boxes = (found.Reservations || []).flatMap((r) => r.Instances || []);
+    const role = (i) => ((i.Tags || []).find((t) => t.Key === 'gd:role') || {}).Value;
+    const someoneLive = boxes.some((i) => role(i) === 'current');
+    const ids = boxes.filter((i) => !(someoneLive && role(i) === 'candidate')).map((i) => i.InstanceId);
     if (ids.length) {
       const status = await ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: ids }));
       failing = (status.InstanceStatuses || []).filter((s) =>
@@ -781,9 +948,16 @@ exports.handler = async () => {
 };
 `;
 
-/** The kill switch's function (AWS's Node runtime includes the SDK). */
+/**
+ * The kill switch's function (AWS's Node runtime includes the SDK): stop every box, then delete
+ * the A records deploys point at boxes (NAMES, in the zone ZONE_ID). Every box is stopped by then,
+ * so each of those records points at an address AWS has taken back; a retry (after a failure)
+ * finds the boxes already stopped and still deletes them. Records CloudFront's own names alias
+ * to it are never touched.
+ */
 export const KILL_SWITCH_CODE = `
 const { EC2Client, DescribeInstancesCommand, StopInstancesCommand } = require('@aws-sdk/client-ec2');
+const { Route53Client, ListResourceRecordSetsCommand, ChangeResourceRecordSetsCommand } = require('@aws-sdk/client-route-53');
 exports.handler = async () => {
   const ec2 = new EC2Client({});
   const found = await ec2.send(new DescribeInstancesCommand({
@@ -792,7 +966,26 @@ exports.handler = async () => {
   const ids = (found.Reservations || []).flatMap((r) => (r.Instances || []).map((i) => i.InstanceId));
   if (ids.length) await ec2.send(new StopInstancesCommand({ InstanceIds: ids }));
   console.log('Stopped', ids);
-  return { stopped: ids };
+  const names = new Set(process.env.NAMES.split(',').map((n) => n.toLowerCase() + '.'));
+  const route53 = new Route53Client({});
+  const doomed = [];
+  let from = {};
+  for (;;) {
+    const page = await route53.send(new ListResourceRecordSetsCommand({ HostedZoneId: process.env.ZONE_ID, ...from }));
+    for (const r of page.ResourceRecordSets || []) {
+      if (r.Type === 'A' && !r.AliasTarget && names.has(String(r.Name).toLowerCase())) doomed.push(r);
+    }
+    if (!page.IsTruncated) break;
+    from = { StartRecordName: page.NextRecordName, StartRecordType: page.NextRecordType, StartRecordIdentifier: page.NextRecordIdentifier };
+  }
+  if (doomed.length) {
+    await route53.send(new ChangeResourceRecordSetsCommand({
+      HostedZoneId: process.env.ZONE_ID,
+      ChangeBatch: { Comment: 'Games Drawer kill switch: the boxes are stopped', Changes: doomed.map((r) => ({ Action: 'DELETE', ResourceRecordSet: r })) },
+    }));
+  }
+  console.log('Deleted the A records of', doomed.map((r) => r.Name));
+  return { stopped: ids, deleted: doomed.map((r) => r.Name) };
 };
 `;
 

@@ -66,6 +66,9 @@ Per server (`Box` is slot a or b, so both show during a deploy), every minute:
 
 - CPU %
 - Memory %
+- Game server memory, as a % of its own limit (450 MB, `MemoryMax` in its systemd unit; at the
+  limit systemd stops it and every table on the box ends). Added 2026-12-07 (user), with an alert.
+  It leaves out file cache the kernel can drop, so it's what counts toward the limit.
 - Disk % (built as the box's own disk: logs and saved puzzles are on EFS, which can't fill)
 - Lag: how long the server takes to get round to things. Slow when the CPU is busy
 - Connections open
@@ -122,10 +125,13 @@ subscription.
 - Site down: `SiteUp` missing or failing for 3 minutes
 - CPU over 80% for 10 minutes
 - Memory over 85% for 10 minutes
+- Game server memory over 80% of its limit for 5 minutes (user, 2026-12-07)
 - Disk over 80%
 - A box failing EC2's status check
+- The nightly refresh for security updates failing (deploy/README.md; 2026-12-07)
 
-There are no alerts for errors or for the relay (user, 2026-12-06).
+There are no alerts for errors or for the relay (user, 2026-12-06), and none for staging (user,
+2026-12-07): its box sends no health numbers, and the status check count leaves it out.
 
 ## Not now
 
@@ -140,14 +146,15 @@ There are no alerts for errors or for the relay (user, 2026-12-06).
 
 ## Cost
 
-A rough guess is $3 to $4 a month:
+A rough guess is about $5 a month:
 
 - **Metrics.** Each metric is a name plus its labels, so `People` for Hearts and `People` for
   Spades count as two. The first 10 are free. After that each costs 30¢ a month, charged only for
   the hours it gets data.
-  - The 8 health numbers send every hour, so they're the steady cost: about $2.40.
+  - The 9 health numbers send every hour, so they're the steady cost: about $2.70.
   - Player counts only cost while someone is playing.
-- **Alarms** cost 10¢ each, so about 50¢.
+- **Alarms** cost 10¢ for each number one watches; the box alarms watch all 4 slots, so about
+  $1.90.
 - **The site check** fits in Lambda's free tier.
 - **The problem feed** costs pennies.
 - **Daily totals** cost nothing, because they're on the admin page.

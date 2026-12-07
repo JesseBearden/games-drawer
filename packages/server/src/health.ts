@@ -10,6 +10,9 @@ import type { MetricDatum } from './metrics';
  *
  *   CPU          the whole machine, % busy over the minute
  *   Memory       the whole machine, % in use (what Linux couldn't hand out without swapping)
+ *   ServerMemory the game server's own memory, % of its limit (MemoryMax in
+ *                deploy/games-drawer@.service): systemd stops the server there without a crash
+ *                line, so an alarm warns before it gets close (infra/lib/stack.ts)
  *   Disk         % full: the box's own disk (/); logs and saved puzzles are on EFS, which can't fill
  *   Lag          how long the server takes to get round to things, in ms (its event loop's 99th
  *                percentile over the minute): slow when the CPU is busy
@@ -76,6 +79,27 @@ export function memoryInUse(meminfo: string): number | null {
   const available = kb('MemAvailable');
   if (!(total > 0) || !Number.isFinite(available)) return null;
   return round1(((total - available) / total) * 100);
+}
+
+/** This process's control group (cgroup v2: the "0::" line of /proc/self/cgroup), or null. */
+export function ownCgroup(procSelfCgroup: string): string | null {
+  const path = /^0::(\/\S*)$/m.exec(procSelfCgroup)?.[1];
+  return path && !path.includes('..') ? path : null;
+}
+
+/**
+ * The game server's memory as a share of its limit, %, from its control group's files. What
+ * counts is what the kernel couldn't simply drop to stay under the limit: everything charged to
+ * the group (memory.current) less the file cache it reclaims first (inactive_file in memory.stat),
+ * the "working set". Null with no limit (memory.max "max", as on your own computer) or numbers
+ * that don't parse.
+ */
+export function serverMemoryInUse(current: string, max: string, stat: string): number | null {
+  const limit = Number(max.trim());
+  const used = Number(current.trim());
+  const inactiveFile = Number(/^inactive_file (\d+)$/m.exec(stat)?.[1] ?? NaN);
+  if (!(limit > 0) || !Number.isFinite(used) || !Number.isFinite(inactiveFile)) return null;
+  return round1((Math.max(0, used - inactiveFile) / limit) * 100);
 }
 
 /** The user coturn runs as (/etc/passwd), or null without one. */
@@ -161,6 +185,16 @@ export class HealthSampler {
     return total > 0 ? round1(((total - os.freemem()) / total) * 100) : null;
   }
 
+  /** The game server's own memory, % of its limit (its control group's), or null without one. */
+  private async serverMemory(): Promise<number | null> {
+    const own = await this.read('/proc/self/cgroup');
+    const group = own === null ? null : ownCgroup(own);
+    if (!group) return null;
+    const dir = `/sys/fs/cgroup${group === '/' ? '' : group}`;
+    const [current, max, stat] = await Promise.all([this.read(`${dir}/memory.current`), this.read(`${dir}/memory.max`), this.read(`${dir}/memory.stat`)]);
+    return current === null || max === null || stat === null ? null : serverMemoryInUse(current, max, stat);
+  }
+
   private async disk(): Promise<number | null> {
     if (!this.o.diskPath) return null;
     let timer: NodeJS.Timeout | undefined;
@@ -209,8 +243,9 @@ export class HealthSampler {
     const lag = this.lag.count ? this.lag.percentile(99) / 1e6 : 0;
     this.lag.reset();
     // (Each of these reads catches its own failure.)
-    const [memory, disk, bytes, slots] = await Promise.all([this.memory(), this.disk(), this.bytesOut(), this.relaySlots()]);
+    const [memory, serverMemory, disk, bytes, slots] = await Promise.all([this.memory(), this.serverMemory(), this.disk(), this.bytesOut(), this.relaySlots()]);
     add('Memory', memory, 'Percent');
+    add('ServerMemory', serverMemory, 'Percent');
     add('Disk', disk, 'Percent');
     add('Lag', Number.isFinite(lag) ? round1(lag) : null, 'Milliseconds');
     add('Connections', this.o.connections(), 'Count');
