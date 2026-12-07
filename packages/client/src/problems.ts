@@ -1,5 +1,6 @@
 import {
   isProblemWhere,
+  isScriptFile,
   PROBLEM_DETAIL_MAX,
   PROBLEM_REPORTS_PER_DAY,
   scrubProblemText,
@@ -83,7 +84,30 @@ export class ProblemReporter {
   /** This page's sends, for when storage is off. */
   private sentHere: number[] = [];
 
-  constructor(private env: ReporterEnv = browserEnv) {}
+  /** (Made as the page loads: the page's one reporter, `problems`.) */
+  constructor(private env: ReporterEnv = browserEnv) {
+    this.tidy();
+  }
+
+  /**
+   * Let go of what's older than a day: the times of reports sent before then, and reports that
+   * have waited that long. Otherwise they'd stay until the browser's next report, or its next time
+   * at a table, and the privacy page says "in the last day".
+   */
+  private tidy() {
+    try {
+      const since = this.env.now() - DAY_MS;
+      const keep = (key: string, list: unknown[]) => {
+        const was = this.env.load(key);
+        const next = list.length ? JSON.stringify(list) : null;
+        if (was !== null && was !== next) this.env.save(key, next);
+      };
+      keep(SENT_KEY, this.list(SENT_KEY).filter((t) => typeof t === 'number' && t > since));
+      keep(WAITING_KEY, this.waiting());
+    } catch {
+      /* as below */
+    }
+  }
 
   private list(key: string): unknown[] {
     try {
@@ -168,20 +192,22 @@ export const problems = new ProblemReporter();
 
 /**
  * Where in our own scripts an error was: the file's name and line ("index-abc123.js:1:2345"), from
- * the error's own place or the first of our own lines in its stack. Never a folder or an address.
+ * the error's own place or the first of our own lines in its stack. Never a folder or an address:
+ * only a script's own file (isScriptFile), so not an inline script, whose place is the page's
+ * address (a table's code, at a table) and which may be a browser add-on's.
  */
 export function whereOf(origin: string, filename: unknown, line: unknown, col: unknown, stack: unknown): string | null {
   const name = (url: string) => /\/([A-Za-z0-9_.-]{1,80})(?:\?[^/]*)?$/.exec(url)?.[1] ?? null;
   if (typeof filename === 'string' && filename.startsWith(origin + '/') && typeof line === 'number' && line > 0) {
     const file = name(filename);
-    if (file) return `${file}:${line}${typeof col === 'number' && col > 0 ? `:${col}` : ''}`;
+    if (isScriptFile(file)) return `${file}:${line}${typeof col === 'number' && col > 0 ? `:${col}` : ''}`;
   }
   if (typeof stack === 'string') {
     for (const l of stack.split('\n')) {
       const i = l.indexOf(origin + '/');
       if (i < 0) continue;
       const m = /\/([A-Za-z0-9_.-]{1,80})(?:\?[^:/]*)?:(\d{1,7}):(\d{1,7})/.exec(l.slice(i + origin.length));
-      if (m) return `${m[1]}:${m[2]}:${m[3]}`;
+      if (m && isScriptFile(m[1])) return `${m[1]}:${m[2]}:${m[3]}`;
     }
   }
   return null;

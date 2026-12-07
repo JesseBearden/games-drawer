@@ -32,8 +32,18 @@ export const PROBLEM_REPORTS_PER_DAY = 10;
 /** The most of an error's words a line keeps. */
 export const PROBLEM_DETAIL_MAX = 160;
 
-/** Where in our own scripts an error happened: a file's name and its line (and column). */
-export const isProblemWhere = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,80}:\d{1,7}(:\d{1,7})?$/.test(v);
+/**
+ * One of our scripts' file names ("index-abc123.js"). Not any other address on our site: an
+ * inline script's place is the page's own address, a table's among them ("/r/BCDFGH"), and the
+ * scripts browser add-ons put into the page are inline.
+ */
+export const isScriptFile = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,80}$/.test(v) && /\.m?js$/.test(v);
+
+/** Where in our own scripts an error happened: a script's file name and its line (and column). */
+export const isProblemWhere = (v: unknown): v is string => {
+  const m = typeof v === 'string' ? /^([^:]*):\d{1,7}(:\d{1,7})?$/.exec(v) : null;
+  return !!m && isScriptFile(m[1]);
+};
 
 /**
  * An error's words made safe to send. Anything in quotes goes: that's where an error repeats what

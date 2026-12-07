@@ -271,9 +271,11 @@ Problems go to the `games-drawer-problems` log group (kept 30 days), one stream 
 connection; [packages/client/src/problems.ts](../packages/client/src/problems.ts)). Each line says
 what, which game, phone/tablet/computer, the browser and its version, the release and the box;
 never a name, chat text, a device number or an internet address. A browser sends at most 10 a day,
-and the server checks that again (by device and by connection). Lines go every 10 seconds, at most
-60 a minute from a box; past that they're counted, not sent. A failed send is dropped and logged
-(`problems_failed`, once an hour): it never holds up or stops the games.
+and the server checks that again (by device and by connection), and takes at most 20 an hour from
+one address (scrambled, held in memory for the hour, never written down or sent). Lines go every 10
+seconds, at most 60 a minute from a box, of which browsers' reports at most 30, so the server's own
+(a crash) always have room; past that they're counted, not sent. A failed send is dropped and
+logged (`problems_failed`, once an hour): it never holds up or stops the games.
 
 The smoke tests and browser tests (their browsers say they're automated) and anyone on the
 staging site aren't counted and send no problems. Only the live site's boxes send anything, health

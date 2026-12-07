@@ -74,8 +74,16 @@ export const PROBLEM_LIMITS = {
   perDevicePerDay: PROBLEM_REPORTS_PER_DAY,
   /** And from one connection. */
   perConnection: PROBLEM_REPORTS_PER_DAY,
+  /**
+   * And from one internet address (scrambled, as the connection has it) in an hour, since a page
+   * can make up a new device number each time it connects. A family on one Wi-Fi shares one. Held
+   * in memory for the hour only, like the other limits by address, and never written down or sent.
+   */
+  perAddressPerHour: 2 * PROBLEM_REPORTS_PER_DAY,
   /** Lines of every kind, from the whole box, in a minute: past it, they're counted, not sent. */
   perMinute: 60,
+  /** Of those, browsers' reports at most: the rest of each minute is kept for the server's own (a table's crash). */
+  browsersPerMinute: 30,
   /** Lines waiting to go at once. */
   waiting: 300,
 };
@@ -122,13 +130,18 @@ export class ProblemFeed {
   private dropped = 0;
   private minute = -1;
   private thisMinute = 0;
-  private sending = false;
+  private browsersThisMinute = 0;
+  /** The send under way (one at a time). */
+  private sending: Promise<void> | null = null;
   private lastErrorLog = -Infinity;
   private timer: NodeJS.Timeout | undefined;
   /** Reports per device today (Pacific), and the day they're for. */
   private day = '';
   private perDevice = new Map<string, number>();
   private perConn = new WeakMap<Conn, number>();
+  /** Reports per scrambled address this hour, and the hour they're for. */
+  private hour = -1;
+  private perAddress = new Map<string, number>();
 
   constructor(
     private o: {
@@ -143,7 +156,11 @@ export class ProblemFeed {
     },
   ) {
     if (o.sink) {
-      this.timer = setInterval(() => void this.flush(), SEND_EVERY_MS);
+      this.timer = setInterval(() => {
+        // A send still under way (CloudWatch being slow): what's waiting goes with the next.
+        if (this.sending) this.letGo();
+        else void this.flush();
+      }, SEND_EVERY_MS);
       this.timer.unref();
     }
   }
@@ -167,12 +184,19 @@ export class ProblemFeed {
     if (minute !== this.minute) {
       this.minute = minute;
       this.thisMinute = 0;
+      this.browsersThisMinute = 0;
     }
-    if (this.thisMinute >= PROBLEM_LIMITS.perMinute || this.waiting.length >= PROBLEM_LIMITS.waiting) {
+    const fromBrowser = line.from === 'browser';
+    if (
+      this.thisMinute >= PROBLEM_LIMITS.perMinute ||
+      (fromBrowser && this.browsersThisMinute >= PROBLEM_LIMITS.browsersPerMinute) ||
+      this.waiting.length >= PROBLEM_LIMITS.waiting
+    ) {
       this.dropped++;
       return;
     }
     this.thisMinute++;
+    if (fromBrowser) this.browsersThisMinute++;
     this.waiting.push({ at: now, line: JSON.stringify(line) });
   }
 
@@ -214,19 +238,25 @@ export class ProblemFeed {
   }
 
   /**
-   * A browser's own report (its `problem` message). Counted against its device's few a day and its
-   * connection's, whatever the browser itself counted. Its words are cleaned again here, and
-   * anything `known` (names at the table, what was said there) is taken out.
+   * A browser's own report (its `problem` message). Counted against its device's few a day, its
+   * connection's and its address's few an hour, whatever the browser itself counted. Its words are
+   * cleaned again here, and anything `known` (names at the table, what was said there) is taken out.
    */
   browser(r: BrowserReport, o: { conn: Conn; key: string; game: GameId | 'lobby' | null; known?: () => readonly string[] }) {
     try {
-      if (o.conn.test || !this.on()) return;
-      this.newDay();
+      if (o.conn.test || !this.o.sink) return;
+      // The limits before anything else: a page past them costs nothing more (on a box, asking
+      // whether it's live reads the fleet's map from disk).
+      this.letGo();
+      const net = o.conn.net;
       const fromDevice = this.perDevice.get(o.key) ?? 0;
       const fromConn = this.perConn.get(o.conn) ?? 0;
-      if (fromDevice >= PROBLEM_LIMITS.perDevicePerDay || fromConn >= PROBLEM_LIMITS.perConnection) return;
+      const fromAddress = net ? (this.perAddress.get(net) ?? 0) : 0;
+      if (fromDevice >= PROBLEM_LIMITS.perDevicePerDay || fromConn >= PROBLEM_LIMITS.perConnection || fromAddress >= PROBLEM_LIMITS.perAddressPerHour) return;
+      if (!this.on()) return;
       this.perDevice.set(o.key, fromDevice + 1);
       this.perConn.set(o.conn, fromConn + 1);
+      if (net) this.perAddress.set(net, fromAddress + 1);
       const line = this.base(r.what, 'browser', o.conn, r.game ?? o.game);
       if (r.detail) {
         const detail = scrubProblemText(withoutKnown(r.detail, o.known?.() ?? []));
@@ -240,25 +270,39 @@ export class ProblemFeed {
     }
   }
 
-  /** A new (Pacific) day: the counts by device start again, and the last day's numbers are let go of. */
-  private newDay() {
-    const day = pacificDay(this.now());
-    if (day === this.day) return;
-    this.day = day;
-    this.perDevice.clear();
+  /**
+   * A new (Pacific) day: the counts by device start again, and the last day's numbers are let go
+   * of. A new hour: the same for the counts by address (the privacy page says an address is kept
+   * in memory for up to about an hour).
+   */
+  private letGo() {
+    try {
+      const now = this.now();
+      const hour = Math.floor(now / 3_600_000);
+      if (hour !== this.hour) {
+        this.hour = hour;
+        this.perAddress.clear();
+      }
+      const day = pacificDay(now);
+      if (day === this.day) return;
+      this.day = day;
+      this.perDevice.clear();
+    } catch {
+      /* never */
+    }
   }
 
-  /** Send what's waiting (one send at a time). Never rejects. */
+  /**
+   * Send what's waiting, one send at a time: a send already under way is waited for, and then
+   * what's come since goes too (a crash's line, while the last few seconds' are still going).
+   * Never rejects.
+   */
   async flush(): Promise<void> {
     const sink = this.o.sink;
     if (!sink) return;
     // Every few seconds, so the day's device numbers don't outlast it (the privacy page says so).
-    try {
-      this.newDay();
-    } catch {
-      /* never */
-    }
-    if (this.sending) return;
+    this.letGo();
+    while (this.sending) await this.sending;
     if (this.dropped) {
       const line: ProblemLine = { ...this.base('too-many', 'server', null, null), n: this.dropped };
       this.dropped = 0;
@@ -266,7 +310,15 @@ export class ProblemFeed {
     }
     if (!this.waiting.length) return;
     const lines = this.waiting.splice(0).sort((a, b) => a.at - b.at);
-    this.sending = true;
+    const send: Promise<void> = this.put(sink, lines).finally(() => {
+      if (this.sending === send) this.sending = null;
+    });
+    this.sending = send;
+    await send;
+  }
+
+  /** Send these lines. Never rejects: a failure is dropped, and written down once an hour. */
+  private async put(sink: ProblemSink, lines: { at: number; line: string }[]): Promise<void> {
     try {
       await sink.put(lines);
     } catch (err) {
@@ -280,8 +332,6 @@ export class ProblemFeed {
           /* nothing more to be done */
         }
       }
-    } finally {
-      this.sending = false;
     }
   }
 

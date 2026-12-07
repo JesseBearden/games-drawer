@@ -39,11 +39,13 @@ export class PuzzleStore {
   private summaries = new Map<string, { stamp: string; summary: PuzzleSummary }>();
   /** Reads of the disk out right now (see READS_AT_ONCE). */
   private reads = 0;
+  /** Puzzles whose latest save came from a table only automated tests or the staging site were at. */
+  private tests = new Set<string>();
 
   constructor(
     private dir: string | null,
-    /** A save that couldn't be written (for the problem feed). */
-    private saveFailed?: (err: unknown) => void,
+    /** A save that couldn't be written (for the problem feed; `test`: a test table's, left out of it). */
+    private saveFailed?: (err: unknown, o: { test: boolean }) => void,
   ) {
     if (dir) fs.mkdirSync(dir, { recursive: true });
   }
@@ -52,10 +54,15 @@ export class PuzzleStore {
     return path.join(this.dir!, `${id}.json`);
   }
 
-  save(state: PuzzleState) {
+  /** `test`: from a table only automated tests or the staging site have been at. */
+  save(state: PuzzleState, o: { test?: boolean } = {}) {
     if (!isPuzzleId(state.id)) return;
     if (!this.dir) this.memory.set(state.id, structuredClone(state));
-    else this.queue(state.id, JSON.stringify(state)); // JSON now: the game carries on changing it
+    else {
+      if (o.test) this.tests.add(state.id);
+      else this.tests.delete(state.id);
+      this.queue(state.id, JSON.stringify(state)); // JSON now: the game carries on changing it
+    }
   }
 
   /** Forget a puzzle (fine if it was never saved). */
@@ -80,6 +87,7 @@ export class PuzzleStore {
       this.waiting.delete(id);
       this.writing.delete(id);
       this.summaries.delete(id);
+      this.tests.delete(id);
       return;
     }
   }
@@ -99,7 +107,7 @@ export class PuzzleStore {
     } catch (err) {
       console.error(`Couldn't save puzzle ${id}:`, err);
       try {
-        this.saveFailed?.(err);
+        this.saveFailed?.(err, { test: this.tests.has(id) });
       } catch {
         /* never the save's problem */
       }

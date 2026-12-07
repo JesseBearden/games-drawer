@@ -571,7 +571,11 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
   const kindNames: Record<string, string> = { phone: 'Phones', tablet: 'Tablets', computer: 'Computers' };
   const day = cdk.Duration.days(1);
   const minute = cdk.Duration.minutes(1);
-  /** A number for the last few minutes: the highest value sent then, or 0 if none was. */
+  /**
+   * A number for the last few minutes: the most in any one minute then, or 0 if none was sent.
+   * Each minute's Sum, not its Maximum: during a deploy both boxes send for the same minute, and
+   * the site is the two together.
+   */
   const recent = (title: string, name: string, start: string) => {
     const id = `m${n++}`;
     return new cw.SingleValueWidget({
@@ -579,8 +583,7 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
       width: 6,
       height: 4,
       start,
-      setPeriodToTimeRange: true,
-      metrics: [new cw.MathExpression({ expression: `FILL(${id}, 0)`, usingMetrics: { [id]: metric(name, 'Maximum') }, label: title })],
+      metrics: [new cw.MathExpression({ expression: `MAX(FILL(${id}, 0))`, usingMetrics: { [id]: metric(name, 'Sum') }, label: title, period: minute })],
     });
   };
   /** One of a box's health numbers, a line for each slot. */
@@ -739,8 +742,9 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
 
 /**
  * The site check's function (AWS's Node runtime includes the SDK): /healthz answering ok is up,
- * anything else in 10 seconds is down. Then any of our running boxes failing an EC2 status check,
- * sent only when there are some.
+ * anything else in 10 seconds is down. That goes at once, on its own, so a slow EC2 lookup can't
+ * hold it past the function's time limit (no value counts as down). Then any of our running boxes
+ * failing an EC2 status check, sent only when there are some.
  */
 export const SITE_CHECK_CODE = `
 const { CloudWatchClient, PutMetricDataCommand } = require('@aws-sdk/client-cloudwatch');
@@ -755,7 +759,9 @@ exports.handler = async () => {
   } catch (err) {
     console.log('Site check failed:', String(err));
   }
-  const data = [{ MetricName: 'SiteUp', Value: up, Unit: 'Count', Timestamp: at }];
+  const cloudWatch = new CloudWatchClient({});
+  await cloudWatch.send(new PutMetricDataCommand({ Namespace: process.env.NAMESPACE, MetricData: [{ MetricName: 'SiteUp', Value: up, Unit: 'Count', Timestamp: at }] }));
+  let failing = 0;
   try {
     const ec2 = new EC2Client({});
     const found = await ec2.send(new DescribeInstancesCommand({
@@ -764,14 +770,13 @@ exports.handler = async () => {
     const ids = (found.Reservations || []).flatMap((r) => (r.Instances || []).map((i) => i.InstanceId));
     if (ids.length) {
       const status = await ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: ids }));
-      const failing = (status.InstanceStatuses || []).filter((s) =>
+      failing = (status.InstanceStatuses || []).filter((s) =>
         (s.InstanceStatus && s.InstanceStatus.Status === 'impaired') || (s.SystemStatus && s.SystemStatus.Status === 'impaired')).length;
-      if (failing) data.push({ MetricName: 'BoxesFailingStatus', Value: failing, Unit: 'Count', Timestamp: at });
     }
   } catch (err) {
     console.log('Status check lookup failed:', String(err));
   }
-  await new CloudWatchClient({}).send(new PutMetricDataCommand({ Namespace: process.env.NAMESPACE, MetricData: data }));
+  if (failing) await cloudWatch.send(new PutMetricDataCommand({ Namespace: process.env.NAMESPACE, MetricData: [{ MetricName: 'BoxesFailingStatus', Value: failing, Unit: 'Count', Timestamp: at }] }));
   return { up };
 };
 `;

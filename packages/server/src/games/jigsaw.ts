@@ -240,7 +240,7 @@ export class JigsawGame implements ServerGame {
     // A puzzle nobody has placed anything in isn't kept (so trying one out leaves no clutter),
     // and a finished one has nothing left to continue.
     if (puzzleUntouched(s) || s.doneAt !== null) this.store.remove(s.id);
-    else this.store.save(s);
+    else this.store.save(s, { test: this.host.testOnly });
   }
 
   /**

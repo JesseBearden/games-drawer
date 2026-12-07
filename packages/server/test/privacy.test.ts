@@ -112,6 +112,17 @@ describe('the privacy page and house rules match the code', () => {
     const allowed = ['what', 'from', 'game', 'kind', 'browser', 'release', 'box', 'detail', 'where', 'n'];
     for (const l of lines) for (const k of Object.keys(JSON.parse(l))) expect(allowed).toContain(k);
     expect(lines.join('')).not.toMatch(/device-key|secret-net|203\.0\.113\.9/);
+    // Its count by (scrambled) address is held in memory for the hour, as the Logs item says.
+    expect(privacy).toContain('Your internet address is kept in our servers’ memory while you’re connected and for up to about an hour after, to stop abuse like too many tries');
+    const clock = { now: Date.parse('2026-12-07T18:59:00Z') };
+    const timed = new ProblemFeed({ sink: { put: async () => {} }, live: () => true, now: () => clock.now });
+    timed.browser({ t: 'problem', what: 'mic-blocked' }, { conn, key: 'device-key', game: 'hearts' });
+    const held = () => (timed as unknown as { perAddress: Map<string, number> }).perAddress;
+    expect(held().has('secret-net')).toBe(true);
+    clock.now += 60 * 60_000;
+    await timed.flush();
+    expect(held().size).toBe(0);
+    timed.stop();
   });
 
   it('carries a date', () => {

@@ -161,7 +161,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   let manager: RoomManager;
   const live = () => manager.draining || (o.metricsLive?.() ?? true);
   const problems = new ProblemFeed({ sink: o.problems, live, release: o.release, box: o.slot ?? null, log: o.log });
-  const puzzles = new PuzzleStore(o.puzzleDir ?? null, (err) => problems.server('puzzle-save-failed', { game: 'jigsaw', detail: err }));
+  const puzzles = new PuzzleStore(o.puzzleDir ?? null, (err, { test }) => problems.server('puzzle-save-failed', { test, game: 'jigsaw', detail: err }));
   // Set once the server ticks (see "tick loop"): connections nudge it when a game may have started.
   let clock: GameClock | undefined;
   const sweepPuzzles = (which: 'all' | 'old') =>
@@ -594,7 +594,8 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
       error: (err) => {
         o.log.event('clock_error', { error: String(err) });
         console.error('Game clock error:', err);
-        problems.server('server-error', { detail: err });
+        // Not any one table's: left out when every table open is a test's (automated tests, the staging site).
+        problems.server('server-error', { detail: err, test: manager.onlyTests });
       },
     });
   }

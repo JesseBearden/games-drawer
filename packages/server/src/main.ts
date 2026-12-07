@@ -192,10 +192,19 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void sto
 // exits as Node would have, and systemd starts it again.
 let crashed = false;
 async function crash(err: unknown) {
-  console.error('Crashed:', err);
-  if (crashed) return;
+  // Writing to the console can throw too (stderr gone): that mustn't make this fail, and be
+  // called again for that, and again, never reaching the exit.
+  const say = (words: string) => {
+    try {
+      console.error(words, err);
+    } catch {
+      /* the log and the problem feed still hear of it */
+    }
+  };
+  if (crashed) return say('Crashed again:');
   crashed = true;
   try {
+    say('Crashed:');
     log.event('crash', { error: String(err).slice(0, 300) });
     server.problems.server('crash', { detail: err });
     // (Timers that keep Node running: it must exit 1, not 0, or systemd would leave it stopped.)

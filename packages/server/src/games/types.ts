@@ -121,6 +121,8 @@ export interface GameHost {
   photos?(): TablePhotoInfo[];
   /** Whether people at this table may upload photos at all. */
   readonly photoUploads?: boolean;
+  /** Only automated tests and staging visitors have been at this table (what goes wrong here is left out of the problem feed). */
+  readonly testOnly?: boolean;
 }
 
 /**

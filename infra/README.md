@@ -84,7 +84,8 @@ The plan is [docs/metrics-plan.md](../docs/metrics-plan.md); what the boxes send
   problem feed: the latest 50 problems and a count of each kind.
 - **The site check:** a small function (`SiteCheck`, Lambda) loads `https://<domain>/healthz`
   every minute from outside, as a visitor would, and records `SiteUp` (1 if it answered ok
-  within 10 seconds, else 0). It also asks EC2 about the running boxes and records
+  within 10 seconds, else 0) straight away. Then it asks EC2 about the running boxes (so a slow
+  answer there can't make the site look down) and records
   `BoxesFailingStatus` when any fails a status check. (Route 53 health checks would need
   us-east-1, which the account blocks.)
 - **The problem feed:** the `games-drawer-problems` log group, kept 30 days. The boxes' role

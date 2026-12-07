@@ -24,6 +24,15 @@ describe('phone, tablet or computer', () => {
     // iPads ask for computer pages by default and say Macintosh: only they have a touch screen.
     expect(kind(ua.mac, { touchPoints: 5, coarse: true, shortSide: 820 })).toBe('tablet');
     expect(kind(ua.mac, { touchPoints: 0 })).toBe('computer');
+    // The smallest iPad (the mini) is 744 across.
+    expect(kind(ua.mac, { touchPoints: 5, coarse: true, shortSide: 744 })).toBe('tablet');
+  });
+
+  it('an iPhone asking for the computer site (it says it’s a Mac then) is still a phone, by its screen', () => {
+    expect(kind(ua.mac, { touchPoints: 5, coarse: true, shortSide: 390 })).toBe('phone');
+    expect(kind(ua.mac, { touchPoints: 5, coarse: true, shortSide: 320 })).toBe('phone');
+    // No screen size to go by: a tablet, as before.
+    expect(kind(ua.mac, { touchPoints: 5, coarse: true, shortSide: 0 })).toBe('tablet');
   });
 
   it('Android says Mobile on a phone and not on a tablet', () => {
@@ -148,6 +157,45 @@ describe('a page’s problem reports', () => {
     expect(whereOf(origin, 'chrome-extension://abc/content.js', 1, 2, undefined)).toBeNull();
     expect(whereOf(origin, '', 0, 0, 'TypeError: x\n    at f (chrome-extension://abc/c.js:1:2)\n    at g (https://gamesdrawer.com/assets/jigsaw-a1.js:7:89)')).toBe('jigsaw-a1.js:7:89');
     expect(whereOf(origin, null, null, null, 'Error\n    at https://elsewhere.example/x.js:1:1')).toBeNull();
+  });
+
+  it('never takes a page’s own address for a script’s place: a table’s code, or a browser add-on’s inline script', () => {
+    const origin = 'https://gamesdrawer.com';
+    // An inline script's error has the page's address for its file.
+    expect(whereOf(origin, 'https://gamesdrawer.com/r/BCDFGH', 3, 5, undefined)).toBeNull();
+    expect(whereOf(origin, 'https://gamesdrawer.com/hearts?join=BCDFGH', 3, 5, undefined)).toBeNull();
+    expect(whereOf(origin, '', 0, 0, 'Error\n    at x (https://gamesdrawer.com/r/BCDFGH:3:5)')).toBeNull();
+    expect(whereOf(origin, '', 0, 0, 'Error\n    at x (https://gamesdrawer.com/Grandma:3:5)')).toBeNull();
+    // Past an inline line, the first of our own scripts' lines.
+    expect(whereOf(origin, '', 0, 0, 'Error\n    at x (https://gamesdrawer.com/r/BCDFGH:3:5)\n    at y (https://gamesdrawer.com/assets/index-Dx1.js:1:9)')).toBe('index-Dx1.js:1:9');
+    expect(whereOf(origin, '', 0, 0, 'f@https://gamesdrawer.com/assets/hearts-abc.mjs:1:2345')).toBe('hearts-abc.mjs:1:2345');
+    // And a report given one anyway leaves it out.
+    const r = new ProblemReporter(env().e);
+    const sent: ClientMessage[] = [];
+    r.connected((m) => sent.push(m));
+    r.report('page-error', { detail: 'x', where: 'BCDFGH:3:5' });
+    expect(sent).toEqual([{ t: 'problem', what: 'page-error', detail: 'x' }]);
+  });
+
+  it('let go of report times older than a day, and reports waiting that long, when the page loads', () => {
+    const { e, store, clock } = env();
+    const day = 24 * 3_600_000;
+    const old = clock.now - 30 * day;
+    store.set('gd.problems', JSON.stringify([old, old + 1]));
+    store.set('gd.problemsWaiting', JSON.stringify([{ at: old, r: { what: 'connect-failed' } }]));
+    new ProblemReporter(e);
+    expect(store.has('gd.problems')).toBe(false);
+    expect(store.has('gd.problemsWaiting')).toBe(false);
+    // Only the old ones go.
+    store.set('gd.problems', JSON.stringify([old, clock.now - 60_000]));
+    store.set('gd.problemsWaiting', JSON.stringify([{ at: old, r: { what: 'connect-failed' } }, { at: clock.now - 60_000, r: { what: 'reconnecting' } }]));
+    new ProblemReporter(e);
+    expect(JSON.parse(store.get('gd.problems')!)).toEqual([clock.now - 60_000]);
+    expect(JSON.parse(store.get('gd.problemsWaiting')!)).toEqual([{ at: clock.now - 60_000, r: { what: 'reconnecting' } }]);
+    // Nothing there: nothing written.
+    const writes: string[] = [];
+    new ProblemReporter(env({ save: (k) => void writes.push(k) }).e);
+    expect(writes).toEqual([]);
   });
 });
 

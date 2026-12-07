@@ -4,12 +4,15 @@ import WebSocket from 'ws';
 import { parseClientMessage, PROBLEM_REPORTS_PER_DAY, PROTOCOL_VERSION, scrubProblemText, withoutKnown } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
+import type { JigsawGame } from '../src/games/jigsaw';
 import { RoomManager } from '../src/manager';
+import { PuzzleStore } from '../src/puzzleStore';
 import { browserOf, CloudWatchLogsSink, PROBLEM_LIMITS, PROBLEM_LOG_GROUP, ProblemFeed, problemStreamName, whereIn, type ProblemSink } from '../src/problems';
 import { personKey } from '../src/metrics';
 import { devicePseudonym, type Conn } from '../src/room';
 import { startGameServer } from '../src/server';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 type Sent = { at: number; line: string };
@@ -175,6 +178,84 @@ describe('the feed', () => {
     f.stop();
   });
 
+  it('keeps part of each minute for the server’s own lines: browsers’ reports can’t crowd out a table’s crash', async () => {
+    const clock = { now: Date.parse('2026-12-07T18:00:10Z') };
+    const { f, lines } = feed({ now: () => clock.now });
+    // Many people's pages, each from its own address and device, all reporting at once.
+    for (let i = 0; i < 100; i++) f.browser({ t: 'problem', what: 'page-error' }, { conn: conn({ net: `net${i}` }), key: `d${i}`, game: 'hearts' });
+    for (let i = 0; i < 5; i++) f.server('table-crash', { game: 'hearts', detail: new Error(`real ${i}`) });
+    await f.flush();
+    expect(lines().filter((l) => l.what === 'page-error')).toHaveLength(PROBLEM_LIMITS.browsersPerMinute);
+    expect(lines().filter((l) => l.what === 'table-crash')).toHaveLength(5);
+    expect(lines().find((l) => l.what === 'too-many')).toMatchObject({ n: 100 - PROBLEM_LIMITS.browsersPerMinute });
+    expect(PROBLEM_LIMITS.browsersPerMinute).toBeLessThan(PROBLEM_LIMITS.perMinute);
+    f.stop();
+  });
+
+  it('takes only so many from one address an hour, whatever device numbers its pages make up, and looks no further at the rest', async () => {
+    const clock = { now: Date.parse('2026-12-07T18:00:10Z') };
+    let liveAsked = 0;
+    const { f, lines } = feed({ now: () => clock.now, live: () => (liveAsked++, true) });
+    // One person: a new connection and a made-up device number each time, every one from home.
+    for (let c = 0; c < 30; c++) {
+      const tab = conn({ net: 'home1234' });
+      for (let i = 0; i < 50; i++) f.browser({ t: 'problem', what: 'page-error', detail: `junk ${c} ${i}` }, { conn: tab, key: `forged-${c}`, game: 'hearts' });
+      clock.now += 1000;
+    }
+    f.server('table-crash', { game: 'hearts', detail: new Error('real') });
+    await f.flush();
+    expect(lines().filter((l) => l.what === 'page-error')).toHaveLength(PROBLEM_LIMITS.perAddressPerHour);
+    expect(lines().filter((l) => l.what === 'table-crash')).toHaveLength(1);
+    // Past the limits, nothing more is done for a report: not even asking if the box is live (a file read on a box).
+    expect(liveAsked).toBe(PROBLEM_LIMITS.perAddressPerHour + 1);
+    // Someone else in the same minute, from elsewhere, is still heard.
+    f.browser({ t: 'problem', what: 'mic-blocked' }, { conn: conn({ net: 'away5678' }), key: 'd-real', game: 'hearts' });
+    // The address is never sent, and is let go of when the hour's out.
+    const held = () => (f as unknown as { perAddress: Map<string, number> }).perAddress;
+    expect([...held().keys()].sort()).toEqual(['away5678', 'home1234']);
+    clock.now = Date.parse('2026-12-07T19:00:01Z');
+    await f.flush();
+    expect(held().size).toBe(0);
+    expect(lines().filter((l) => l.what === 'mic-blocked')).toHaveLength(1);
+    expect(JSON.stringify(lines())).not.toMatch(/home1234|away5678|forged/);
+    expect(PROBLEM_LIMITS.perAddressPerHour).toBeGreaterThanOrEqual(PROBLEM_LIMITS.perDevicePerDay);
+    f.stop();
+  });
+
+  it('a send under way is waited for, then the rest goes: a crash’s line isn’t left behind', async () => {
+    const sent: string[] = [];
+    let release!: () => void;
+    let slow = true;
+    const f = new ProblemFeed({
+      live: () => true,
+      sink: {
+        put: async (l) => {
+          sent.push(...l.map((x) => JSON.parse(x.line).what));
+          if (slow) await new Promise<void>((r) => (release = r));
+        },
+      },
+    });
+    f.server('table-full');
+    const timers = f.flush(); // the timer's send, slow (CloudWatch taking its time)
+    f.server('crash', { detail: new Error('boom') });
+    const crashed = f.flush(); // the crash handler's
+    let done = false;
+    void crashed.then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toEqual(['table-full']);
+    expect(done).toBe(false);
+    slow = false;
+    release();
+    await crashed;
+    expect(sent).toEqual(['table-full', 'crash']);
+    await timers;
+    // Two at once with nothing under way: one send, then nothing left for the other.
+    f.server('site-full');
+    await Promise.all([f.flush(), f.flush()]);
+    expect(sent).toEqual(['table-full', 'crash', 'site-full']);
+    f.stop();
+  });
+
   it('never stops the games: a failed send is dropped, written down once an hour, and nothing throws', async () => {
     const { f, sent, log, failing } = feed({ failing: true });
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -270,10 +351,98 @@ describe('problems at a table', () => {
     expect(personKey(devicePseudonym('a'.repeat(32)), 'x')).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('notes a puzzle that couldn’t be saved, but not a test table’s (automated tests, the staging site)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-problems-'));
+    const { f, lines } = feed();
+    // As server.ts has it.
+    const puzzles = new PuzzleStore(dir, (err, { test }) => f.server('puzzle-save-failed', { test, game: 'jigsaw', detail: err }));
+    fs.rmSync(dir, { recursive: true, force: true }); // the disk can't be written
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const test of [true, false]) {
+        const mgr = new RoomManager({ now: () => Date.now(), log: new MemoryLog(), moderator: new ChatModerator(), emptyRoomMs: 60_000, maxPrivateRooms: 10, chatHistorySize: 10, puzzles });
+        const made = mgr.resolve({ kind: 'create-private' }, 's1');
+        if (!made.ok) throw new Error(made.code);
+        const room = made.room;
+        const joined = room.join(conn({ test }), 's1', 'Mom', 'phone', 'a'.repeat(32));
+        if (!joined.ok) throw new Error(joined.code);
+        room.sendWelcome('s1', joined);
+        room.handle('s1', { t: 'pick', game: 'jigsaw' });
+        room.handle('s1', { t: 'ready', ready: true });
+        const play = (m: object) => room.handle('s1', { t: 'g', m } as never);
+        play({ t: 'pz-new', image: 'dog', pieces: 50 });
+        const s = (room.game as JigsawGame).state!;
+        play({ t: 'pz-grab', piece: 1 });
+        play({ t: 'pz-drop', x: s.pieces[0].x + s.width / s.cols, y: s.pieces[0].y });
+        play({ t: 'pz-setup' }); // saves it
+        await puzzles.flush();
+      }
+      await f.flush();
+      expect(lines().map((l) => l.what)).toEqual(['puzzle-save-failed']);
+    } finally {
+      spy.mockRestore();
+      f.stop();
+    }
+  });
+
+  it('notes an error in the server’s own clock, but not while every table open is a test’s', async () => {
+    const sent: Sent[] = [];
+    const server = await startGameServer({
+      port: 0,
+      host: '127.0.0.1',
+      production: false,
+      clientDist: '',
+      log: new MemoryLog(),
+      emptyRoomMs: 60_000,
+      maxPrivateRooms: 5,
+      sessionSecret: 'test-secret',
+      allowedOrigins: null,
+      trustProxy: false,
+      problems: { put: async (lines) => void sent.push(...lines) },
+      metricsLive: () => true,
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const clockErrors = () => sent.filter((s) => JSON.parse(s.line).what === 'server-error').length;
+    try {
+      const robot = server.manager.resolve({ kind: 'create-private' }, 'robot');
+      if (!robot.ok) throw new Error(robot.code);
+      robot.room.join(conn({ test: true }), 'robot', 'Robot', 'phone', 'r'.repeat(32));
+      expect(server.manager.onlyTests).toBe(true);
+      // The clock's once-a-second work goes wrong.
+      let failures = 0;
+      vi.spyOn(server.manager, 'housekeeping').mockImplementation(() => {
+        failures++;
+        throw new Error('housekeeping broke');
+      });
+      await vi.waitFor(() => expect(failures).toBeGreaterThan(0), { timeout: 3000 });
+      await server.problems.flush();
+      expect(clockErrors()).toBe(0);
+      // Someone real at a table: it's noted.
+      const real = server.manager.resolve({ kind: 'create-private' }, 'mom');
+      if (!real.ok) throw new Error(real.code);
+      real.room.join(conn(), 'mom', 'Mom', 'phone', 'm'.repeat(32));
+      expect(server.manager.onlyTests).toBe(false);
+      const before = failures;
+      await vi.waitFor(() => expect(failures).toBeGreaterThan(before), { timeout: 3000 });
+      await server.problems.flush();
+      expect(clockErrors()).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+      vi.restoreAllMocks();
+      await server.close();
+    }
+  });
+
   it('a problem message is checked before it’s believed', () => {
     expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: 'index.js:1:2', n: 3 }))).toEqual({ t: 'problem', what: 'page-error', where: 'index.js:1:2', n: 3 });
     expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'something-else' }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: '/home/me/x.js:1' }))).toBeNull();
+    // Only a script's file: never a page's address (a table's code), as an inline script's place is.
+    expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: 'BCDFGH:3:5' }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: 'hearts:3:5' }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: 'index.css:3:5' }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: `${'a'.repeat(78)}.js:3` }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', where: 'jigsaw-a1.mjs:7:89' }))).toMatchObject({ where: 'jigsaw-a1.mjs:7:89' });
     expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', detail: 'x'.repeat(301) }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'problem', what: 'page-error', game: 'chess' }))).toBeNull();
   });

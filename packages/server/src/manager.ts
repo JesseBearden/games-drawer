@@ -87,6 +87,15 @@ export class RoomManager {
     return n;
   }
 
+  /**
+   * Every table here is a test's: only automated tests and staging visitors have been at them (the
+   * problem feed leaves out an error no one table had). No tables at all isn't.
+   */
+  get onlyTests(): boolean {
+    for (const room of this.rooms.values()) if (!room.testOnly) return false;
+    return this.rooms.size > 0;
+  }
+
   /** Everyone connected at every table here, for the minute counts (metrics.ts). */
   census(): CensusEntry[] {
     const out: CensusEntry[] = [];

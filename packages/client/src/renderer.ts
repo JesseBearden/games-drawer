@@ -687,7 +687,7 @@ function mountains(width: number, height: number, seed: number, paper: HTMLImage
   ctx.shadowColor = shade(0.3);
   ctx.shadowBlur = 12;
   ctx.shadowOffsetY = -2;
-  ctx.fillStyle = pattern ?? named('air');
+  ctx.fillStyle = pattern ?? named('sky');
   ctx.fill();
   ctx.restore();
   if (wash) {

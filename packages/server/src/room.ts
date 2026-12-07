@@ -375,6 +375,9 @@ export class Room {
       photos: () =>
         [...this.photos.values()].map((p) => ({ image: photoImageId(p.id), url: photoUrl(this.code, p.id), title: `${p.byName}’s photo`, width: p.width, height: p.height })),
       photoUploads: !!this.deps.photoUploads,
+      get testOnly() {
+        return room.testOnly;
+      },
     };
   }
 

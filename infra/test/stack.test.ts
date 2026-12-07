@@ -1,11 +1,12 @@
+import vm from 'node:vm';
 import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GamesDrawerDnsStack } from '../lib/edge';
 import { GamesDrawerGitHubStack } from '../lib/github';
 import { GAME_IDS, GAME_NAMES } from '@tank/shared';
 import { PIPELINE } from '../../deploy/pipeline';
-import { bootScript, GamesDrawerStack, LAUNCH_TEMPLATE_NAME, METRICS_NAMESPACE, PROBLEM_LOG_GROUP, RELAY_SLOTS, type GamesDrawerProps } from '../lib/stack';
+import { bootScript, GamesDrawerStack, LAUNCH_TEMPLATE_NAME, METRICS_NAMESPACE, PROBLEM_LOG_GROUP, RELAY_SLOTS, SITE_CHECK_CODE, type GamesDrawerProps } from '../lib/stack';
 import { METRICS_NAMESPACE as SERVER_NAMESPACE } from '../../packages/server/src/metrics';
 import { PROBLEM_LOG_GROUP as SERVER_PROBLEM_LOG_GROUP } from '../../packages/server/src/problems';
 
@@ -92,6 +93,23 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     expect(body).toContain('stats count(*)');
   });
 
+  it('shows the most at once in the last few minutes from the whole site, both boxes added together during a deploy', () => {
+    const body = JSON.parse(
+      (Object.values(t.findResources('AWS::CloudWatch::Dashboard'))[0] as { Properties: { DashboardBody: { 'Fn::Join': [string, unknown[]] } } }).Properties.DashboardBody['Fn::Join'][1]
+        .map((p) => (typeof p === 'string' ? p : 'x')) // (a token, inside a string: the region, the log group)
+        .join(''),
+    ) as { widgets: { properties: { title?: string; metrics?: unknown[][]; period?: number; setPeriodToTimeRange?: boolean } }[] };
+    const tiles = ['At a table (most at once, last 5 minutes)', 'In voice (most at once, last 5 minutes)', 'Tables with someone at them (most, last 5 minutes)'];
+    for (const [i, name] of [['People'], ['InVoice'], ['Tables']].entries()) {
+      const tile = body.widgets.find((w) => w.properties.title === tiles[i])!.properties;
+      expect(tile.setPeriodToTimeRange).toBeFalsy();
+      const [expression, metric] = tile.metrics!;
+      // Each minute's Sum (two boxes' values for the same minute are added), then the most of those minutes.
+      expect(expression[0]).toMatchObject({ expression: expect.stringMatching(/^MAX\(FILL\(m\d+, 0\)\)$/) });
+      expect(metric).toEqual(expect.arrayContaining(['GamesDrawer2', name[0], expect.objectContaining({ stat: 'Sum', period: 60, visible: false })]));
+    }
+  });
+
   it('checks the site from outside every minute, and emails the budget’s address when something’s wrong', () => {
     t.hasResourceProperties('AWS::Lambda::Function', {
       Description: Match.stringLikeRegexp('site check'),
@@ -120,6 +138,55 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     }
     // None for errors or the relay.
     expect(JSON.stringify(alarms)).not.toMatch(/RelaySlots|problems/);
+  });
+
+  it('sends whether the site is up before looking up the boxes’ status checks, so a slow EC2 can’t make it look down', async () => {
+    const put: { MetricName: string; Value: number }[][] = [];
+    let ec2Calls = 0;
+    let status = 'ok';
+    let hang = true;
+    class Command {
+      constructor(public input: { MetricData?: { MetricName: string; Value: number }[] }) {}
+    }
+    const sdk = {
+      '@aws-sdk/client-cloudwatch': {
+        CloudWatchClient: class {
+          send = async (c: Command) => void put.push(c.input.MetricData!);
+        },
+        PutMetricDataCommand: Command,
+      },
+      '@aws-sdk/client-ec2': {
+        EC2Client: class {
+          send = (c: Command) => {
+            ec2Calls++;
+            if (hang) return new Promise(() => {}); // EC2 answering slowly, past the function's time limit
+            return Promise.resolve(c instanceof sdk['@aws-sdk/client-ec2'].DescribeInstancesCommand ? { Reservations: [{ Instances: [{ InstanceId: 'i-1' }] }] } : { InstanceStatuses: [{ InstanceStatus: { Status: status } }] });
+          };
+        },
+        DescribeInstancesCommand: class extends Command {},
+        DescribeInstanceStatusCommand: class extends Command {},
+      },
+    };
+    const exports: { handler?: () => Promise<{ up: number }> } = {};
+    vm.runInNewContext(SITE_CHECK_CODE, {
+      require: (id: keyof typeof sdk) => sdk[id],
+      exports,
+      process: { env: { SITE_URL: 'https://games.example.com/healthz', NAMESPACE: 'GamesDrawer2' } },
+      fetch: async () => new Response(JSON.stringify({ ok: true })),
+      AbortSignal,
+      console: { log() {} },
+    });
+    void exports.handler!();
+    await vi.waitFor(() => expect(ec2Calls).toBe(1));
+    expect(put).toEqual([[expect.objectContaining({ MetricName: 'SiteUp', Value: 1 })]]);
+    // With EC2 answering: a box failing its status check is sent too; none failing sends nothing more.
+    hang = false;
+    status = 'impaired';
+    await exports.handler!();
+    expect(put.slice(1)).toEqual([[expect.objectContaining({ MetricName: 'SiteUp', Value: 1 })], [expect.objectContaining({ MetricName: 'BoxesFailingStatus', Value: 1 })]]);
+    status = 'ok';
+    await exports.handler!();
+    expect(put.slice(3)).toEqual([[expect.objectContaining({ MetricName: 'SiteUp', Value: 1 })]]);
   });
 
   it('keeps what matters off the boxes: a shared disk that survives them, reachable only from them', () => {
