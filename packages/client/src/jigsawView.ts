@@ -31,7 +31,7 @@ import type { SafariGesture, ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
 import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
-import { CHANGE_GAME_HTML, gameTitleHtml, hereHtml } from './lobby';
+import { CHANGE_GAME_HTML, CUT_HTML, gameTitleHtml, hereHtml } from './lobby';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const SAVES_KEY = 'gd.puzzles';
@@ -658,7 +658,7 @@ export class JigsawTable implements View {
    */
   private renderSetup(shuffle = false) {
     if (shuffle || !this.pictures.length) this.shuffleImages();
-    let html = `<div class="lobby-paper pz-setup-paper">${gameTitleHtml('jigsaw')}<div class="pz-here"></div><div class="pz-saves-box"></div>`;
+    let html = `<div class="lobby-paper pz-setup-paper">${gameTitleHtml('jigsaw')}<div class="pz-here"></div>${CUT_HTML}<div class="pz-saves-box"></div>`;
     html += '<section class="pz-part"><h2 class="pc-h3">How many pieces?</h2><div class="pz-counts">';
     for (const n of PIECE_COUNTS) html += `<button type="button" class="pz-btn" data-count="${n}">${n}</button>`;
     html += '</div></section><section class="pz-part"><h2 class="pc-h3">Choose a puzzle</h2>';

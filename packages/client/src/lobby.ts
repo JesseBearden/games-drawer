@@ -112,6 +112,13 @@ export function gameTileHtml(id: GameId, shown: boolean, locked: boolean): strin
 }
 
 /**
+ * The line cut into the felt under who's here, on Game Choice and every Game Setup (Jigsaw's
+ * puzzle picker too), so the people and the game read as two parts (user, 2026-12-07, from
+ * pictures: the same line as over Under construction).
+ */
+export const CUT_HTML = '<hr class="lobby-cut" data-key="cut-here" />';
+
+/**
  * Game Choice's tiles (from gameTileHtml), three across. Those still being built go below the rest
  * (user, 2026-12-07, from pictures), under a line cut into the felt and a small heading, Strong
  * rather than a section's Subheading, as it's a group inside Games. It's one grid for both, so every
@@ -488,11 +495,11 @@ export class LobbyView implements View {
     this.clips.settle(this.el.querySelector<HTMLElement>('.gc-clips'));
   }
 
-  /** Who's here (name tags, with who's ready), then Invite as the next tag along. */
+  /** Who's here (name tags, with who's ready), then Invite as the next tag along, and the cut line under them. */
   private hereHtml() {
     const s = this.shell;
     const t = this.table;
-    return hereHtml(this.members, s.alias, this.speaking, (alias) => s.voice.micOf(alias), new Set(t.pick ? t.ready : []));
+    return hereHtml(this.members, s.alias, this.speaking, (alias) => s.voice.micOf(alias), new Set(t.pick ? t.ready : [])) + CUT_HTML;
   }
 
   /**

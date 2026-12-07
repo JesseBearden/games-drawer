@@ -81,7 +81,7 @@
      its top wall and a darker rim. */
   --cut-in: inset 0 2px 4px rgb(var(--shade) / 0.32), inset 0 0 0 1.5px rgb(var(--shade) / 0.4);
   /* A line between two groups is cut in too, shallower, with a lit lower lip (user, 2026-12-07:
-     on Game Choice, over Under construction). */
+     under who's here at the table, and over Under construction). */
   --cut-line: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(var(--light) / 0.35);
 
   /* The agreed short lists (DESIGN.md sections 1 and 4, user 2026-11-27), moved onto area by

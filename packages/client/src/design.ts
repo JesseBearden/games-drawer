@@ -33,7 +33,7 @@ import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
-import { CHANGE_GAME_HTML, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
+import { CHANGE_GAME_HTML, CUT_HTML, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
 import { GAME_RULES } from './gameRules';
 import { colorCss, escapeHtml } from './html';
 
@@ -833,7 +833,7 @@ GROUPS.push(
           new Set(),
           (alias) => (alias === PEOPLE[1].id ? 'off' : 'on'),
           new Set([PEOPLE[2].id]),
-        )}<section class="tb-seats">
+        )}${CUT_HTML}<section class="tb-seats">
           <h2 class="pc-h3">How many players?</h2><div class="tb-count" role="radiogroup" aria-label="How many players"><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button" disabled>2</button><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button">3</button><button class="pc-btn pc-btn-main" role="radio" aria-checked="true" type="button">4</button></div><p class="tb-sub">4 players: the 3 people here and a computer.</p>
           <h2 class="pc-h3">Pick your seat</h2><div class="tb-ring">
           <button class="tb-seat s-near is-mine" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="pc-nm">Jesse</span><small>You</small></button>
@@ -1325,7 +1325,7 @@ function pageHtml() {
     <section id="heights">
       <h2 class="ds-h2">Heights and the shadow</h2>
       <p class="ds-p">Light comes from above, so shadows fall downward. A piece sits at one of five heights; only buttons stand up off the table, so you can tell what to tap. Boxes you type into are cut into the felt instead, so their shadow falls inside.</p>
-      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li><li><b>Cut line</b> (<span class="ds-code">--cut-line</span>): a line between two groups (Game Choice, over Under construction).</li></ul>
+      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li><li><b>Cut line</b> (<span class="ds-code">--cut-line</span>): a line between two groups (under who’s here at the table, and over Under construction).</li></ul>
       <h3 class="ds-h3">On cream felt</h3>
       ${heightsHtml('paper-paper')}
       <h3 class="ds-h3">On the green card table</h3>

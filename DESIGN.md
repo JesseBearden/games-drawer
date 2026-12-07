@@ -57,7 +57,8 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   that on purpose. Game tiles are each their game's colour.
 - **Tap or type:** things you tap stand up and cast a shadow; boxes you type into are cut into the
   felt (`--cut-in`), so the shadow falls inside. A line between two groups is cut in too, a
-  shallow groove (`--cut-line`): on Game Choice, over Under construction (user, 2026-12-07).
+  shallow groove (`--cut-line`): under who's here on Game Choice and every Game Setup (Jigsaw's
+  puzzle picker too), and over Under construction (user, 2026-12-07).
 - **Pictures sit straight on the page, not in a box:** cut them out (a transparent image) rather
   than blending a white background away, which iPad Safari doesn't do inside scrolling pages.
   Never crop them; they keep their own shape.
