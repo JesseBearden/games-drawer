@@ -24,7 +24,6 @@ export const GAME_RULES: Record<GameId, string> = {
     part('Leveling up', p('Each knock-out takes you up a level, and levels bring faster shells, driving (from level 4), triple shots and more. Level 10 wins.')),
     part('Phone or tablet', p('The buttons along the bottom turn your turret, set your power and fire. In the helicopter, Fire says <b>Drop</b>. From level 4, two more buttons drive.')),
     part('Computer', list('← and → aim', '↑ and ↓ set power', 'Space fires, and drops you from the helicopter', 'A and D drive, from level 4', 'Tab shows the scores')),
-    part('Controller', list('Left stick or d-pad: aim and set power', 'A: fire, and drop from the helicopter', 'Bumpers or triggers: drive', 'View: the scores')),
   ),
   hearts: sheet(
     part(null, p('Four players, 13 cards each. Avoid hearts and the queen of spades. When someone reaches 100, the lowest score wins.')),
@@ -78,7 +77,6 @@ export const GAME_RULES: Record<GameId, string> = {
       ),
     ),
     part('Seeing the board', p('Pinch to zoom (on a computer, use the mouse wheel), then drag to look around.')),
-    part('Controller', list('Left and right: pick a tile', 'A: play it (left and right then choose where)', 'B: cancel', 'Shoulder buttons: zoom')),
   ),
   threethirteen: sheet(
     part(null, p('Rummy in 11 rounds, with two decks and four jokers, so you may see two of the same card. Lowest total after 11 rounds wins.')),

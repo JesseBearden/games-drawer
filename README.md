@@ -5,9 +5,10 @@ chat that keep going from one game to the next. It's made for people who aren't 
 started as a way to play with a mom and a brother), so it works the same on a phone, a tablet
 or a computer, with big buttons, plain words and nothing to install.
 
-Seven games so far: **Hearts**, **Spades**, **Dominoes** (All Fives), **Three Thirteen** (rummy in 11
+Eight games so far: **Hearts**, **Spades**, **Dominoes** (All Fives), **Three Thirteen** (rummy in 11
 rounds, with jokers), **Mahjong** (Hong Kong style, with points if you like), a co-op **Jigsaw**
-puzzle and **Tanks** ("Tank You for Being a Friend"), all in a felt look, like a games table.
+puzzle, **Tanks** ("Tank You for Being a Friend") and **River Game** (float down the river and pick
+up litter, but never two alike in a row), all in a felt look, like a games table.
 
 ![The home page: felt hands fitting two puzzle pieces together, "Play a game together.", a Start a table button and a box for a table code](docs/screenshots/home.webp)
 
@@ -43,8 +44,7 @@ puzzle and **Tanks** ("Tank You for Being a Friend"), all in a felt look, like a
    drops doesn't hold it up, and the computer plays any empty seat. **Switch game** in the menu
    brings everyone back to the table.
 
-Up to four people sit at a table. Messages are erased when the table closes. Game controllers
-(Xbox, PlayStation, Switch Pro) work too: the d-pad and A get around, and each game maps the rest.
+Up to four people sit at a table. Messages are erased when the table closes.
 
 ## Run it locally
 
