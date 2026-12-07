@@ -168,6 +168,7 @@ export class RoomManager {
   private fail(code: string, room: Room, err: unknown) {
     this.roomErrors++;
     this.opts.log.event('room_error', { room: code, error: String(err), stack: (err as Error)?.stack?.split('\n').slice(0, 6).join(' | ') });
+    this.opts.problems?.server('table-crash', { test: room.testOnly, game: room.game?.id ?? 'lobby', detail: err, known: () => room.knownWords() });
     console.error(`Room ${code} crashed and was closed:`, err);
     try {
       room.close('error');

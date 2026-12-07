@@ -5,7 +5,9 @@ import { GamesDrawerDnsStack } from '../lib/edge';
 import { GamesDrawerGitHubStack } from '../lib/github';
 import { GAME_IDS, GAME_NAMES } from '@tank/shared';
 import { PIPELINE } from '../../deploy/pipeline';
-import { bootScript, GamesDrawerStack, LAUNCH_TEMPLATE_NAME, type GamesDrawerProps } from '../lib/stack';
+import { bootScript, GamesDrawerStack, LAUNCH_TEMPLATE_NAME, METRICS_NAMESPACE, PROBLEM_LOG_GROUP, RELAY_SLOTS, type GamesDrawerProps } from '../lib/stack';
+import { METRICS_NAMESPACE as SERVER_NAMESPACE } from '../../packages/server/src/metrics';
+import { PROBLEM_LOG_GROUP as SERVER_PROBLEM_LOG_GROUP } from '../../packages/server/src/problems';
 
 function synth(over: Partial<GamesDrawerProps> = {}) {
   const app = new cdk.App();
@@ -53,18 +55,71 @@ describe('Games Drawer AWS stack (the boxes)', () => {
     expect(policies.match(/rekognition:/g)).toHaveLength(1);
   });
 
-  it('lets the boxes send their minute counts to CloudWatch, into the site’s own namespace only', () => {
+  it('lets the boxes send their minute counts and health to CloudWatch, into the site’s own namespaces only (the new one, and the old one for a box still on an older release)', () => {
+    expect(METRICS_NAMESPACE).toBe(SERVER_NAMESPACE);
     const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
-    expect(policies).toContain('"Action":"cloudwatch:PutMetricData","Condition":{"StringEquals":{"cloudwatch:namespace":"GamesDrawer"}}');
-    expect(policies.match(/cloudwatch:/g)).toHaveLength(2); // the action and its condition key
+    expect(policies).toContain('"Action":"cloudwatch:PutMetricData","Condition":{"StringEquals":{"cloudwatch:namespace":["GamesDrawer","GamesDrawer2"]}}');
+    // The site check's own: the new namespace only.
+    expect(policies).toContain('"Action":"cloudwatch:PutMetricData","Condition":{"StringEquals":{"cloudwatch:namespace":"GamesDrawer2"}}');
+    expect(policies.match(/cloudwatch:/g)).toHaveLength(4); // each action and its condition key
   });
 
-  it('has one dashboard for those counts, each game in it, averaging minutes so a busy hour isn’t sixty times too big', () => {
+  it('keeps the problem feed 30 days, in a log group only the boxes write to', () => {
+    expect(PROBLEM_LOG_GROUP).toBe(SERVER_PROBLEM_LOG_GROUP);
+    t.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: 'games-drawer-problems', RetentionInDays: 30 });
+    const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
+    expect(policies).toMatch(/"Action":\["logs:CreateLogStream","logs:PutLogEvents"\]/);
+  });
+
+  it('has one dashboard: each game (River Game too), phone/tablet/computer, people per table, each box’s health, the site check and the problem feed', () => {
     t.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
     const body = JSON.stringify(Object.values(t.findResources('AWS::CloudWatch::Dashboard'))[0]);
     for (const name of GAME_IDS.map((g) => GAME_NAMES[g])) expect(body).toContain(name);
+    expect(body).toContain('River Game');
     expect(body).toContain('PERIOD(');
     expect(body).toContain('\\"view\\":\\"pie\\"');
+    expect(body).toContain('GamesDrawer2');
+    expect(body).not.toMatch(/\\"GamesDrawer\\"/); // never the old namespace
+    expect(body).not.toContain('DevicesToday');
+    expect(body).toContain('Devices per day');
+    expect(body).toContain('midnight to midnight Pacific');
+    for (const kind of ['\\"Kind\\",\\"phone\\"', '\\"Kind\\",\\"tablet\\"', '\\"Kind\\",\\"computer\\"']) expect(body).toContain(kind);
+    expect(body).toMatch(/p\d+ \/ t\d+/); // People ÷ Tables, no metric of its own
+    for (const name of ['CPU', 'Memory', 'Disk', 'Lag', 'Connections', 'DataOut', 'RelaySlots', 'SiteUp', 'BoxesFailingStatus']) expect(body).toContain(`\\"${name}\\"`);
+    expect(body).toContain(`of ${RELAY_SLOTS}`);
+    expect(RELAY_SLOTS).toBe(60);
+    expect(body).toContain('{"Ref":"ProblemFeed'); // the problem feed's log group
+    expect(body).toContain('stats count(*)');
+  });
+
+  it('checks the site from outside every minute, and emails the budget’s address when something’s wrong', () => {
+    t.hasResourceProperties('AWS::Lambda::Function', {
+      Description: Match.stringLikeRegexp('site check'),
+      Environment: { Variables: { SITE_URL: 'https://games.example.com/healthz', NAMESPACE: 'GamesDrawer2' } },
+      Code: { ZipFile: Match.stringLikeRegexp('DescribeInstanceStatusCommand') },
+    });
+    t.hasResourceProperties('AWS::Events::Rule', { ScheduleExpression: 'rate(1 minute)' });
+    t.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'alerts@example.com' });
+    const alarms = Object.values(t.findResources('AWS::CloudWatch::Alarm')) as { Properties: any }[];
+    const by = Object.fromEntries(alarms.map((a) => [a.Properties.AlarmName, a.Properties]));
+    expect(Object.keys(by).sort()).toEqual(['games-drawer-box-status-check', 'games-drawer-cpu-high', 'games-drawer-disk-full', 'games-drawer-memory-high', 'games-drawer-site-down']);
+    // Down: no good answer for 3 minutes running (no answer at all counts as down).
+    expect(by['games-drawer-site-down']).toMatchObject({ MetricName: 'SiteUp', Namespace: 'GamesDrawer2', Threshold: 1, ComparisonOperator: 'LessThanThreshold', EvaluationPeriods: 3, DatapointsToAlarm: 3, TreatMissingData: 'breaching', Period: 60 });
+    // A box over 80% CPU or 85% memory for 10 minutes; a disk over 80%: the worst slot, whichever box is in it.
+    expect(by['games-drawer-cpu-high']).toMatchObject({ Threshold: 80, EvaluationPeriods: 10, DatapointsToAlarm: 10, ComparisonOperator: 'GreaterThanThreshold' });
+    expect(by['games-drawer-memory-high']).toMatchObject({ Threshold: 85, EvaluationPeriods: 10, DatapointsToAlarm: 10 });
+    expect(by['games-drawer-disk-full']).toMatchObject({ Threshold: 80 });
+    for (const name of ['games-drawer-cpu-high', 'games-drawer-memory-high', 'games-drawer-disk-full']) {
+      expect(JSON.stringify(by[name].Metrics)).toContain('MAX([');
+      expect(JSON.stringify(by[name].Metrics).match(/"Name":"Box"/g)).toHaveLength(4);
+    }
+    expect(by['games-drawer-box-status-check']).toMatchObject({ MetricName: 'BoxesFailingStatus', Threshold: 1, ComparisonOperator: 'GreaterThanOrEqualToThreshold', TreatMissingData: 'notBreaching' });
+    for (const a of alarms) {
+      expect(a.Properties.AlarmActions).toHaveLength(1);
+      expect(a.Properties.OKActions).toHaveLength(1);
+    }
+    // None for errors or the relay.
+    expect(JSON.stringify(alarms)).not.toMatch(/RelaySlots|problems/);
   });
 
   it('keeps what matters off the boxes: a shared disk that survives them, reachable only from them', () => {

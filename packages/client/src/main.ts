@@ -39,6 +39,8 @@ import { Gamepads, moveFocus, watchPadMode } from './gamepad';
 import { reloadForUpdate } from './reload';
 import { readActive, resumesTable, type Active, type AsItWas } from './resume';
 import { getDeviceId, inTableWords, Net } from './net';
+import { deviceKind } from './deviceKind';
+import { problems, watchPageErrors } from './problems';
 import { escapeHtml } from './html';
 import { MIC_CONSTRAINTS, voiceSupported } from './voice';
 
@@ -46,6 +48,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 const NAME_KEY = 'tank.name';
 const sfx = new Sfx();
+// Errors in our own scripts go to the problem feed (problems.ts; the privacy page says what's in one).
+watchPageErrors();
 
 function detectDevice(): Device {
   const touch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -634,9 +638,11 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
         setBusy(false);
         if (opts.straight) showStartPage();
         showError("Couldn't reach Games Drawer. Check your internet connection and try again.");
+        // Sent the next time this browser gets to a table.
+        problems.report('connect-failed', { game: entry.game });
       }
     },
-  });
+  }, deviceKind());
   net = thisNet;
   thisNet.connect();
 }

@@ -14,6 +14,7 @@ import {
   randomName,
   type ErrorCode,
   type GameConfig,
+  type RoomRequest,
   type VoiceSettings,
   type ServerMessage,
   type Slot,
@@ -30,7 +31,10 @@ import { photoRoutes } from './photos';
 import { serveStatic } from './static';
 import { createAdmin } from './admin';
 import { startGameClock, type GameClock } from './gameClock';
-import { devicesInLogs, DevicesToday, startMinuteMetrics, type MetricsPublisher } from './metrics';
+import { DayDevices, devicesInLogs, LOBBY, startMinuteMetrics, type MetricsPublisher } from './metrics';
+import { HealthSampler } from './health';
+import { pacificDay } from './pacific';
+import { browserOf, ProblemFeed, type ProblemSink } from './problems';
 
 export interface Limits {
   /** Open WebSockets per IP. */
@@ -129,12 +133,21 @@ export interface ServerOptions {
    * a staging box sends none. A box finishing its games after a deploy still counts. Default: yes.
    */
   metricsLive?: () => boolean;
+  /**
+   * Where the problem feed goes (CloudWatch Logs on AWS; problems.ts). None: nothing is kept. Like
+   * the counts, only a live box sends.
+   */
+  problems?: ProblemSink;
+  /** The folder whose disk the box's health watches (the logs' and saved puzzles'). */
+  diskPath?: string;
 }
 
 export interface GameServer {
   port: number;
   manager: RoomManager;
   counters: Record<string, number | string>;
+  /** The problem feed (main.ts adds a crash to it). */
+  problems: ProblemFeed;
   /** Stop starting games, then resolve once the last room has closed (or after maxMs). */
   drain(maxMs: number): Promise<void>;
   close(): Promise<void>;
@@ -143,23 +156,30 @@ export interface GameServer {
 export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   const limits: Limits = { ...DEFAULT_LIMITS, ...o.limits };
   const signer = new SessionSigner(o.sessionSecret);
-  const puzzles = new PuzzleStore(o.puzzleDir ?? null);
+  // Is this box part of the live site? Only then do counts, health and problems go anywhere. (A
+  // box finishing its games after a deploy was live, so it still counts.) Set once the manager is.
+  let manager: RoomManager;
+  const live = () => manager.draining || (o.metricsLive?.() ?? true);
+  const problems = new ProblemFeed({ sink: o.problems, live, release: o.release, box: o.slot ?? null, log: o.log });
+  const puzzles = new PuzzleStore(o.puzzleDir ?? null, (err) => problems.server('puzzle-save-failed', { game: 'jigsaw', detail: err }));
   // Set once the server ticks (see "tick loop"): connections nudge it when a game may have started.
   let clock: GameClock | undefined;
   const sweepPuzzles = (which: 'all' | 'old') =>
     void puzzles.sweep(Date.now(), undefined, which).catch((err) => o.log.event('puzzle_sweep_failed', { error: String(err) }));
   sweepPuzzles('all');
-  // Today's different devices, started from the day's logs so a deploy doesn't begin it again.
-  const devices = new DevicesToday();
+  // Today's different devices (a Pacific day), started from the day's logs so a deploy doesn't
+  // begin it again.
+  const devices = new DayDevices();
   if (o.metrics) {
-    const day = new Date().toISOString().slice(0, 10);
+    const day = pacificDay(Date.now());
     void devicesInLogs(o.adminLogDirs ?? [], day)
       .then((keys) => devices.addFromDay(day, keys))
       .catch((err) => o.log.event('metrics_failed', { error: String(err) }));
   }
-  const manager = new RoomManager({
+  manager = new RoomManager({
     now: () => Date.now(),
     seen: o.metrics ? (key) => devices.add(key) : undefined,
+    problems,
     log: o.log,
     moderator: new ChatModerator(o.blocklistPath),
     emptyRoomMs: o.emptyRoomMs,
@@ -174,7 +194,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     puzzles,
     photoUploads: !!o.photoCheck,
   });
-  const photos = photoRoutes({ rooms: manager.rooms, checker: o.photoCheck ?? null, log: o.log });
+  const photos = photoRoutes({ rooms: manager.rooms, checker: o.photoCheck ?? null, log: o.log, problems });
   const counters = {
     connections: 0,
     rejectedOrigin: 0,
@@ -289,6 +309,13 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     return room.tableInfo(isInviteToken(token) ? token : null, deviceId);
   }
 
+  /** The game at the table a hello asked for (for the problem feed). */
+  function tableGame(req: RoomRequest) {
+    if (req.kind !== 'private') return null;
+    const room = manager.rooms.get(normalizeRoomCode(req.code));
+    return room ? (room.game?.id ?? LOBBY) : null;
+  }
+
   function stats() {
     let players = 0;
     for (const r of manager.rooms.values()) players += r.humansConnected();
@@ -343,10 +370,12 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     // Games offered on staging only: by the page's own address (see isStagingHost), and every game
     // on a development server.
     const trials = !o.production || isStagingHost(originHostname(req.headers.origin));
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip, staging, trials));
+    // The browser and its version, for the problem feed: the rest of the user agent isn't kept.
+    const browser = browserOf(req.headers['user-agent']);
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip, staging, trials, browser));
   });
 
-  function onConnection(ws: WebSocket, ip: string, staging = false, trials = false) {
+  function onConnection(ws: WebSocket, ip: string, staging = false, trials = false, browser: string | null = null) {
     counters.connections++;
     openPerIp.set(ip, (openPerIp.get(ip) ?? 0) + 1);
     let room: Room | null = null;
@@ -361,6 +390,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
       net: hashIp(ip).slice(0, 8),
       ...(staging && { test: true }),
       ...(trials && { onStaging: true }),
+      ...(browser && { browser }),
       send: (data) => {
         if (ws.readyState !== ws.OPEN) return;
         if (ws.bufferedAmount > limits.maxBufferedBytes) {
@@ -424,6 +454,8 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
           const now = Date.now();
           // Only server-issued, signed sessions are honoured; anything else gets a new one.
           session = signer.verify(msg.session) ? msg.session! : signer.issue();
+          if (msg.auto) conn.test = true;
+          if (msg.kind) conn.kind = msg.kind;
           const req = msg.room;
           if (req.kind === 'private') {
             // Someone coming back to their own seat isn't guessing codes: wrong tries from their
@@ -444,10 +476,15 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
             }
           }
           const lookup = manager.resolve(req, session, conn.net, !!conn.onStaging);
-          if (!lookup.ok) return fail(lookup.code, lookup.message);
+          if (!lookup.ok) {
+            // Turned away: the box had no room for another table (not while it's finishing up after
+            // a deploy: the page simply tries the new one), or the table was full.
+            if (lookup.code === 'capacity' && !manager.draining) problems.server('site-full', { conn, game: req.kind === 'private' ? null : (req.game ?? null) });
+            if (lookup.code === 'room-full') problems.server('table-full', { conn, game: tableGame(req) });
+            return fail(lookup.code, lookup.message);
+          }
           if (req.kind === 'create-private') privateCreates.add(ip, now);
           conn.batches = msg.batch === true;
-          if (msg.auto) conn.test = true;
           let result;
           try {
             result = lookup.room.join(conn, session, msg.name || randomName(), msg.device, msg.deviceId);
@@ -460,7 +497,10 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
             }
             throw err;
           }
-          if (!result.ok) return fail(result.code, result.message);
+          if (!result.ok) {
+            problems.server('table-full', { conn, game: lookup.room.game?.id ?? LOBBY });
+            return fail(result.code, result.message);
+          }
           room = lookup.room;
           clock?.wake();
           clearTimeout(helloTimer);
@@ -476,10 +516,11 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         counters.handlerErrors++;
         o.log.event('handler_error', { error: String(err) });
         console.error('Message handler error:', err);
+        problems.server('server-error', { conn, game: room ? (room.game?.id ?? LOBBY) : null, detail: err, known: () => room?.knownWords() ?? [] });
       }
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code: number) => {
       clearTimeout(helloTimer);
       clearInterval(heartbeat);
       const n = (openPerIp.get(ip) ?? 1) - 1;
@@ -487,12 +528,16 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
       else openPerIp.set(ip, n);
       try {
         if (room && session && !room.closed) {
-          room.disconnect(session, conn, 'disconnect');
+          // 1006: the connection simply went (no closing word from the page or from us): a phone
+          // that lost its signal, a browser that crashed. The problem feed notes them if they
+          // never come back.
+          room.disconnect(session, conn, 'disconnect', code === 1006);
           clock?.wake(); // with them gone, everyone still here may be ready
         }
       } catch (err) {
         counters.handlerErrors++;
         console.error('Disconnect error:', err);
+        problems.server('server-error', { conn, game: room ? (room.game?.id ?? LOBBY) : null, detail: err, known: () => room?.knownWords() ?? [] });
       }
     });
     ws.on('error', () => {
@@ -503,15 +548,23 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   // ---------------------------------------------------------------- tick loop
 
   const timers: NodeJS.Timeout[] = [];
-  const stopMetrics = o.metrics
+  // The box's own health goes with the counts, every minute.
+  const health = o.metrics ? new HealthSampler({ box: o.slot ?? 'solo', diskPath: o.diskPath, connections: () => wss.clients.size, relay: !!o.turn }) : null;
+  const stopCounts = o.metrics
     ? startMinuteMetrics({
         publisher: o.metrics,
         census: () => manager.census(),
         devices,
         log: o.log,
-        live: () => manager.draining || (o.metricsLive?.() ?? true),
+        health: health ? () => health.sample() : undefined,
+        live,
       })
     : () => {};
+  const stopMetrics = () => {
+    stopCounts();
+    health?.stop();
+    problems.stop();
+  };
   if (o.autoTick !== false) {
     const tickMs = 1000 / DEFAULT_CONFIG.tickRate;
     // Old jigsaw saves go every 6 hours, not just at start-up: the privacy page promises 30 days
@@ -541,6 +594,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
       error: (err) => {
         o.log.event('clock_error', { error: String(err) });
         console.error('Game clock error:', err);
+        problems.server('server-error', { detail: err });
       },
     });
   }
@@ -566,6 +620,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     port,
     manager,
     counters,
+    problems,
     drain: (maxMs: number) =>
       new Promise<void>((resolve) => {
         manager.draining = true;
@@ -599,7 +654,8 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         clock?.stop();
         // Tables close properly (puzzles saved, play time logged, people told) before the sockets go.
         manager.closeAll('update');
-        const saved = Promise.race([puzzles.flush(), new Promise<void>((r) => setTimeout(r, SAVES_FINISH_MS).unref())]);
+        // The last problems go too (each send gives up after 10 s; the saves wait 5 s at most).
+        const saved = Promise.race([Promise.all([puzzles.flush(), problems.flush()]), new Promise<void>((r) => setTimeout(r, SAVES_FINISH_MS).unref())]);
         for (const c of wss.clients) c.terminate();
         wss.close();
         server.close(() => void saved.then(() => resolve()));

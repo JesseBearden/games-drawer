@@ -4,6 +4,7 @@ import { isPhotoId, isRoomCode, normalizeRoomCode, photoImageId, PHOTO_MAX_BYTES
 import type { LogSink } from './eventlog';
 import { WindowCounter } from './guard';
 import type { PhotoChecker } from './photoCheck';
+import type { ProblemFeed } from './problems';
 import { pseudonym, type Room } from './room';
 
 /**
@@ -145,6 +146,8 @@ export interface PhotoRoutesOptions {
   /** Null: uploading is off (the page doesn't offer it). */
   checker: PhotoChecker | null;
   log: LogSink;
+  /** The problem feed: photos that couldn't be checked or added. */
+  problems?: ProblemFeed;
   now?: () => number;
 }
 
@@ -252,6 +255,7 @@ export function photoRoutes(o: PhotoRoutesOptions) {
       verdict = await checker.check(clean.jpeg, { width, height });
     } catch (err) {
       o.log.event('photo_check_failed', { room: code, checker: checker.name, error: String(err).slice(0, 300), ...times });
+      o.problems?.server('photo-failed', { conn: room.connOf(session), test: room.testOnly, game: 'jigsaw', detail: err });
       return refuse(res, 503, 'unavailable');
     }
     // `ms` is how long the check took.
@@ -283,6 +287,9 @@ export function photoRoutes(o: PhotoRoutesOptions) {
         }
         upload(req, res, url, ip).catch((err) => {
           o.log.event('photo_upload_error', { error: String(err).slice(0, 300) });
+          const room = o.rooms.get(normalizeRoomCode(url.searchParams.get('table') ?? ''));
+          const session = String(req.headers['x-gd-session'] ?? '');
+          o.problems?.server('photo-failed', { conn: room?.connOf(session), test: room?.testOnly ?? true, game: 'jigsaw', detail: err });
           if (!res.headersSent) refuse(res, 500, 'unavailable');
           else res.destroy();
         });

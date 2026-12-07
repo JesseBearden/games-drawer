@@ -4,12 +4,15 @@ import { fileURLToPath } from 'node:url';
 import * as cdk from 'aws-cdk-lib';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cw from 'aws-cdk-lib/aws-cloudwatch';
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ce from 'aws-cdk-lib/aws-ce';
 import * as codebuild from 'aws-cdk-lib/aws-codebuild';
 import * as codepipeline from 'aws-cdk-lib/aws-codepipeline';
 import * as actions from 'aws-cdk-lib/aws-codepipeline-actions';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as efs from 'aws-cdk-lib/aws-efs';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import type * as route53 from 'aws-cdk-lib/aws-route53';
@@ -19,7 +22,7 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
-import { GAME_IDS, GAME_NAMES } from '@tank/shared';
+import { DEVICE_KINDS, GAME_IDS, GAME_NAMES, SLOTS } from '@tank/shared';
 import { PIPELINE } from '../../deploy/pipeline';
 import { FrontDoor } from './edge';
 
@@ -27,8 +30,18 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 
 /** Canonical's current Ubuntu 24.04 image for ARM (Graviton) machines. */
 export const UBUNTU_AMI_PARAMETER = '/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id';
-/** The boxes' minute counts go here (METRICS_NAMESPACE in packages/server/src/metrics.ts). */
-export const METRICS_NAMESPACE = 'GamesDrawer';
+/**
+ * The boxes' minute counts and health, and the site check, go here (METRICS_NAMESPACE in
+ * packages/server/src/metrics.ts). New from 2026-12-07, so the dashboard starts afresh: CloudWatch
+ * can't delete old numbers, which age out of the old namespace instead.
+ */
+export const METRICS_NAMESPACE = 'GamesDrawer2';
+/** Where they went before; a box still running an older release sends there until it's replaced. */
+export const OLD_METRICS_NAMESPACE = 'GamesDrawer';
+/** The problem feed's log group (PROBLEM_LOG_GROUP in packages/server/src/problems.ts), kept 30 days. */
+export const PROBLEM_LOG_GROUP = 'games-drawer-problems';
+/** Relay slots coturn hands out at once (its total-quota). */
+export const RELAY_SLOTS = Number(/^total-quota=(\d+)/m.exec(fs.readFileSync(path.join(repoRoot, 'deploy', 'turnserver.conf'), 'utf8'))?.[1] ?? 60);
 /** The launch template the fleet tool starts boxes from (LAUNCH_TEMPLATE in GitHub). */
 export const LAUNCH_TEMPLATE_NAME = 'games-drawer-box';
 
@@ -69,8 +82,9 @@ export interface GamesDrawerProps extends cdk.StackProps {
  * spending guardrails, and the front door (CloudFront and its certificate, edge.ts).
  *
  * Deliberately no load balancer or NAT gateway: either costs more than the server. The only
- * Lambda functions are the kill switch and two that run at deploy time (a lookup, and the
- * certificate); all are free at this use.
+ * Lambda functions are the kill switch, the every-minute site check, and two that run at deploy
+ * time (a lookup, and the certificate); all are free at this use. And the site's numbers: the
+ * CloudWatch dashboard, the email alerts, and the problem feed's log group.
  */
 export class GamesDrawerStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: GamesDrawerProps) {
@@ -157,8 +171,18 @@ export class GamesDrawerStack extends cdk.Stack {
     // The automatic check for photos people add to a jigsaw (Rekognition's moderation labels; the
     // photo goes in the request, nothing is stored in S3). The action has no resource to name.
     role.addToPolicy(new iam.PolicyStatement({ actions: ['rekognition:DetectModerationLabels'], resources: ['*'] }));
-    // The minute counts (packages/server/src/metrics.ts): numbers, into the site's own namespace only.
-    role.addToPolicy(new iam.PolicyStatement({ actions: ['cloudwatch:PutMetricData'], resources: ['*'], conditions: { StringEquals: { 'cloudwatch:namespace': METRICS_NAMESPACE } } }));
+    // The minute counts and the box's health (packages/server/src/metrics.ts): numbers, into the
+    // site's own namespaces only (the old one too, for a box on an older release until it's replaced).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudwatch:PutMetricData'],
+        resources: ['*'],
+        conditions: { StringEquals: { 'cloudwatch:namespace': [OLD_METRICS_NAMESPACE, METRICS_NAMESPACE] } },
+      }),
+    );
+    // The problem feed (packages/server/src/problems.ts): lines into its own log group, kept 30 days.
+    const problemLog = new logs.LogGroup(this, 'ProblemFeed', { logGroupName: PROBLEM_LOG_GROUP, retention: logs.RetentionDays.ONE_MONTH, removalPolicy: cdk.RemovalPolicy.DESTROY });
+    problemLog.grantWrite(role);
     const profile = new iam.CfnInstanceProfile(this, 'ServerProfile', { roles: [role.roleName] });
 
     const userData = ec2.UserData.forLinux();
@@ -400,21 +424,134 @@ export class GamesDrawerStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, 'SharedDiskId', { value: sharedDisk.fileSystemId });
 
-    siteDashboard(this);
+    // ------------------------------------------------------------ is the site up, and email when it isn't
+    // Once a minute a small function loads the site's /healthz from outside, as a visitor would,
+    // and records SiteUp (1 or 0). It also notes any of our boxes failing EC2's status checks: the
+    // boxes change with every deploy, so no alarm can name them. (Route 53 health checks would need
+    // us-east-1, which the account blocks: docs/metrics-plan.md.)
+    const siteCheck = new lambda.Function(this, 'SiteCheck', {
+      description: 'Games Drawer site check: loads /healthz every minute and records SiteUp',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: 'index.handler',
+      timeout: cdk.Duration.seconds(30),
+      memorySize: 128,
+      code: lambda.Code.fromInline(SITE_CHECK_CODE),
+      environment: { SITE_URL: `https://${props.domain}/healthz`, NAMESPACE: METRICS_NAMESPACE },
+      logGroup: new logs.LogGroup(this, 'SiteCheckLogs', { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: cdk.RemovalPolicy.DESTROY }),
+    });
+    siteCheck.addToRolePolicy(new iam.PolicyStatement({ actions: ['cloudwatch:PutMetricData'], resources: ['*'], conditions: { StringEquals: { 'cloudwatch:namespace': METRICS_NAMESPACE } } }));
+    siteCheck.addToRolePolicy(new iam.PolicyStatement({ actions: ['ec2:DescribeInstances', 'ec2:DescribeInstanceStatus'], resources: ['*'] }));
+    new events.Rule(this, 'SiteCheckEveryMinute', {
+      description: 'Games Drawer: check the site is up, every minute',
+      schedule: events.Schedule.rate(cdk.Duration.minutes(1)),
+      targets: [new targets.LambdaFunction(siteCheck, { retryAttempts: 0 })],
+    });
+
+    // Alerts go to the same address as the budget's.
+    const alertTopic = new sns.Topic(this, 'AlertTopic', { displayName: 'Games Drawer alerts' });
+    alertTopic.addSubscription(new subs.EmailSubscription(props.alertEmail));
+    const alarms = siteAlarms(this);
+    for (const alarm of alarms) {
+      alarm.addAlarmAction(new cwActions.SnsAction(alertTopic));
+      alarm.addOkAction(new cwActions.SnsAction(alertTopic));
+    }
+
+    siteDashboard(this, problemLog, alarms);
   }
 }
 
+/** A box's health number (health.ts), for one slot. */
+const health = (name: string, slot: string, statistic: string, period = cdk.Duration.minutes(1)) =>
+  new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: name, statistic, dimensionsMap: { Box: slot }, period, label: `Box ${slot}` });
+
+/** The worst of every slot's number, each period: boxes come and go, so an alarm watches the slots. */
+function worstBox(name: string, statistic: string, label: string, period = cdk.Duration.minutes(1)) {
+  const ids = SLOTS.map((s) => `${name.toLowerCase()}${s}`);
+  return new cw.MathExpression({
+    expression: `MAX([${ids.join(', ')}])`,
+    usingMetrics: Object.fromEntries(SLOTS.map((s, i) => [ids[i], health(name, s, statistic, period)])),
+    label,
+    period,
+  });
+}
+
 /**
- * The CloudWatch dashboard for the boxes' minute counts (packages/server/src/metrics.ts). Each live
- * box sends one value a minute, with no box name and no zeros, so a minute's Sum is the whole site
- * and a missing minute is nobody: over a longer period, Sum ÷ minutes is the average at once.
+ * The email alerts (the user, 2026-12-06): the site down for 3 minutes, a box's CPU over 80% or
+ * memory over 85% for 10 minutes, a disk over 80% full, or a box failing EC2's status checks.
+ * None for errors or the relay: the dashboard shows those.
  */
-function siteDashboard(scope: Construct) {
+function siteAlarms(scope: Construct): cw.Alarm[] {
+  const minute = cdk.Duration.minutes(1);
+  const siteUp = new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: 'SiteUp', statistic: 'Minimum', period: minute });
+  return [
+    // Missing counts as down: no answer from the check is no good news.
+    new cw.Alarm(scope, 'SiteDown', {
+      alarmName: 'games-drawer-site-down',
+      alarmDescription: 'Games Drawer: the site has not answered for 3 minutes (the every-minute site check).',
+      metric: siteUp,
+      threshold: 1,
+      comparisonOperator: cw.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 3,
+      datapointsToAlarm: 3,
+      treatMissingData: cw.TreatMissingData.BREACHING,
+    }),
+    new cw.Alarm(scope, 'BoxCpuHigh', {
+      alarmName: 'games-drawer-cpu-high',
+      alarmDescription: 'Games Drawer: a box has been over 80% CPU for 10 minutes.',
+      metric: worstBox('CPU', 'Average', 'Busiest box CPU (%)'),
+      threshold: 80,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 10,
+      datapointsToAlarm: 10,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    }),
+    new cw.Alarm(scope, 'BoxMemoryHigh', {
+      alarmName: 'games-drawer-memory-high',
+      alarmDescription: 'Games Drawer: a box has been over 85% memory for 10 minutes.',
+      metric: worstBox('Memory', 'Average', 'Fullest box memory (%)'),
+      threshold: 85,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 10,
+      datapointsToAlarm: 10,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    }),
+    new cw.Alarm(scope, 'BoxDiskFull', {
+      alarmName: 'games-drawer-disk-full',
+      alarmDescription: 'Games Drawer: a box’s own disk is over 80% full.',
+      metric: worstBox('Disk', 'Maximum', 'Fullest disk (%)', cdk.Duration.minutes(5)),
+      threshold: 80,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    }),
+    // The site check only records this when some box is failing (no zeros).
+    new cw.Alarm(scope, 'BoxStatusFailing', {
+      alarmName: 'games-drawer-box-status-check',
+      alarmDescription: 'Games Drawer: a box is failing an EC2 status check.',
+      metric: new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: 'BoxesFailingStatus', statistic: 'Maximum', period: minute }),
+      threshold: 1,
+      comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+      treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+    }),
+  ];
+}
+
+/**
+ * The CloudWatch dashboard (named GamesDrawer, as before). People: each live box sends one value a
+ * minute, with no box name and no zeros, so a minute's Sum is the whole site and a missing minute
+ * is nobody: over a longer period, Sum ÷ minutes is the average at once (metrics.ts). Health: each
+ * box's own numbers every minute, by slot (health.ts). Then whether the site is up, the alerts,
+ * and the problem feed (problems.ts).
+ */
+function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.Alarm[]) {
   const metric = (name: string, statistic: string, dims?: Record<string, string>) =>
     new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: name, statistic, dimensionsMap: dims });
   // Each expression's metric needs its own name in a graph.
   let n = 0;
-  /** People (or voice, or relay) at once, on average over each point's period. */
+  /** People (or voice, or relay, or tables) at once, on average over each point's period. */
   const atOnce = (name: string, label: string, dims?: Record<string, string>, period = cdk.Duration.minutes(5)) => {
     const id = `m${n++}`;
     return new cw.MathExpression({ expression: `FILL(${id}, 0) / (PERIOD(${id}) / 60)`, usingMetrics: { [id]: metric(name, 'Sum', dims) }, label, period });
@@ -424,8 +561,16 @@ function siteDashboard(scope: Construct) {
     const [r, v] = [`r${n}`, `v${n++}`];
     return new cw.MathExpression({ expression: `100 * FILL(${r}, 0) / ${v}`, usingMetrics: { [r]: metric('OnRelay', 'Sum'), [v]: metric('InVoice', 'Sum') }, label, period });
   };
+  /** People at a table for each table with someone at it: People ÷ Tables, no metric of its own. */
+  const perTable = (label: string, period: cdk.Duration) => {
+    const [p, t] = [`p${n}`, `t${n++}`];
+    return new cw.MathExpression({ expression: `${p} / ${t}`, usingMetrics: { [p]: metric('People', 'Sum'), [t]: metric('Tables', 'Sum') }, label, period });
+  };
+  // Every game (River Game among them), from the list of games itself.
   const games = [...GAME_IDS.map((g) => ({ id: g as string, name: GAME_NAMES[g] })), { id: 'lobby', name: 'Choosing a game' }];
+  const kindNames: Record<string, string> = { phone: 'Phones', tablet: 'Tablets', computer: 'Computers' };
   const day = cdk.Duration.days(1);
+  const minute = cdk.Duration.minutes(1);
   /** A number for the last few minutes: the highest value sent then, or 0 if none was. */
   const recent = (title: string, name: string, start: string) => {
     const id = `m${n++}`;
@@ -438,6 +583,16 @@ function siteDashboard(scope: Construct) {
       metrics: [new cw.MathExpression({ expression: `FILL(${id}, 0)`, usingMetrics: { [id]: metric(name, 'Maximum') }, label: title })],
     });
   };
+  /** One of a box's health numbers, a line for each slot. */
+  const healthGraph = (title: string, name: string, statistic: string, o: { max?: number; annotation?: cw.HorizontalAnnotation } = {}) =>
+    new cw.GraphWidget({
+      title,
+      width: 8,
+      height: 6,
+      left: SLOTS.map((s) => health(name, s, statistic, cdk.Duration.minutes(5))),
+      leftYAxis: { min: 0, max: o.max, showUnits: false },
+      leftAnnotations: o.annotation ? [o.annotation] : undefined,
+    });
 
   const dashboard = new cw.Dashboard(scope, 'SiteDashboard', { dashboardName: 'GamesDrawer', defaultInterval: day });
   dashboard.addWidgets(
@@ -445,14 +600,14 @@ function siteDashboard(scope: Construct) {
       width: 24,
       height: 2,
       markdown:
-        '## Games Drawer\nPeople at a table, counted by device (two tabs are one person; a family on one Wi-Fi is several). Automated tests and the staging site are left out. Days run midnight to midnight UTC.',
+        '## Games Drawer\nPeople at a table, counted by device (two tabs are one person; a family on one Wi-Fi is several). Automated tests and the staging site are left out. Days run midnight to midnight Pacific. Daily totals are on the admin page.',
     }),
   );
   dashboard.addWidgets(
     // Over the last few minutes, not this one: this minute's numbers may not have arrived yet.
     recent('At a table (most at once, last 5 minutes)', 'People', '-PT5M'),
     recent('In voice (most at once, last 5 minutes)', 'InVoice', '-PT5M'),
-    recent('Different devices today', 'DevicesToday', '-PT5M'),
+    recent('Tables with someone at them (most, last 5 minutes)', 'Tables', '-PT5M'),
     new cw.SingleValueWidget({
       title: 'Voice through the relay (last hour)',
       width: 6,
@@ -481,6 +636,23 @@ function siteDashboard(scope: Construct) {
   );
   dashboard.addWidgets(
     new cw.GraphWidget({
+      title: 'Phone, tablet, computer',
+      width: 8,
+      height: 7,
+      stacked: true,
+      left: DEVICE_KINDS.map((k) => atOnce('People', kindNames[k] ?? k, { Kind: k })),
+      leftYAxis: { min: 0, showUnits: false },
+    }),
+    new cw.GraphWidget({
+      title: 'Tables, and people per table',
+      width: 8,
+      height: 7,
+      left: [atOnce('Tables', 'Tables with someone at them (average)')],
+      right: [perTable('People per table', cdk.Duration.minutes(5))],
+      leftYAxis: { min: 0, showUnits: false },
+      rightYAxis: { min: 0, showUnits: false },
+    }),
+    new cw.GraphWidget({
       title: 'Share of play time by game',
       width: 8,
       height: 7,
@@ -488,26 +660,121 @@ function siteDashboard(scope: Construct) {
       setPeriodToTimeRange: true,
       left: games.filter((g) => g.id !== 'lobby').map((g) => metric('People', 'Sum', { Game: g.id }).with({ label: g.name })),
     }),
+  );
+  dashboard.addWidgets(
     new cw.GraphWidget({
       title: 'Voice, and how much goes through the relay',
-      width: 8,
+      width: 12,
       height: 7,
       left: [atOnce('InVoice', 'In voice (average)'), atOnce('OnRelay', 'Through the relay (average)')],
       right: [relayShare('Through the relay (%)', cdk.Duration.minutes(5))],
       leftYAxis: { min: 0, showUnits: false },
       rightYAxis: { min: 0, max: 100, showUnits: false },
     }),
-    // One value per day that ended, stamped at its noon, so any day-long period holds just one.
+    // One value per Pacific day that ended, stamped at its noon, so any day-long period holds just
+    // one. (A box finishing its games after a deploy may send the same day too: Maximum.)
     new cw.GraphWidget({
-      title: 'Different devices each day (last 30)',
-      width: 8,
+      title: 'Devices per day (last 30)',
+      width: 12,
       height: 7,
       start: '-P30D',
       left: [metric('DevicesPerDay', 'Maximum').with({ period: day, label: 'Devices' })],
       leftYAxis: { min: 0, showUnits: false },
     }),
   );
+
+  // Health, each box by its slot (two show during a deploy). Sent every minute, even with nobody
+  // on: a gap means the box (or its sending) is in trouble.
+  dashboard.addWidgets(
+    new cw.TextWidget({
+      width: 24,
+      height: 1,
+      markdown: '### Health: each box, by its slot (a to d), every minute',
+    }),
+  );
+  dashboard.addWidgets(
+    healthGraph('CPU (%)', 'CPU', 'Average', { max: 100, annotation: { value: 80, label: 'Alert after 10 minutes' } }),
+    healthGraph('Memory (%)', 'Memory', 'Average', { max: 100, annotation: { value: 85, label: 'Alert after 10 minutes' } }),
+    healthGraph('Disk (% full)', 'Disk', 'Maximum', { max: 100, annotation: { value: 80, label: 'Alert' } }),
+  );
+  dashboard.addWidgets(
+    healthGraph('Lag: how long the server takes to get round to things (ms)', 'Lag', 'Maximum'),
+    healthGraph('Connections open', 'Connections', 'Maximum'),
+    healthGraph('Data sent out (bytes a minute)', 'DataOut', 'Average'),
+  );
+  dashboard.addWidgets(
+    healthGraph(`Voice relay slots in use (of ${RELAY_SLOTS})`, 'RelaySlots', 'Maximum', { max: RELAY_SLOTS, annotation: { value: RELAY_SLOTS, label: 'All in use' } }),
+    new cw.GraphWidget({
+      title: 'Is the site up? (checked every minute from outside)',
+      width: 8,
+      height: 6,
+      left: [new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: 'SiteUp', statistic: 'Minimum', period: minute, label: 'Up (1) or down (0)' })],
+      right: [new cw.Metric({ namespace: METRICS_NAMESPACE, metricName: 'BoxesFailingStatus', statistic: 'Maximum', period: minute, label: 'Boxes failing a status check' })],
+      leftYAxis: { min: 0, max: 1, showUnits: false },
+      rightYAxis: { min: 0, showUnits: false },
+    }),
+    new cw.AlarmStatusWidget({ title: 'Email alerts', width: 8, height: 6, alarms }),
+  );
+
+  // The problem feed: the latest, and how many of each kind.
+  dashboard.addWidgets(
+    new cw.LogQueryWidget({
+      title: 'Latest problems',
+      width: 16,
+      height: 8,
+      logGroupNames: [problemLog.logGroupName],
+      view: cw.LogQueryVisualizationType.TABLE,
+      queryLines: ['fields @timestamp, what, from, game, kind, browser, release, box, detail, where, n', 'sort @timestamp desc', 'limit 50'],
+    }),
+    new cw.LogQueryWidget({
+      title: 'Problems by kind',
+      width: 8,
+      height: 8,
+      logGroupNames: [problemLog.logGroupName],
+      view: cw.LogQueryVisualizationType.TABLE,
+      queryLines: ['stats count(*) as times by what, from', 'sort times desc'],
+    }),
+  );
 }
+
+/**
+ * The site check's function (AWS's Node runtime includes the SDK): /healthz answering ok is up,
+ * anything else in 10 seconds is down. Then any of our running boxes failing an EC2 status check,
+ * sent only when there are some.
+ */
+export const SITE_CHECK_CODE = `
+const { CloudWatchClient, PutMetricDataCommand } = require('@aws-sdk/client-cloudwatch');
+const { EC2Client, DescribeInstancesCommand, DescribeInstanceStatusCommand } = require('@aws-sdk/client-ec2');
+exports.handler = async () => {
+  const at = new Date();
+  let up = 0;
+  try {
+    const res = await fetch(process.env.SITE_URL, { signal: AbortSignal.timeout(10000), headers: { 'cache-control': 'no-cache' } });
+    const body = res.ok ? await res.json() : null;
+    up = body && body.ok === true ? 1 : 0;
+  } catch (err) {
+    console.log('Site check failed:', String(err));
+  }
+  const data = [{ MetricName: 'SiteUp', Value: up, Unit: 'Count', Timestamp: at }];
+  try {
+    const ec2 = new EC2Client({});
+    const found = await ec2.send(new DescribeInstancesCommand({
+      Filters: [{ Name: 'tag:project', Values: ['games-drawer'] }, { Name: 'instance-state-name', Values: ['running'] }],
+    }));
+    const ids = (found.Reservations || []).flatMap((r) => (r.Instances || []).map((i) => i.InstanceId));
+    if (ids.length) {
+      const status = await ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: ids }));
+      const failing = (status.InstanceStatuses || []).filter((s) =>
+        (s.InstanceStatus && s.InstanceStatus.Status === 'impaired') || (s.SystemStatus && s.SystemStatus.Status === 'impaired')).length;
+      if (failing) data.push({ MetricName: 'BoxesFailingStatus', Value: failing, Unit: 'Count', Timestamp: at });
+    }
+  } catch (err) {
+    console.log('Status check lookup failed:', String(err));
+  }
+  await new CloudWatchClient({}).send(new PutMetricDataCommand({ Namespace: process.env.NAMESPACE, MetricData: data }));
+  return { up };
+};
+`;
 
 /** The kill switch's function (AWS's Node runtime includes the SDK). */
 export const KILL_SWITCH_CODE = `

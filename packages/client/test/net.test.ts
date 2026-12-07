@@ -214,6 +214,34 @@ describe('Net (the connection to a table)', () => {
     expect(inTableWords('Opened in another tab. Roomy bathroom.')).toBe('Opened in another tab. Roomy bathroom.');
   });
 
+  it('says phone, tablet or computer when it joins', async () => {
+    const { Net } = await import('../src/net');
+    const net = new Net({ kind: 'private', code: 'BCDFG' }, () => 'Liz', 'desktop', { onMessage: () => {}, onFatal: () => {}, onReconnecting: () => {} }, 'tablet');
+    net.connect();
+    latest().open();
+    expect(latest().sent[0]).toMatchObject({ t: 'hello', device: 'desktop', kind: 'tablet' });
+    net.close();
+  });
+
+  it('back at the table after several tries, it tells the problem feed how many it took', async () => {
+    const { net } = await makeNet();
+    // Four tries that don't get through, then one that does.
+    for (let i = 0; i < 4; i++) {
+      latest().drop();
+      vi.advanceTimersByTime(6000);
+    }
+    latest().open();
+    latest().receive(welcome);
+    expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([{ t: 'problem', what: 'reconnecting', n: 4 }]);
+    // A quick drop and back isn't worth a report.
+    latest().drop();
+    vi.advanceTimersByTime(400);
+    latest().open();
+    latest().receive(welcome);
+    expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([]);
+    net.close();
+  });
+
   it('leaving a table normally says "leave"', async () => {
     const { net } = await makeNet();
     const s = latest();

@@ -227,24 +227,39 @@ function statsHtml(s: AdminStats) {
   const maxPerson = Math.max(1, ...s.games.map((g) => g.personHours));
   const gameRows = s.games
     .map(
-      (g) => `<tr><td>${esc(g.name)}</td><td><span class="bar" style="width:${Math.round((g.personHours / maxPerson) * 60)}px"></span>${g.personHours}</td><td>${g.sessions}</td><td>${g.picks}</td><td>${g.players}</td><td>${g.avgMinutes}</td><td>${pct(g.groupShare)}</td><td>${g.groupSessions}</td><td>${g.avgPeak}</td><td>${g.maxPeak}</td><td>${g.chatsPerPersonHour}</td></tr>`,
+      (g) => `<tr><td>${esc(g.name)}</td><td><span class="bar" style="width:${Math.round((g.personHours / maxPerson) * 60)}px"></span>${g.personHours}</td><td>${g.sessions}</td><td>${g.picks}</td><td>${g.devices}</td><td>${g.avgMinutes}</td><td>${pct(g.groupShare)}</td><td>${g.groupSessions}</td><td>${g.avgPeak}</td><td>${g.maxPeak}</td><td>${g.chatsPerPersonHour}</td></tr>`,
     )
     .join('');
   const dayRows = [...s.daily]
     .reverse()
-    .map((d) => `<tr><td>${esc(d.day)}</td><td>${d.players}</td><td>${d.rooms}</td><td>${d.sessions}</td><td>${d.personHours}</td><td>${d.chats}</td></tr>`)
+    .map((d) => `<tr><td>${esc(d.day)}</td><td>${d.devices}</td><td>${d.joins}</td><td>${d.rooms}</td><td>${d.sessions}</td><td>${d.personHours}</td><td>${d.chats}</td></tr>`)
     .join('');
+  // Minutes played of each game, each day: a column for each game played in these days, most
+  // played first (as in the games table).
+  const playedGames = s.games.filter((g) => s.daily.some((d) => (d.minutes[g.game] ?? 0) > 0));
+  const minuteRows = [...s.daily]
+    .reverse()
+    .map((d) => `<tr><td>${esc(d.day)}</td>${playedGames.map((g) => `<td>${d.minutes[g.game] ?? 0}</td>`).join('')}</tr>`)
+    .join('');
+  const minutesTable = playedGames.length
+    ? `<div class="card scroll"><table><thead><tr><th>Day</th>${playedGames.map((g) => `<th>${esc(g.name)}</th>`).join('')}</tr></thead><tbody>${minuteRows}</tbody></table></div>`
+    : '<p class="note">No games played these days.</p>';
   const days = DAY_CHOICES.map((n) => `<a href="/admin?days=${n}" class="${n === s.days ? 'on' : ''}">${n === 1 ? 'Today' : `${n} days`}</a>`).join('');
   return shell(
     'Admin · Games Drawer',
     `<header><h1>Games Drawer admin</h1><form method="post" action="/admin/logout"><button class="link" type="submit">Sign out</button></form></header>
-<p class="days">${days}</p>${s.capped ? `<p class="err">The logs hold more than this page reads (${LOG_ROWS_MAX.toLocaleString('en-US')} lines of each kind), so these numbers leave some out, the oldest days first.</p>` : ''}<p class="note">${esc(s.from)} to ${esc(s.to)} (UTC). A game counts once it ends. Numbers refresh every minute.</p>
-<div class="tiles">${tile(s.players, 'people who played')}${tile(s.sessions, 'games played')}${tile(s.personHours, 'person-hours')}${tile(s.tables, 'tables opened')}${tile(s.chat.delivered, 'chat messages')}</div>
-<h2>Games, most played first</h2><div class="card scroll"><table><thead><tr><th>Game</th><th>Person-hours</th><th>Games</th><th>Picked</th><th>People</th><th>Avg minutes</th><th>Time with 2+</th><th>Games with 2+</th><th>Avg most at once</th><th>Most at once</th><th>Chat per person-hour</th></tr></thead><tbody>${gameRows}</tbody></table></div>
-<p class="note">Person-hours: two people for an hour is two. “Time with 2+” is the share of play time with at least two people at once. “Picked” counts picks at the table. People are counted by device: someone on a phone and a computer counts twice. Days logged before this counted every browser tab, so they read high.</p>
+<p class="days">${days}</p>${s.capped ? `<p class="err">The logs hold more than this page reads (${LOG_ROWS_MAX.toLocaleString('en-US')} lines of each kind), so these numbers leave some out, the oldest days first.</p>` : ''}<p class="note">${esc(s.from)} to ${esc(s.to)}. Days run midnight to midnight Pacific time. A game counts once it ends. Automated tests and the staging site are left out. Numbers refresh every minute.</p>
+<div class="tiles">${tile(s.devices, 'devices at a table')}${tile(s.joins, 'times someone sat down')}${tile(s.tables, 'tables opened')}${tile(s.sessions, 'games played')}${tile(s.gamesPerTable, 'games per table')}${tile(s.avgTableMinutes, 'average minutes a table lasted')}${tile(s.personHours, 'person-hours')}${tile(s.chat.delivered, 'chat messages')}</div>
+<p class="note">Devices: someone on a phone and a computer counts twice; several tabs on one device count once. Sitting down again in a new tab, to your own place, isn’t counted as sitting down. A table lasts from the first person sitting down to the last one leaving.</p>
+<h2>Games, most played first</h2><div class="card scroll"><table><thead><tr><th>Game</th><th>Person-hours</th><th>Games</th><th>Picked</th><th>Devices</th><th>Avg minutes</th><th>Time with 2+</th><th>Games with 2+</th><th>Avg most at once</th><th>Most at once</th><th>Chat per person-hour</th></tr></thead><tbody>${gameRows}</tbody></table></div>
+<p class="note">Person-hours: two people for an hour is two. “Time with 2+” is the share of play time with at least two people at once. “Picked” counts picks at the table. Days logged before this counted every browser tab, so they read high.</p>
+<h2>Phone, tablet, computer</h2><div class="tiles">${tile(s.kinds.phone, 'phones')}${tile(s.kinds.tablet, 'tablets')}${tile(s.kinds.computer, 'computers')}</div>
+<p class="note">Different devices of each kind, as each page said. Pages from before December 7, 2026 didn’t say.</p>
 <h2>Chat</h2><div class="tiles">${tile(s.chat.delivered, 'messages sent')}${tile(s.chat.perPersonHour, 'messages per person-hour')}${tile(s.sessions ? pct(s.chat.sessionsWithChat / s.sessions) : '0%', 'games with any chat')}${tile(s.chat.blocked, 'messages blocked by the filter')}${tile(s.chat.reported, 'messages reported')}</div>
 <h2>Voice</h2><div class="tiles">${tile(s.voice.people, 'people who talked')}${tile(s.voice.links ? pct(s.voice.relayed / s.voice.links) : '0%', 'voice links through the relay')}${tile(s.voice.peopleRelayed, 'people who needed the relay')}${tile(s.voice.links ? pct(s.voice.failed / s.voice.links) : '0%', 'voice links that never connected')}${tile(s.voice.peopleFailed, 'people who couldn’t connect to someone')}</div>
 <p class="note">Voice normally goes straight between players. Some networks (phone data, offices, schools) need our relay, which costs bandwidth; a link that never connected usually means a network that blocks voice.</p>
-<h2>By day</h2><div class="card scroll"><table><thead><tr><th>Day</th><th>People</th><th>Private rooms</th><th>Games</th><th>Person-hours</th><th>Chat messages</th></tr></thead><tbody>${dayRows}</tbody></table></div>`,
+<h2>By day</h2><div class="card scroll"><table><thead><tr><th>Day</th><th>Devices</th><th>Sat down</th><th>Tables</th><th>Games</th><th>Person-hours</th><th>Chat messages</th></tr></thead><tbody>${dayRows}</tbody></table></div>
+<h2>Minutes played each day</h2>${minutesTable}
+<p class="note">Minutes with anyone playing, on the day each game ended.</p>`,
   );
 }

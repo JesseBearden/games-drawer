@@ -22,9 +22,8 @@ to that region):
     test, goes to staging, and waits for approval to go live. It's all inside the account; GitHub
     never signs in to AWS. GitHub Actions tests every push and pull request too.
   - **The spending guardrails.**
-  - **The GamesDrawer dashboard** (CloudWatch): the boxes' minute counts, people at a table,
-    by game, in voice and on the relay, and devices a day
-    ([deploy/README.md](../deploy/README.md#counts-in-cloudwatch)).
+  - **Watching the site** ([below](#watching-the-site)): the GamesDrawer dashboard (CloudWatch),
+    the every-minute site check, the problem feed's log group, and the email alerts.
 
 How a deploy moves from box to box is in [deploy/README.md](../deploy/README.md).
 
@@ -41,7 +40,9 @@ How a deploy moves from box to box is in [deploy/README.md](../deploy/README.md)
 | The pipeline (CodeBuild and CodePipeline) | Tests each push, deploys staging, then the site | free for 100 build minutes and 100 pipeline minutes a month, then about half a cent and a fifth of a cent a minute: roughly 25¢ a push that goes live |
 | A staging box | The release being tried, until it's live or taken down | about 1.4¢/hour |
 | Budgets, the kill switch, the GitHub connection | Guardrails and deploy access | free |
-| CloudWatch counts and the dashboard | How busy the site is | 30¢ a month per number for the hours it's sent; zeros aren't, so about 40¢–70¢ a month (at most $4 if someone's always on). Sending is one request a minute, inside the free million a month. The dashboard is free as one of the account's first three |
+| CloudWatch counts, health and the dashboard | How busy the site is, and whether it's well | 30¢ a month per number for the hours it's sent. The 7 health numbers and `SiteUp` send all the time: about $2.40 a month (a little more during a deploy, when two boxes send). People counts aren't sent as zeros, so about 50¢–$1 a month. Sending is one request a minute, inside the free million a month. The dashboard is free as one of the account's first three |
+| The alerts | Email when the site is down or a box is unwell | 10¢ a month per number an alarm watches: the CPU, memory and disk alarms each watch the 4 slots, so about $1.40 a month in all |
+| The site check and the problem feed | Is the site up; what went wrong | the check fits in Lambda's free tier; the feed's few lines a day cost pennies |
 
 No load balancer or NAT gateway: either one costs more than the server. With the `direct` front
 door, game traffic goes straight from the box: free for the first 100 GB a month across AWS, then
@@ -67,6 +68,32 @@ $0.09/GB. Behind CloudFront it would count against CloudFront's free terabyte in
 These budgets watch the whole AWS account, so they work best in an account used only for this.
 The organization the account belongs to also has its own hard limit at $75; the kill switch is
 set lower so the boxes stop (and stop costing) before that locks the account.
+
+## Watching the site
+
+The plan is [docs/metrics-plan.md](../docs/metrics-plan.md); what the boxes send is in
+[deploy/README.md](../deploy/README.md#counts-in-cloudwatch). Everything goes in the
+`GamesDrawer2` namespace (the old `GamesDrawer` one ages out on its own).
+
+- **The GamesDrawer dashboard** (CloudWatch → Dashboards), from the top: right now (people at a
+  table, in voice, tables, the share of voice through the relay); people at a table and by game
+  (every game in `GAME_IDS`, River Game too); phone, tablet and computer; tables and people per
+  table (`People` ÷ `Tables`); each game's share of play time; voice and the relay; devices per
+  day (Pacific days, the last 30). Then each box's health by slot (CPU, memory, disk, lag,
+  connections, data sent out, relay slots of 60), whether the site is up, the alerts, and the
+  problem feed: the latest 50 problems and a count of each kind.
+- **The site check:** a small function (`SiteCheck`, Lambda) loads `https://<domain>/healthz`
+  every minute from outside, as a visitor would, and records `SiteUp` (1 if it answered ok
+  within 10 seconds, else 0). It also asks EC2 about the running boxes and records
+  `BoxesFailingStatus` when any fails a status check. (Route 53 health checks would need
+  us-east-1, which the account blocks.)
+- **The problem feed:** the `games-drawer-problems` log group, kept 30 days. The boxes' role
+  may write to it.
+- **Email alerts**, to `ALERT_EMAIL` (confirm the subscription from the first email; an alert
+  also emails when it clears): the site down for 3 minutes (no answer counts as down), a box's
+  CPU over 80% or memory over 85% for 10 minutes, the disk over 80%, or a box failing EC2's
+  status check for 2 minutes. Boxes change with every deploy, so the box alarms watch the worst of
+  the 4 slots. None for errors or the relay: the dashboard shows those.
 
 **If the kill switch fires:** the site goes down. Check the bill first. Then launch a fresh box,
 which takes the front door straight away (`npx tsx deploy/fleet.ts launch <commit>` then
@@ -136,7 +163,8 @@ Done once, from your computer, to build the AWS side in a ready AWS account.
 
    It can take up to 20 minutes (CloudFront and its certificate are the slow parts) and prints
    `LaunchTemplateName`, `ReleaseBucket` and `PipelinePage`. No box runs yet; the first deploy
-   starts one.
+   starts one. AWS emails that address asking you to confirm the site alerts
+   ([below](#watching-the-site)): choose **Confirm subscription**, or no alert arrives.
 
 7. Set the admin page's password hash ([deploy/README.md](../deploy/README.md#admin-page)).
 

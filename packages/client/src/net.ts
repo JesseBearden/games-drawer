@@ -1,4 +1,5 @@
-import { isSlot, PROTOCOL_VERSION, slotOfCode, type ClientMessage, type Device, type RoomRequest, type ServerMessage, type Slot } from '@tank/shared';
+import { isSlot, PROTOCOL_VERSION, slotOfCode, type ClientMessage, type Device, type DeviceKind, type RoomRequest, type ServerMessage, type Slot } from '@tank/shared';
+import { problems } from './problems';
 
 const SESSION_KEY = 'tank.session';
 const DEVICE_KEY = 'gd.device';
@@ -88,6 +89,11 @@ const SILENT_MS = 15_000;
  * the browser's own limit can be minutes): "Joining the table…" gives up, and reconnecting tries afresh.
  */
 const CONNECT_MS = 10_000;
+/**
+ * At a table, this many tries in a row without getting back in (several seconds of trying) is
+ * reported to the problem feed: once each time, and only once back in.
+ */
+const REPORT_AFTER_TRIES = 4;
 
 export interface NetHandlers {
   onMessage(msg: ServerMessage): void;
@@ -107,12 +113,16 @@ export class Net {
   private room: RoomRequest;
   /** The table's code once known, for reconnecting to the same copy. */
   private roomCode: string | null = null;
+  /** Got in at least once (so losing the connection is reconnecting, not failing to connect). */
+  private everWelcomed = false;
 
   constructor(
     room: RoomRequest,
     private name: () => string,
     private device: Device,
     private h: NetHandlers,
+    /** Phone, tablet or computer (deviceKind.ts), for the site's counts. */
+    private kind?: DeviceKind,
   ) {
     this.room = room;
     if (room.kind === 'private') this.roomCode = room.code;
@@ -135,12 +145,29 @@ export class Net {
     ws.onopen = () => {
       this.lastHeard = Date.now();
       const deviceId = getDeviceId();
-      this.send({ t: 'hello', v: PROTOCOL_VERSION, session: getSession(), name: this.name(), room: this.room, device: this.device, batch: true, ...(deviceId && { deviceId }), ...(automated() && { auto: true }) });
+      this.send({
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        session: getSession(),
+        name: this.name(),
+        room: this.room,
+        device: this.device,
+        ...(this.kind && { kind: this.kind }),
+        batch: true,
+        ...(deviceId && { deviceId }),
+        ...(automated() && { auto: true }),
+      });
     };
     const take = (msg: ServerMessage) => {
       if (msg.t === 'welcome') {
         welcomed = true;
+        // Back after trying a while: say so now there's a way to.
+        const tries = this.retry;
+        const back = this.everWelcomed;
         this.retry = 0;
+        this.everWelcomed = true;
+        problems.connected((m) => this.send(m), this);
+        if (back && tries >= REPORT_AFTER_TRIES) problems.report('reconnecting', { n: tries });
         setSession(msg.session);
         // Reconnects go straight back to the same room.
         this.room = { kind: 'private', code: msg.room.code };
@@ -189,6 +216,7 @@ export class Net {
   private lost(ws: WebSocket) {
     if (this.ws !== ws) return;
     this.ws = null;
+    problems.disconnected(this);
     if (ws.readyState !== WebSocket.CLOSED) ws.close();
     if (this.closedByUs) return;
     this.h.onReconnecting();
@@ -222,6 +250,7 @@ export class Net {
 
   close() {
     this.closedByUs = true;
+    problems.disconnected(this);
     clearTimeout(this.retryTimer);
     clearInterval(this.watchdog);
     document.removeEventListener('visibilitychange', this.onVisible);

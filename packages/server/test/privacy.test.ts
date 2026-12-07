@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { PROBLEM_REPORTS_PER_DAY } from '@tank/shared';
 import { LOG_KEEP_DAYS } from '../src/eventlog';
+import { minuteMetrics } from '../src/metrics';
+import { ProblemFeed } from '../src/problems';
 import { PUZZLE_KEEP_DAYS } from '../src/puzzleStore';
 import { RECENT_MESSAGES } from '../src/room';
 import { CHAT_HISTORY_SIZE, DEFAULT_ICE_SERVERS, stunFromTurn } from '../src/server';
@@ -58,6 +61,57 @@ describe('the privacy page and house rules match the code', () => {
     expect(rules).toContain('Only add photos you’re allowed to share');
     // Reading the chosen photo on the device (blob:) is the one extra the page needs.
     expect(securityHeaders('gamesdrawer.com')['content-security-policy']).toContain("img-src 'self' data: blob:");
+  });
+
+  it('says what the counts are: by device, Pacific days, kinds and tables, each server’s health, and nothing about anyone', () => {
+    expect(privacy).toContain('counts how many devices are at a table, in each game, on a phone, tablet or computer, in voice and going through our voice relay, and how many tables have someone at them');
+    expect(privacy).toContain('how many different devices were at a table that day (days run midnight to midnight Pacific time)');
+    expect(privacy).toContain('No names, internet addresses or device numbers go with them');
+    expect(privacy).toContain('keeps them for up to 15 months');
+    expect(privacy).toContain('keeps the day’s scrambled device numbers (the same ones in the logs) in its memory until the end of the day');
+    // Every number a minute sends is one the page names.
+    const said: Record<string, string> = {
+      People: 'how many devices are at a table',
+      InVoice: 'in voice',
+      OnRelay: 'going through our voice relay',
+      Tables: 'how many tables have someone at them',
+      DevicesPerDay: 'how many different devices were at a table that day',
+      CPU: 'how hard it’s working',
+      Lag: 'how quickly it answers',
+      Memory: 'how full its memory and disk are',
+      Disk: 'how full its memory and disk are',
+      Connections: 'how many connections and voice relay places it has in use',
+      RelaySlots: 'how many connections and voice relay places it has in use',
+      DataOut: 'how much it has sent',
+    };
+    const metricsSrc = fs.readFileSync(new URL('../src/metrics.ts', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/health.ts', import.meta.url), 'utf8');
+    const sent = new Set([...metricsSrc.matchAll(/name: '([A-Za-z]+)'|add\('([A-Za-z]+)'/g)].map((m) => m[1] ?? m[2]));
+    expect([...sent].sort()).toEqual(Object.keys(said).sort());
+    for (const words of Object.values(said)) expect(privacy).toContain(words);
+    // The People counts' only labels: the game and the kind of device.
+    expect(minuteMetrics([{ key: 'd', table: 'BCDFGH', game: 'hearts', kind: 'tablet', inVoice: true, relayed: true }]).flatMap((d) => Object.keys(d.dims ?? {}))).toEqual(['Game', 'Kind']);
+  });
+
+  it('says what a problem report holds, and never holds', async () => {
+    expect(privacy).toContain('A note says what went wrong, in which game, whether it was on a phone, tablet or computer, the browser and its version, and which version of the site it was');
+    expect(privacy).toContain('It never includes a name, what anyone said in chat, a device number or an internet address');
+    expect(privacy).toContain(`Each browser sends at most ${PROBLEM_REPORTS_PER_DAY} a day`);
+    expect(privacy).toContain('they’re deleted after 30 days');
+    expect(privacy).toContain('when it sent us any problem reports in the last day, with any still waiting to be sent');
+    // The log group keeps them 30 days.
+    const stack = fs.readFileSync(new URL('../../../infra/lib/stack.ts', import.meta.url), 'utf8');
+    expect(stack).toMatch(/logGroupName: PROBLEM_LOG_GROUP, retention: logs\.RetentionDays\.ONE_MONTH/);
+    // A line has only what the page says (and where in our own code an error was, and how many).
+    const lines: string[] = [];
+    const feed = new ProblemFeed({ sink: { put: async (l) => void lines.push(...l.map((x) => x.line)) }, live: () => true, release: 'abc', box: 'a' });
+    const conn = { send() {}, close() {}, kind: 'phone' as const, browser: 'Safari 17.4', net: 'secret-net' };
+    feed.browser({ t: 'problem', what: 'page-error', detail: 'Error at 203.0.113.9', where: 'x.js:1:2', n: 2 }, { conn, key: 'device-key', game: 'hearts', known: () => ['Mom'] });
+    feed.server('dropped', { conn, game: 'hearts' });
+    await feed.flush();
+    feed.stop();
+    const allowed = ['what', 'from', 'game', 'kind', 'browser', 'release', 'box', 'detail', 'where', 'n'];
+    for (const l of lines) for (const k of Object.keys(JSON.parse(l))) expect(allowed).toContain(k);
+    expect(lines.join('')).not.toMatch(/device-key|secret-net|203\.0\.113\.9/);
   });
 
   it('carries a date', () => {

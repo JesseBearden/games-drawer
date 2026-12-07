@@ -17,6 +17,7 @@ import { isRiverMinutes, RIVER, type RiverBoatDyn, type RiverEvent, type RiverOb
  */
 import { isChatFilterMode, type ChatFilterMode } from './chatModes';
 import { isGameId, type GameId } from './games';
+import { isBrowserProblem, isProblemWhere, type BrowserProblem } from './problems';
 
 export const PROTOCOL_VERSION = 4;
 
@@ -66,7 +67,16 @@ export function slotOfCode(code: string): Slot {
   return SLOTS[sum % SLOTS.length];
 }
 
+/** Touch screen ('phone') or not: what pages have always said. Tablets say 'phone' here too. */
 export type Device = 'desktop' | 'phone';
+
+/**
+ * What the device is, for the counts and the problem feed (the hello's `kind`, from the page's
+ * deviceKind.ts). Separate from `Device` so a server from before it still lets the page in.
+ */
+export type DeviceKind = 'phone' | 'tablet' | 'computer';
+export const DEVICE_KINDS: readonly DeviceKind[] = ['phone', 'tablet', 'computer'];
+export const isDeviceKind = (v: unknown): v is DeviceKind => (DEVICE_KINDS as readonly unknown[]).includes(v);
 
 /**
  * Which table a hello asks for: a new one, or one already open (by its code). A new table
@@ -161,7 +171,8 @@ export type ClientMessage =
    * leaving out repeats of a still battlefield. Pages from before it just don't ask.
    */
   /** auto: the browser is run by a program (an automated test), so it's left out of the site's counts. */
-  | { t: 'hello'; v: number; session: string | null; name: string; room: RoomRequest; device: Device; deviceId?: string; batch?: boolean; auto?: boolean }
+  /** kind: phone, tablet or computer (pages from before it don't say). */
+  | { t: 'hello'; v: number; session: string | null; name: string; room: RoomRequest; device: Device; kind?: DeviceKind; deviceId?: string; batch?: boolean; auto?: boolean }
   | { t: 'chat'; text: string }
   | { t: 'name'; name: string }
   | { t: 'ping'; at: number }
@@ -199,6 +210,12 @@ export type ClientMessage =
   | { t: 'active' }
   /** How one of your voice links ended up: straight to them, through our relay, or not at all (for the admin page). */
   | { t: 'voice-route'; to: string; route: VoiceLinkRoute }
+  /**
+   * Something went wrong in this browser, for the problem feed (problems.ts): what, the game it
+   * was in (if not the table's), an error's words with anything personal taken out, where in our
+   * scripts it happened, and how many times (tries at reconnecting). A few a day at most.
+   */
+  | { t: 'problem'; what: BrowserProblem; game?: GameId; detail?: string; where?: string; n?: number }
   /** Input for whatever game the room is playing. */
   | { t: 'g'; m: GameInput };
 
@@ -558,7 +575,35 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       else return null;
       // A device number that isn't one of ours is just left off (it only feeds the admin counts).
       const deviceId = isDeviceId(o.deviceId) ? o.deviceId : undefined;
-      return { t: 'hello', v: o.v, session: o.session as string | null, name: o.name, room: req, device: o.device, ...(deviceId && { deviceId }), ...(o.batch === true && { batch: true }), ...(o.auto === true && { auto: true }) };
+      // Likewise a kind that isn't one of ours.
+      const kind = isDeviceKind(o.kind) ? o.kind : undefined;
+      return {
+        t: 'hello',
+        v: o.v,
+        session: o.session as string | null,
+        name: o.name,
+        room: req,
+        device: o.device,
+        ...(kind && { kind }),
+        ...(deviceId && { deviceId }),
+        ...(o.batch === true && { batch: true }),
+        ...(o.auto === true && { auto: true }),
+      };
+    }
+    case 'problem': {
+      if (!isBrowserProblem(o.what)) return null;
+      if (o.game !== undefined && !isGameId(o.game)) return null;
+      if (o.detail !== undefined && !str(o.detail, 300)) return null;
+      if (o.where !== undefined && !isProblemWhere(o.where)) return null;
+      if (o.n !== undefined && !(Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 1000)) return null;
+      return {
+        t: 'problem',
+        what: o.what,
+        ...(o.game !== undefined && { game: o.game as GameId }),
+        ...(typeof o.detail === 'string' && o.detail && { detail: o.detail }),
+        ...(typeof o.where === 'string' && { where: o.where }),
+        ...(o.n !== undefined && { n: o.n as number }),
+      };
     }
     case 'leave':
       return { t: 'leave' };

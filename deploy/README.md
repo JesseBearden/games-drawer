@@ -223,27 +223,60 @@ admin page on any box adds up every box's logs from the shared disk.
 
 ## Counts in CloudWatch
 
-Once a minute each box sends CloudWatch a few numbers, in the `GamesDrawer` namespace
-([packages/server/src/metrics.ts](../packages/server/src/metrics.ts), turned on by `METRICS=cloudwatch`
-in [setup.sh](setup.sh)):
+Once a minute each box sends CloudWatch a few numbers, in one request, in the `GamesDrawer2`
+namespace ([packages/server/src/metrics.ts](../packages/server/src/metrics.ts), turned on by
+`METRICS=cloudwatch` in [setup.sh](setup.sh); the plan is [docs/metrics-plan.md](../docs/metrics-plan.md)).
+The old `GamesDrawer` namespace gets nothing new and ages out on its own (CloudWatch can't delete
+metric data). People are counted by device (its scrambled number, else its seat), never by
+internet address:
 
 - `People`: devices at a table (two tabs on one phone are one; a family on one Wi-Fi is several),
-  and the same with a `Game` dimension (`lobby` for a table choosing a game).
+  the same with a `Game` dimension (every game, and `lobby` for a table choosing one), and with a
+  `Kind` dimension (`phone`, `tablet` or `computer`, which the page says in its hello:
+  [packages/client/src/deviceKind.ts](../packages/client/src/deviceKind.ts)).
 - `InVoice`, and `OnRelay`: people in voice, and those with a voice link through the relay.
-- `DevicesToday`: different devices at a table since midnight UTC. Just after midnight,
-  `DevicesPerDay` sends the day that ended, stamped at its noon (any day-long period then holds
-  exactly one).
+- `Tables`: tables with someone at them. The dashboard divides `People` by it for people per table.
+- `DevicesPerDay`: different devices at a table in a day, midnight to midnight Pacific. Sent just
+  after midnight Pacific, stamped at that day's noon (any day-long period then holds exactly one).
 
-Zeros aren't sent, so a missing minute means nobody. Each box sends one value a minute with no box
-name, so a minute's Sum is the whole site even while an old box drains. The smoke tests (their browsers say they're automated) and anyone on the staging site
-aren't counted. Only the live site's boxes send anything: one the fleet sends new tables to (a
-canary too), or one finishing its games after a deploy. Each box learns which from the fleet map
-`route` leaves in `/etc/games-drawer/fleet-map.json`, so a staging box sends nothing.
+Zeros aren't sent for these, so a missing minute means nobody. Each box sends one value a minute
+with no box name, so a minute's Sum is the whole site even while an old box drains.
 
-The **GamesDrawer** dashboard (CloudWatch → Dashboards) shows them. The stack makes it, along with
-the boxes' permission to send (`cloudwatch:PutMetricData`, into `GamesDrawer` only), so both need a
-`cdk deploy`. A box without the permission plays on as normal and logs `metrics_failed` once an hour.
-Only the numbers leave the box; the privacy page says so.
+Each box's health goes with them every minute, even with nobody on (so a gap means trouble), with
+a `Box` dimension (its slot) ([packages/server/src/health.ts](../packages/server/src/health.ts)):
+`CPU` and `Memory` (% of the box), `Disk` (% of the box's own disk, `/`: logs and saved puzzles are on
+the shared disk, which EFS grows as needed, so that one can't fill), `Lag` (the event
+loop's 99th percentile over the minute, ms), `Connections` (open game sockets), `DataOut` (bytes
+the box sent in the minute, from `/proc/net/dev`) and `RelaySlots` (relay places in use, out of
+coturn's `total-quota` of 60: the `turnserver` user's UDP sockets in the relay's port range, from
+`/proc/net/udp` and `udp6`; one per voice link, as there's no TCP relaying).
+
+Problems go to the `games-drawer-problems` log group (kept 30 days), one stream per box start
+([packages/server/src/problems.ts](../packages/server/src/problems.ts)): the server's own
+(`server-error`, `crash`, `table-crash`, `site-full`, `table-full`, `voice-failed`,
+`photo-failed`, `puzzle-save-failed`, `dropped`) and the browsers' (`page-error`,
+`connect-failed`, `reconnecting`, `game-load`, `mic-blocked`, `mic-missing`, sent over the game
+connection; [packages/client/src/problems.ts](../packages/client/src/problems.ts)). Each line says
+what, which game, phone/tablet/computer, the browser and its version, the release and the box;
+never a name, chat text, a device number or an internet address. A browser sends at most 10 a day,
+and the server checks that again (by device and by connection). Lines go every 10 seconds, at most
+60 a minute from a box; past that they're counted, not sent. A failed send is dropped and logged
+(`problems_failed`, once an hour): it never holds up or stops the games.
+
+The smoke tests and browser tests (their browsers say they're automated) and anyone on the
+staging site aren't counted and send no problems. Only the live site's boxes send anything, health
+and problems too: one the fleet sends new tables to (a canary too), or one finishing its games after
+a deploy. Each box learns which from the fleet map `route` leaves in
+`/etc/games-drawer/fleet-map.json`, so a staging box sends nothing at all. Without `METRICS`
+(running it on your own computer, and the browser tests) nothing is sent anywhere.
+
+The **GamesDrawer** dashboard (CloudWatch → Dashboards) shows them, with the site check, the
+alerts, and the latest problems and a count of each kind. The stack makes it, the log group, the
+site check and the alerts ([infra/README.md](../infra/README.md#watching-the-site)), along with the
+boxes' permission to send (`cloudwatch:PutMetricData`, into `GamesDrawer` and `GamesDrawer2` only,
+and writing to that one log group), so all of it needs a `cdk deploy`. A box without the
+permission plays on as normal and logs `metrics_failed` once an hour.
+Only the numbers and the problem lines leave the box; the privacy page says so.
 
 ## Your own photos (jigsaw)
 

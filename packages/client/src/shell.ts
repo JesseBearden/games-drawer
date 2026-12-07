@@ -12,6 +12,7 @@ import type { Device, MicMark, ShellApi, View } from './views';
 import { micUnsupportedText, Voice } from './voice';
 import { savedVoiceLevel, saveVoiceLevel } from './voiceLevels';
 import { moveFocus, type Gamepads, type PadButton, type PadPress } from './gamepad';
+import { problems } from './problems';
 
 type Welcome = Extract<ServerMessage, { t: 'welcome' }>;
 
@@ -269,11 +270,14 @@ export class RoomApp {
       (ViewClass) => {
         if (screen === this.screen) this.mountView(new ViewClass(this.api));
       },
-      async () => {
+      async (err: unknown) => {
         if (screen !== this.screen) return;
         if (tries && (await reloadIfSiteAnswers(() => screen === this.screen))) return;
         if (screen !== this.screen) return;
-        if (tries === 1) this.toast(`${gameInfo(id).name} is taking a while to load. Check your internet connection.`);
+        if (tries === 1) {
+          this.toast(`${gameInfo(id).name} is taking a while to load. Check your internet connection.`);
+          problems.report('game-load', { game: id, detail: err instanceof Error ? `${err.name}: ${err.message}` : undefined });
+        }
         window.setTimeout(() => {
           if (screen === this.screen) this.fetchView(id, screen, tries + 1);
         }, Math.min(10_000, 1000 * 2 ** tries));

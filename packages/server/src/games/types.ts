@@ -1,4 +1,4 @@
-import type { Device, GameId, GameInput, GameServerMessage, TablePhotoInfo } from '@tank/shared';
+import type { Device, DeviceKind, GameId, GameInput, GameServerMessage, TablePhotoInfo } from '@tank/shared';
 
 /** A client connection. `send` takes pre-serialised JSON so broadcasts serialise once. */
 export interface Conn {
@@ -11,6 +11,10 @@ export interface Conn {
   test?: boolean;
   /** Came in on the staging site or a computer of our own: may pick games offered on staging only (games.ts). */
   onStaging?: boolean;
+  /** Phone, tablet or computer, as the page's hello said (for the counts and the problem feed). */
+  kind?: DeviceKind;
+  /** The browser and its version ("Safari 17.4"), for the problem feed. Nothing else of its user agent is kept. */
+  browser?: string;
   close(code?: number, reason?: string): void;
 }
 

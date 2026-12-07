@@ -1,11 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { GAME_IDS, GAME_NAMES, type GameId } from '@tank/shared';
+import { DEVICE_KINDS, GAME_IDS, GAME_NAMES, isDeviceKind, type DeviceKind, type GameId } from '@tank/shared';
+import { pacificDay, pacificDayOfLine, utcFilesFor } from './pacific';
 
 /**
  * The numbers on the admin page, added up from the JSONL logs (see eventlog.ts). Each game
  * logs one `game_session` line when it ends, so a game still going isn't counted until then.
+ *
+ * Days run midnight to midnight Pacific (the user, 2026-12-06); the log files are one per UTC day,
+ * so a day's lines come from two of them. Automated tests and the staging site (join lines marked
+ * `test`) are left out: their people, and tables nobody else sat at.
  */
 export interface GameStats {
   game: GameId;
@@ -24,7 +29,8 @@ export interface GameStats {
   groupSessions: number;
   avgPeak: number;
   maxPeak: number;
-  players: number;
+  /** Different devices that played it. */
+  devices: number;
   avgMinutes: number;
   chats: number;
   chatsPerPersonHour: number;
@@ -32,21 +38,42 @@ export interface GameStats {
 
 export interface DayStats {
   day: string;
-  players: number;
+  /** Different devices at a table. */
+  devices: number;
+  /** Times someone sat down at a table. */
+  joins: number;
   rooms: number;
   sessions: number;
   personHours: number;
   chats: number;
+  /** Minutes played of each game (with anyone playing), by the day its game ended. */
+  minutes: Partial<Record<GameId, number>>;
 }
 
 export interface AdminStats {
   from: string;
   to: string;
   days: number;
-  players: number;
+  /** Different devices at a table. */
+  devices: number;
+  /**
+   * Times someone sat down at a table. Coming back to your own place in a new tab isn't one
+   * (join lines marked `back`, or older ones right after the table's `came_back`).
+   */
+  joins: number;
   /** Tables opened. */
   tables: number;
   sessions: number;
+  /** Games played for each table opened. */
+  gamesPerTable: number;
+  /**
+   * How long tables lasted, on average, in minutes: first person in to last person out, not the
+   * wait before an empty table closes (room_closed's usedMs; tables closed before it was logged
+   * are left out).
+   */
+  avgTableMinutes: number;
+  /** Different devices of each kind (join lines say, from December 7, 2026). */
+  kinds: Record<DeviceKind, number>;
   personHours: number;
   chat: { delivered: number; blocked: number; reported: number; perPersonHour: number; sessionsWithChat: number };
   /**
@@ -72,7 +99,7 @@ type Row = Record<string, unknown> & { type?: string; at?: string };
 const HOUR = 3_600_000;
 const round = (n: number, places = 1) => Math.round(n * 10 ** places) / 10 ** places;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const dayOf = (at: unknown) => (typeof at === 'string' ? at.slice(0, 10) : '');
+const str = (v: unknown) => (typeof v === 'string' ? v : null);
 
 /** Days from `to` back, oldest first: ['2026-11-11', …, '2026-11-17']. */
 export function dayRange(to: string, days: number): string[] {
@@ -81,7 +108,7 @@ export function dayRange(to: string, days: number): string[] {
 }
 
 /** Only the lines the admin page uses, to keep reading cheap. */
-const WANTED = ['"game_session"', '"game_start"', '"join"', '"room_created"', '"voice_link"'];
+const WANTED = ['"game_session"', '"game_start"', '"join"', '"room_created"', '"room_closed"', '"came_back"', '"voice_link"'];
 
 /** True if `into` filled up (`max`) before the file ended. */
 async function readJsonl(file: string, keep: (line: string) => boolean, into: Row[], max: number): Promise<boolean> {
@@ -120,7 +147,10 @@ export async function logFolders(dirs: string[]): Promise<string[]> {
   return [...new Set(out)];
 }
 
-/** Read the logs for these days from every folder (each box, or copy of the server, writes its own). */
+/**
+ * Read the logs for these UTC days (the files are named by them) from every folder (each box, or
+ * copy of the server, writes its own). For Pacific days, ask for utcFilesFor(days).
+ */
 export async function readLogs(dirs: string[], days: string[], max = LOG_ROWS_MAX): Promise<{ events: Row[]; chats: Row[]; capped: boolean }> {
   const events: Row[] = [];
   const chats: Row[] = [];
@@ -151,16 +181,55 @@ export async function readLogs(dirs: string[], days: string[], max = LOG_ROWS_MA
 }
 
 export function summarize(events: Row[], chats: Row[], days: string[]): AdminStats {
+  const dayOf = pacificDayOfLine();
   const inRange = new Set(days);
-  const ev = events.filter((e) => inRange.has(dayOf(e.at)));
-  const ch = chats.filter((c) => inRange.has(dayOf(c.at)));
+
+  // Automated tests and the staging site: their join lines say `test`. Their people are left out
+  // everywhere, and so are tables only they sat at.
+  const testPids = new Set<string>();
+  const realRooms = new Set<string>();
+  const roomsWithJoins = new Set<string>();
+  for (const j of events) {
+    if (j.type !== 'join') continue;
+    const room = str(j.room);
+    if (room) roomsWithJoins.add(room);
+    if (j.test) {
+      const pid = str(j.pid);
+      if (pid) testPids.add(pid);
+    } else if (room) realRooms.add(room);
+  }
+  const testRoom = (room: unknown) => typeof room === 'string' && roomsWithJoins.has(room) && !realRooms.has(room);
+  const testPid = (pid: unknown) => typeof pid === 'string' && testPids.has(pid);
+  const ev = events.filter((e) => inRange.has(dayOf(e.at)) && !testRoom(e.room) && !testPid(e.pid));
+  const ch = chats.filter((c) => inRange.has(dayOf(c.at)) && !testRoom(c.room));
   const sessions = ev.filter((e) => e.type === 'game_session' && GAME_IDS.includes(e.game as GameId));
-  const joins = ev.filter((e) => e.type === 'join');
+  const sessionPids = (s: Row) => (Array.isArray(s.pids) ? (s.pids as unknown[]).filter((p): p is string => typeof p === 'string' && !testPids.has(p)) : []);
+
   // People are counted by device: each tab's player (pid) maps to its browser's device number
   // (did) where the join logged one. Older logs, and browsers without storage, count per tab.
   const deviceOf = new Map<string, string>();
-  for (const j of events) if (j.type === 'join' && typeof j.pid === 'string' && typeof j.did === 'string') deviceOf.set(j.pid, j.did);
+  const kindOf = new Map<string, DeviceKind>();
+  for (const j of events) {
+    if (j.type !== 'join' || j.test || typeof j.pid !== 'string') continue;
+    if (typeof j.did === 'string') deviceOf.set(j.pid, j.did);
+    if (isDeviceKind(j.kind)) kindOf.set(j.pid, j.kind);
+  }
   const who = (pid: unknown) => (typeof pid === 'string' ? (deviceOf.get(pid) ?? pid) : pid);
+
+  // Joins: someone sitting down. Not the same person given their place back in a new tab: their
+  // join line says `back`, or (in logs from before it did) comes right after the table's
+  // `came_back` line.
+  const lastAtTable = new Map<string, unknown>();
+  const sitDowns = new Set<Row>();
+  // In time order: the files are read newest day first, and each box has its own.
+  const seats = events.filter((e) => e.type === 'join' || e.type === 'came_back').sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  for (const e of seats) {
+    const room = str(e.room) ?? '';
+    if (e.type === 'join' && !e.back && lastAtTable.get(room) !== 'came_back') sitDowns.add(e);
+    lastAtTable.set(room, e.type);
+  }
+  const joinsIn = (rows: Row[]) => rows.filter((e) => e.type === 'join' && sitDowns.has(e)).length;
+  const devicesIn = (rows: Row[]) => new Set(rows.filter((e) => e.type === 'join').map((j) => who(j.pid))).size;
 
   const games: GameStats[] = GAME_IDS.map((game) => {
     const mine = sessions.filter((s) => s.game === game);
@@ -168,7 +237,7 @@ export function summarize(events: Row[], chats: Row[], days: string[]): AdminSta
     const group = mine.reduce((t, s) => t + num(s.groupMs), 0);
     const person = mine.reduce((t, s) => t + num(s.personMs), 0);
     const chatCount = mine.reduce((t, s) => t + num(s.chats), 0);
-    const pids = new Set(mine.flatMap((s) => (Array.isArray(s.pids) ? (s.pids as unknown[]).filter((p): p is string => typeof p === 'string').map(who) : [])));
+    const pids = new Set(mine.flatMap((s) => sessionPids(s).map(who)));
     const played = mine.filter((s) => num(s.activeMs) > 0);
     return {
       game,
@@ -181,7 +250,7 @@ export function summarize(events: Row[], chats: Row[], days: string[]): AdminSta
       groupSessions: played.filter((s) => num(s.peak) >= 2).length,
       avgPeak: played.length ? round(played.reduce((t, s) => t + num(s.peak), 0) / played.length) : 0,
       maxPeak: played.reduce((m, s) => Math.max(m, num(s.peak)), 0),
-      players: pids.size,
+      devices: pids.size,
       avgMinutes: played.length ? round(active / played.length / 60_000) : 0,
       chats: chatCount,
       chatsPerPersonHour: person ? round(chatCount / (person / HOUR)) : 0,
@@ -199,18 +268,32 @@ export function summarize(events: Row[], chats: Row[], days: string[]): AdminSta
     peopleFailed: peopleWith('failed'),
   };
 
+  const joins = ev.filter((e) => e.type === 'join');
+  const kinds = Object.fromEntries(
+    DEVICE_KINDS.map((kind) => [kind, new Set(joins.filter((j) => typeof j.pid === 'string' && kindOf.get(j.pid) === kind).map((j) => who(j.pid))).size]),
+  ) as Record<DeviceKind, number>;
+  const tables = ev.filter((e) => e.type === 'room_created').length;
+  const played = sessions.filter((s) => num(s.activeMs) > 0).length;
+  const used = ev.filter((e) => e.type === 'room_closed' && num(e.usedMs) > 0);
+
   const personMs = sessions.reduce((t, s) => t + num(s.personMs), 0);
   const delivered = ch.filter((c) => c.outcome === 'delivered').length;
   const daily: DayStats[] = days.map((day) => {
     const dayEv = ev.filter((e) => dayOf(e.at) === day);
-    const daySessions = dayEv.filter((e) => e.type === 'game_session');
+    const daySessions = dayEv.filter((e) => e.type === 'game_session' && GAME_IDS.includes(e.game as GameId));
+    const ms: Partial<Record<GameId, number>> = {};
+    for (const s of daySessions) if (num(s.activeMs) > 0) ms[s.game as GameId] = (ms[s.game as GameId] ?? 0) + num(s.activeMs);
+    const minutes: Partial<Record<GameId, number>> = {};
+    for (const [g, v] of Object.entries(ms) as [GameId, number][]) minutes[g] = Math.round(v / 60_000);
     return {
       day,
-      players: new Set(dayEv.filter((e) => e.type === 'join').map((j) => who(j.pid))).size,
+      devices: devicesIn(dayEv),
+      joins: joinsIn(dayEv),
       rooms: dayEv.filter((e) => e.type === 'room_created').length,
       sessions: daySessions.filter((s) => num(s.activeMs) > 0).length,
       personHours: round(daySessions.reduce((t, s) => t + num(s.personMs), 0) / HOUR),
       chats: ch.filter((c) => dayOf(c.at) === day && c.outcome === 'delivered').length,
+      minutes,
     };
   });
 
@@ -218,9 +301,13 @@ export function summarize(events: Row[], chats: Row[], days: string[]): AdminSta
     from: days[0],
     to: days.at(-1)!,
     days: days.length,
-    players: new Set(joins.map((j) => who(j.pid))).size,
-    tables: ev.filter((e) => e.type === 'room_created').length,
-    sessions: sessions.filter((s) => num(s.activeMs) > 0).length,
+    devices: devicesIn(ev),
+    joins: joinsIn(ev),
+    tables,
+    sessions: played,
+    gamesPerTable: tables ? round(played / tables) : 0,
+    avgTableMinutes: used.length ? round(used.reduce((t, e) => t + num(e.usedMs), 0) / used.length / 60_000) : 0,
+    kinds,
     personHours: round(personMs / HOUR),
     chat: {
       delivered,
@@ -247,8 +334,9 @@ export class AdminStatsCache {
     const now = this.now();
     const hit = this.cached.get(days);
     if (hit && now - hit.at < 60_000) return hit.stats;
-    const range = dayRange(new Date(now).toISOString().slice(0, 10), days);
-    const { events, chats, capped } = await readLogs(this.dirs, range);
+    // Pacific days: each one's lines are in two UTC days' files.
+    const range = dayRange(pacificDay(now), days);
+    const { events, chats, capped } = await readLogs(this.dirs, utcFilesFor(range));
     const stats = { ...summarize(events, chats, range), capped };
     this.cached.set(days, { at: now, stats });
     return stats;

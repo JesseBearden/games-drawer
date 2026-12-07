@@ -15,6 +15,7 @@ import {
   type RelayEnds,
   type RelayStep,
 } from './voiceRelay';
+import { problems } from './problems';
 
 /**
  * Peer-to-peer voice chat at the table.
@@ -291,6 +292,8 @@ export class Voice {
       this.joining = false;
       const name = (err as { name?: string } | null)?.name;
       this.micProblem = name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'blocked';
+      // For the problem feed: what kind of no it was (the browser's name for it), nothing more.
+      problems.report(this.micProblem === 'missing' ? 'mic-missing' : 'mic-blocked', { detail: typeof name === 'string' ? name : undefined });
       this.hooks.toast(this.micProblem === 'missing' ? 'No microphone found on this device.' : 'Your mic is blocked. Tap Turn on mic to see how to allow it.');
       opts.ctx?.close().catch(() => {});
       this.hooks.changed();

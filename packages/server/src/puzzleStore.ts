@@ -25,7 +25,11 @@ export class PuzzleStore {
   /** Summaries by id, good while the file's `stamp` (time and size) stays the same. */
   private summaries = new Map<string, { stamp: string; summary: PuzzleSummary }>();
 
-  constructor(private dir: string | null) {
+  constructor(
+    private dir: string | null,
+    /** A save that couldn't be written (for the problem feed). */
+    private saveFailed?: (err: unknown) => void,
+  ) {
     if (dir) fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -79,6 +83,11 @@ export class PuzzleStore {
       await fs.promises.rename(tmp, file);
     } catch (err) {
       console.error(`Couldn't save puzzle ${id}:`, err);
+      try {
+        this.saveFailed?.(err);
+      } catch {
+        /* never the save's problem */
+      }
       await fs.promises.unlink(tmp).catch(() => {});
     }
   }

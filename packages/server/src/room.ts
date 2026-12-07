@@ -57,6 +57,7 @@ import { RiverGame } from './games/river';
 import { leftLongAgo, type Conn, type GameHost, type Member, type Outgoing, type ServerGame } from './games/types';
 import { LOBBY, personKey, type CensusEntry } from './metrics';
 import type { TablePhoto } from './photos';
+import type { ProblemFeed } from './problems';
 
 export type { Conn } from './games/types';
 
@@ -98,6 +99,8 @@ export interface RoomDeps {
   puzzleStartsFrom?: WindowCounter;
   /** Someone joined a table (their count key, metrics.ts personKey): for today's device count. */
   seen?: (key: string) => void;
+  /** The problem feed (problems.ts): what went wrong here, and what people's browsers report. */
+  problems?: ProblemFeed;
 }
 
 /** Default idle time before a table closes, and the warning before it does. */
@@ -180,6 +183,11 @@ interface Player extends Member {
   voiceVia: Map<string, VoiceLinkRoute>;
   /** Last time they played, typed, tapped or talked (for closing idle tables). */
   lastActive: number;
+  /**
+   * Their connection dropped (it wasn't closed: no Leave table, no page closed) and they haven't
+   * been back since: what their page was, for the problem feed if they never come back.
+   */
+  dropped: Pick<Conn, 'kind' | 'browser' | 'test'> | null;
 }
 
 /**
@@ -256,6 +264,10 @@ export class Room {
   private mahjongRules: MjRules = { points: false, full: false, learning: false };
   /** River Game: how long a timed round lasts. */
   private riverMinutes: number = RIVER.defaultRoundMinutes;
+  /** When the first person sat down here: how long the table lasted is from then (room_closed's usedMs). */
+  private firstJoinAt: number | null = null;
+  /** Only automated tests and staging visitors have been here (the problem feed leaves its crash out). */
+  testOnly = true;
 
   constructor(
     readonly code: string,
@@ -427,6 +439,15 @@ export class Room {
     if (this.forgetAtTable(p.session)) this.broadcastTable();
     this.game?.removePlayer(p, { comingBack: logAs === 'came_back' });
     if (logAs) this.log(logAs, { pid: p.pid });
+    // Their connection dropped and they never came back before their place went to someone new.
+    if (logAs !== 'came_back') this.droppedForGood(p);
+  }
+
+  /** The problem feed's "dropped and didn't come back", for someone leaving the table for good. */
+  private droppedForGood(p: Player) {
+    if (!p.dropped || p.conn) return;
+    this.deps.problems?.server('dropped', { conn: p.dropped, game: this.game?.id ?? LOBBY });
+    p.dropped = null;
   }
 
   /** When people who've gone for good last had a join or leave notice (session -> times). */
@@ -434,6 +455,16 @@ export class Room {
 
   hasSession(session: string) {
     return this.players.has(session);
+  }
+
+  /** Someone's connection now (for the problem feed: what their page is, and whether it's a test). */
+  connOf(session: string): Conn | null {
+    return this.players.get(session)?.conn ?? null;
+  }
+
+  /** The names here and what was said lately: taken out of an error's words before the problem feed has them. */
+  knownWords(): string[] {
+    return [...[...this.players.values()].map((o) => o.name), ...[...this.recentMessages.values()].flatMap((m) => [m.name, m.text])];
   }
 
   /**
@@ -482,6 +513,7 @@ export class Room {
       existing.device = device;
       existing.connectedAt = now;
       existing.awaySince = null;
+      existing.dropped = null;
       const seatBack = this.game ? this.game.reconnect(existing) : true;
       this.countPeople();
       this.emptySince = null;
@@ -542,6 +574,7 @@ export class Room {
       voiceRoutes: new Set(),
       voiceVia: new Map(),
       lastActive: now,
+      dropped: null,
     };
     this.players.set(session, p);
     if (this.game && !this.game.addPlayer(p, oldSeat)) {
@@ -560,9 +593,20 @@ export class Room {
     this.starter ??= session;
     this.countPeople();
     this.emptySince = null;
+    this.firstJoinAt ??= now;
+    if (!conn.test) this.testOnly = false;
     // did: the browser's device number, scrambled, so the admin page counts devices, not tabs.
-    // test: an automated test or the staging site, left out of the minute counts (metrics.ts).
-    this.log('join', { pid: p.pid, device, ...(did && { did }), ...(conn.test && { test: true }) });
+    // kind: phone, tablet or computer. back: the same person in a new tab, given their place
+    // back (the admin page's joins leave them out). test: an automated test or the staging site,
+    // left out of the minute counts (metrics.ts) and the admin page.
+    this.log('join', {
+      pid: p.pid,
+      device,
+      ...(conn.kind && { kind: conn.kind }),
+      ...(did && { did }),
+      ...(old && { back: true }),
+      ...(conn.test && { test: true }),
+    });
     if (!conn.test) this.deps.seen?.(personKey(did, p.pid));
     // Back before anyone was told they'd left: nothing to say.
     if (!old) this.announce(p, 'arrive', `${p.name} is here.`);
@@ -605,11 +649,17 @@ export class Room {
     this.systemChat(text, { kind, alias: p.alias });
   }
 
-  disconnect(session: string, conn: Conn | null, reason: string) {
+  /**
+   * Someone's connection ended. `abrupt`: it dropped (the network, a phone asleep), rather than the
+   * page closing it; if they never come back, the problem feed hears about it.
+   */
+  disconnect(session: string, conn: Conn | null, reason: string, abrupt = false) {
     const p = this.players.get(session);
     if (!p || (conn && p.conn !== conn)) return;
     const now = this.deps.now();
     this.accrue();
+    const was = p.conn;
+    p.dropped = abrupt && reason !== 'left' && was ? { kind: was.kind, browser: was.browser, test: was.test } : null;
     p.conn = null;
     p.welcomed = false;
     p.awaySince = now;
@@ -714,9 +764,13 @@ export class Room {
       if (p.conn) {
         p.conn.send(JSON.stringify({ t: 'error', code: 'room-closed', message } satisfies ServerMessage));
         p.conn.close(4001, 'room closed');
-      }
+      } else this.droppedForGood(p);
     }
-    this.log('room_closed', { reason, lifetimeMs: this.deps.now() - this.createdAt });
+    // usedMs: from the first person sitting down to the last one leaving (an empty table's wait
+    // before it closes isn't counted), for the admin page's table length.
+    const now = this.deps.now();
+    const usedMs = this.firstJoinAt === null ? 0 : Math.max(0, (this.emptySince ?? now) - this.firstJoinAt);
+    this.log('room_closed', { reason, lifetimeMs: now - this.createdAt, usedMs });
   }
 
   private randomName() {
@@ -996,8 +1050,9 @@ export class Room {
   handle(session: string, msg: ClientMessage) {
     const p = this.players.get(session);
     if (!p || !p.conn) return;
-    // Anything a person does keeps the table open (not the background heartbeat or voice set-up).
-    if (msg.t !== 'ping' && msg.t !== 'rtc' && msg.t !== 'voice-route') this.markActive(p);
+    // Anything a person does keeps the table open (not the background heartbeat, voice set-up, or
+    // the page reporting a problem by itself).
+    if (msg.t !== 'ping' && msg.t !== 'rtc' && msg.t !== 'voice-route' && msg.t !== 'problem') this.markActive(p);
     if (TABLE_ACT_TYPES.has(msg.t) && !this.mayActAtTable(p)) return;
     switch (msg.t) {
       case 'active':
@@ -1076,8 +1131,19 @@ export class Room {
         if (p.voiceRoutes.has(key) || p.voiceRoutes.size >= 30) return;
         p.voiceRoutes.add(key);
         this.log('voice_link', { pid: p.pid, route: msg.route });
+        if (msg.route === 'failed') this.deps.problems?.server('voice-failed', { conn: p.conn, game: this.game?.id ?? LOBBY });
         return;
       }
+      case 'problem':
+        // The page's own report, for the problem feed: names here and what was said are taken out
+        // of any error's words it sends.
+        this.deps.problems?.browser(msg, {
+          conn: p.conn,
+          key: personKey(p.did, p.pid),
+          game: this.game?.id ?? LOBBY,
+          known: () => this.knownWords(),
+        });
+        return;
       case 'hello':
         return;
     }
@@ -1157,7 +1223,7 @@ export class Room {
     for (const p of this.players.values()) {
       if (!p.conn || p.conn.test) continue;
       const relayed = p.inVoice && [...p.voiceVia].some(([alias, route]) => route === 'relayed' && inVoice.has(alias));
-      out.push({ key: personKey(p.did, p.pid), game, inVoice: p.inVoice, relayed });
+      out.push({ key: personKey(p.did, p.pid), table: this.code, game, kind: p.conn.kind ?? null, inVoice: p.inVoice, relayed });
     }
     return out;
   }

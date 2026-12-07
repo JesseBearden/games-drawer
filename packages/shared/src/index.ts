@@ -22,3 +22,4 @@ export * from './photoUrls';
 export * from './mahjong';
 export * from './mahjongLearn';
 export * from './river';
+export * from './problems';
