@@ -122,7 +122,7 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   await friend.context().close();
 });
 
-test('who’s here is tags all one size, the + too: two to a row on a phone, up to four across on a computer', async ({ page: host, browser, isMobile }) => {
+test('who’s here is tags all one size, the + too: two to a row in the page’s column on every screen', async ({ page: host, browser, isMobile }) => {
   // How often a name's words are measured (fitName.ts measures them with a Range).
   await host.addInitScript(() => {
     const measure = Range.prototype.getBoundingClientRect;
@@ -134,7 +134,7 @@ test('who’s here is tags all one size, the + too: two to a row on a phone, up 
     Object.assign(window, { __measured: () => n });
   });
   const measured = () => host.evaluate(() => (window as unknown as { __measured: () => number }).__measured());
-  const code = await createTable(host, 'Hana', null);
+  const code = await createTable(host, 'Bartholomew Lee', null);
   const others = [];
   for (const name of ['Bo', 'Maximilian Ross']) {
     const p = await newPlayer(browser, host);
@@ -156,22 +156,35 @@ test('who’s here is tags all one size, the + too: two to a row on a phone, up 
   const tags = await boxes(here);
   expect(new Set(tags.map((t) => t.w)).size).toBe(1);
   expect(new Set(tags.map((t) => t.h)).size).toBe(1);
-  const perRow = tags.filter((t) => t.y === tags[0].y).length;
+  // Two to a row, inside the page's column, on a computer as on a phone (user, 2026-12-07: "the
+  // same width and ... the same rules as a phone"; it spread up to four across on a computer).
+  expect(tags.filter((t) => t.y === tags[0].y)).toHaveLength(2);
+  const column = (await host.locator('#lobby-view .lobby-paper').boundingBox())!;
+  // (Give or take the pixel the tags' sizes were rounded to.)
+  expect(tags[0].x).toBeGreaterThanOrEqual(column.x - 1);
+  expect(tags[1].x + tags[1].w).toBeLessThanOrEqual(column.x + column.width + 1);
   if (isMobile) {
-    // Two to a row in the phone's column. The long name shrank to Note and took a second line,
-    // so its tag is the tallest, and every other tag is as tall (checked above).
-    expect(perRow).toBe(2);
+    // The long name shrank to Note and took a second line, so its tag is the tallest, and every
+    // other tag is as tall (checked above).
     expect(tags.find((t) => t.name === 'Maximilian Ross')?.two).toBe(true);
-  } else {
-    // Four across, wider than the 480 column and centred on it.
-    expect(perRow).toBe(4);
-    expect(tags[0].w).toBeGreaterThanOrEqual(200);
-    const column = await host.locator('#lobby-view .lobby-paper').boundingBox();
-    const left = tags[0].x;
-    const right = tags[3].x + tags[3].w;
-    expect(right - left).toBeGreaterThan(column!.width);
-    expect(Math.abs((left + right) / 2 - (column!.x + column!.width / 2))).toBeLessThan(2);
   }
+  // Your own says "· You" on the name's line (user, 2026-12-07), so it never adds a line of its
+  // own under a long name: nothing under it, and no more room under the name than Bo's tag has
+  // under his (it was 83 tall to the name's 64 on a phone).
+  const mine = host.locator(`${here} li[data-alias]`).first();
+  await expect(mine.locator('.pc-nm')).toHaveText('Bartholomew Lee · You');
+  await expect(mine.locator('.pc-note')).toHaveCount(0);
+  const own = await host.locator(here).evaluate((list) => {
+    const spare = (li: Element) => li.getBoundingClientRect().height - li.querySelector('.pc-nm')!.getBoundingClientRect().height;
+    const tags = Array.from(list.children);
+    const mine = tags.find((li) => li.querySelector('.pc-you'))!;
+    const bo = tags.find((li) => li.querySelector('.pc-nm')?.textContent === 'Bo')!;
+    const nm = mine.querySelector('.pc-nm')!.getBoundingClientRect();
+    const you = mine.querySelector('.pc-you')!.getBoundingClientRect();
+    return { spare: spare(mine), bo: spare(bo), youInside: you.bottom <= nm.bottom + 0.5 && you.right <= nm.right + 0.5 };
+  });
+  expect(own.youInside).toBe(true);
+  expect(own.spare).toBeLessThanOrEqual(own.bo + 0.5);
   // Game Choice redrawn with nothing changed for the names (browsing another game): they keep
   // their fit, and aren't measured again.
   const fit = (bs: typeof tags) => bs.map(({ w, h, name, size, two }) => ({ w, h, name, size, two }));
@@ -180,20 +193,47 @@ test('who’s here is tags all one size, the + too: two to a row on a phone, up 
   await expect(host.locator('.lobby-games .is-picked')).toHaveAttribute('data-game', 'dominoes');
   expect(fit(await boxes(here))).toEqual(fit(tags));
   expect(await measured()).toBe(before);
-  // Someone who drops out keeps their tag's size: a small "zzz" after the name, never a line of
-  // words under it (a long name on two lines would make it three, and every tag would grow).
+  // Someone who drops out keeps their tag's size: a small "zzz" in their mic mark's place (user,
+  // 2026-12-07: they're off the mic anyway), never a line of words under it (a long name on two
+  // lines would make it three, and every tag would grow).
   const gone = others.pop()!;
   await gone.context().close();
   const away = host.locator(`${here} .pc-tag.is-away`);
   await expect(away.getByRole('img', { name: 'Away' })).toBeVisible();
+  await expect(away.locator('.pc-mic')).toHaveCount(0);
   await expect(away.locator('.pc-note')).toHaveCount(0);
   expect((await boxes(here)).map((t) => t.h)).toEqual(tags.map((t) => t.h));
+  // That gives the name its room back: "Maximilian Ross" breaks between its words, if at all,
+  // never inside one ("Maximilia / n Ross").
+  const breaks = await away.locator('.pc-nm').evaluate((nm) => {
+    const text = nm.firstChild as Text;
+    const r = document.createRange();
+    const tops: number[] = [];
+    for (let i = 0; i < text.length; i++) {
+      r.setStart(text, i);
+      r.setEnd(text, i + 1);
+      tops.push(Math.round(r.getBoundingClientRect().top));
+    }
+    return tops.flatMap((top, i) => (i && top > tops[i - 1] ? [text.data.slice(i - 1, i + 1)] : []));
+  });
+  expect(breaks.every((pair) => pair.startsWith(' '))).toBe(true);
   // The menu's are two to a row everywhere, one size too.
   await tapBar(host, '#btn-menu');
+  // (Fitted a frame after the menu opens and its list has a width: till then your "· You" can be
+  // cut off. Once fitted, it shows.)
+  const youShows = () =>
+    host.locator('#menu-people .pc-you').evaluate((you) => {
+      const nm = you.parentElement!.getBoundingClientRect();
+      const r = you.getBoundingClientRect();
+      return r.bottom <= nm.bottom + 0.5 && r.right <= nm.right + 0.5;
+    });
+  await expect.poll(youShows).toBe(true);
   const menu = await boxes('#menu-people');
   expect(menu).toHaveLength(4);
-  expect(new Set(menu.map((t) => t.w)).size).toBe(1);
-  expect(new Set(menu.map((t) => t.h)).size).toBe(1);
+  // (Give or take a pixel: the menu may still be sliding in, and a tag 64.5 tall can round either way.)
+  const spread = (ns: number[]) => Math.max(...ns) - Math.min(...ns);
+  expect(spread(menu.map((t) => t.w))).toBeLessThanOrEqual(1);
+  expect(spread(menu.map((t) => t.h))).toBeLessThanOrEqual(1);
   expect(menu.filter((t) => t.y === menu[0].y)).toHaveLength(2);
   for (const p of others) await p.context().close();
 });

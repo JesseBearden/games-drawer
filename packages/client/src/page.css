@@ -4,9 +4,8 @@
  * the browser's bars away), plain buttons and boxes you type into, [hidden], and the ring a
  * controller's focus draws. Everything you see on top of it is felt (felt.css, next).
  *
- * --navy, --navy-3, --text, --muted and --accent are left from the site's first look: the page's
- * own colour under the felt, a plain box you type into, and the "Joining…" note on the way in
- * (entry.css) still use them.
+ * --navy, --navy-3 and --text are left from the site's first look: the page's own colour under
+ * the felt and a plain box you type into still use them.
  */
 
 /* ------------------------------------------------------------------ named values */
@@ -15,8 +14,6 @@
   --navy: #141a4a;
   --navy-3: #2a3480;
   --text: #f4f6ff;
-  --muted: #a9b1e6;
-  --accent: #ffcc33;
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -104,8 +101,10 @@ input {
   outline: none;
 }
 
+/* (The first look's gold, snapped to sunflower by name: user, 2026-12-07. Every box on the site
+   now has no border, so it doesn't show.) */
 input:focus {
-  border-color: var(--accent);
+  border-color: var(--sunflower);
 }
 
 /* Short screens (a phone on its side): a plain box you type into is a little smaller. */

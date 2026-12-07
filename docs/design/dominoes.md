@@ -19,9 +19,10 @@ East and west mirror each other (never a pinwheel).
   double clicking should work"): tap a tile, then tap its dashed spot; or drag it onto its spot.
   Dragged, it follows the finger or mouse, its spots show, and the one it would land on turns
   solid white; let go anywhere else and it slides back into your hand, still picked. A tile with
-  only one spot also goes there with a double-tap or double-click, or, on a touch screen, a quick
-  flick toward the board (it slides the rest of the way). Tapping the picked tile again a moment
-  later puts it back; two taps within 450 ms are a double-tap, which plays a one-spot tile and
+  only one spot also goes there with a double-tap or double-click, or, on a touch screen, a flick
+  toward the board (it slides the rest of the way). A gentle flick is enough (user, 2026-12-07:
+  one didn't play the tile): 0.35 px a ms as the finger lifts (it was 0.5), at least 24 px,
+  heading within 60° of its spot. Tapping the picked tile again a moment later puts it back; two taps within 450 ms are a double-tap, which plays a one-spot tile and
   puts a two-spot one back. A drag that starts on the board still moves a zoomed board. The sums
   (which spot a drop lands on, what counts as a flick) are in `dominoPlace.ts`. No hint text
   while you play: the yellow shows whose turn it is, the dashed spots where a tile can go. The
@@ -100,7 +101,6 @@ East and west mirror each other (never a pinwheel).
   name like "Sparky 3000" isn't cut.
 - On a window wider than the table, "a 12 px margin" is taken as the tag's own edge 12 of the
   design's px from the window's edge (17 on screen at the computer's 1.4).
-- A tile with only one spot needs a quick flick (0.5 px a ms as the finger lifts, at least
-  24 px, heading within 60° of its spot); a flick only throws on a touch screen, so a quick
-  mouse drag let go short of the spot goes back to the hand.
+- A flick only throws on a touch screen, so a quick mouse drag let go short of the spot goes
+  back to the hand. (How quick a flick has to be was settled 2026-12-07: above, under Playing.)
 - With a white or dove felt, the tile just played has only a faint edge.

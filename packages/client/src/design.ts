@@ -531,7 +531,7 @@ const GROUPS: Group[] = [
   },
   {
     title: 'Name tags at the table',
-    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row (up to four across on Game Choice and Game Setup on a tablet or computer); a long name shrinks to Note, then takes a second line.',
+    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row on every screen; a long name shrinks to Note, then takes a second line. Your own says “· You” after the name, on its line.',
     specs: [
       {
         title: 'Each person’s felt',
@@ -548,7 +548,7 @@ const GROUPS: Group[] = [
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
         stage: 'paper-paper',
-        html: tags(memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on' })),
+        html: tags(memberTagHtml(PEOPLE[0], [], false, { mic: 'on', you: true })),
         parts: [TAG_PART],
       },
       {
@@ -557,7 +557,7 @@ const GROUPS: Group[] = [
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
         stage: 'paper-paper',
-        html: tags(memberTagHtml(PEOPLE[1], [], false, { mic: 'off' }) + memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'muted' })),
+        html: tags(memberTagHtml(PEOPLE[1], [], false, { mic: 'off' }) + memberTagHtml(PEOPLE[0], [], false, { mic: 'muted', you: true })),
         parts: [TAG_PART],
       },
       {
@@ -580,7 +580,7 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Away',
-        about: 'Still there, faded, with a small “zzz” after the name.',
+        about: 'Still there, faded, with a small “zzz” in the mic mark’s place.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
         stage: 'paper-paper',
@@ -593,7 +593,7 @@ const GROUPS: Group[] = [
         from: 'Built by inviteTagHtml() in lobby.ts.',
         after: fitHereNames,
         stage: 'paper-paper',
-        html: tags(memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on' }) + inviteTagHtml()),
+        html: tags(memberTagHtml(PEOPLE[0], [], false, { mic: 'on', you: true }) + inviteTagHtml()),
         parts: [{ label: 'Invite tag', sel: '.pc-tag-add', corner: '' }],
       },
     ],
@@ -874,7 +874,7 @@ GROUPS.push(
               <button class="pc-btn pc-btn-alert pc-btn-wide" type="button">Leave table</button>
             </div>
             <section class="sheet-part tb-here menu-here" aria-label="At the table">
-              <ul class="lobby-people">${memberTagHtml(PEOPLE[0], ['You'], false, { mic: 'on', edit: true })}${memberTagHtml(PEOPLE[1], [], false, { mic: 'on' })}${memberTagHtml(PEOPLE[2], [], false, { mic: 'off' })}${inviteTagHtml()}</ul>
+              <ul class="lobby-people">${memberTagHtml(PEOPLE[0], [], false, { mic: 'on', edit: true, you: true })}${memberTagHtml(PEOPLE[1], [], false, { mic: 'on' })}${memberTagHtml(PEOPLE[2], [], false, { mic: 'off' })}${inviteTagHtml()}</ul>
               <div class="menu-mic"><button class="pc-btn pc-btn-plain" type="button">Turn my mic off</button><p class="pc-small">Headphones keep game sounds out of your mic.</p></div>
             </section>
             <section class="sheet-part menu-sound">

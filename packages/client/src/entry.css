@@ -5,7 +5,7 @@
  */
 
 /*
- * The line under what you tapped on the home page: "Joining room…" while it tries, then why it
+ * The note under what you tapped on the way in: "Joining the table…" while it tries, then why it
  * didn't work. It slides open once and changes in place, so the page doesn't jump around.
  */
 #landing-error {
@@ -14,17 +14,7 @@
   transition:
     color 0.2s,
     background-color 0.2s,
-    border-color 0.2s,
     opacity 0.2s;
-}
-
-#landing-error.pending {
-  color: var(--muted);
-  background: rgb(var(--light) / 0.06);
-  border-color: rgb(var(--light) / 0.16);
-  animation:
-    notice-in 0.22s ease-out,
-    notice-wait 1.1s ease-in-out 0.22s infinite alternate;
 }
 
 /* An old complaint, while trying again. */
@@ -42,12 +32,6 @@
   }
   to {
     max-height: 6em;
-  }
-}
-
-@keyframes notice-wait {
-  to {
-    opacity: 0.55;
   }
 }
 
@@ -212,9 +196,13 @@
   font-weight: 800;
   box-shadow: var(--laid);
 }
-/* "Joining…": a quiet note, not an alarm. */
+/* "Joining the table…": a quiet note, not an alarm. The same strip of felt laid on the page as a
+   complaint, in sky with ink words (user, 2026-12-07: it was nearly invisible, still in the first
+   look's colours), and still: it doesn't throb (DESIGN.md, Motion). */
 .entry-error.pending {
   --fc: var(--sky);
+  background: var(--sky) var(--sky-img) 0 0 / var(--paper-size);
+  color: var(--ink);
 }
 /* The foot of every way-in page: Privacy · House rules, centred. */
 .entry-fine {

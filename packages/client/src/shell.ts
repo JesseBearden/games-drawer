@@ -447,8 +447,8 @@ export class RoomApp {
         const me = m.id === this.alias;
         // (Someone on the mic whose voice hasn't reached you yet, or can't.)
         const route = !me && v.inVoice && v.peers.some((p) => p.id === m.id) ? v.routeTo(m.id) : null;
-        const notes = [me ? 'You' : '', route === 'connecting' ? 'Connecting…' : route === 'failed' ? 'Couldn’t connect' : ''];
-        return memberTagHtml(m, notes, this.speaking.has(m.id), { mic: this.micOf(m.id), edit: me });
+        const notes = [route === 'connecting' ? 'Connecting…' : route === 'failed' ? 'Couldn’t connect' : ''];
+        return memberTagHtml(m, notes, this.speaking.has(m.id), { mic: this.micOf(m.id), edit: me, you: me });
       })
       .join('');
     if (patchHtml($('menu-people'), html + inviteTagHtml('btn-share'))) fitHereNames($('menu-people').parentElement!);

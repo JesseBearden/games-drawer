@@ -64,9 +64,10 @@ export interface Sample {
  * What makes a flick: as the finger lifts (over its last `window` ms) it's moving at least `speed`
  * px a ms, it has gone at least `distance` px from where it started, and it's heading within
  * `angle` degrees of the spot. A drag that stops before the finger lifts is slow at the end, so it
- * isn't a flick, however fast it began.
+ * isn't a flick, however fast it began. The speed is 0.35 so a gentle flick plays the tile too
+ * (user, 2026-12-07: it was 0.5, and a gentle one didn't).
  */
-export const FLICK = { speed: 0.5, window: 100, distance: 24, angle: 60 } as const;
+export const FLICK = { speed: 0.35, window: 100, distance: 24, angle: 60 } as const;
 
 /**
  * Whether a finger's path across the screen (oldest first, from where it came down to where it

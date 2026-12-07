@@ -204,9 +204,14 @@ Mahjong, River Game.
   a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
   both lines, so it keeps its size whoever sits down. Hearts', Spades', Three Thirteen's and
   Dominoes' tables work this way now, and so do the who's-here tags at the table, all one size
-  (user, 2026-12-06). Mahjong's tags join the one-size rule (user, 2026-12-06): all four are one
-  length whatever the name (220, 160 on a phone held sideways), and the name is one line of Note,
-  never shrunk, ending in "…". Names side by side share one size.
+  (user, 2026-12-06). On those, your own tag says "· You" on the name's line, at the name's size
+  and not bold, as Mahjong's does, and someone away has a small "zzz" in their mic mark's place
+  (user, 2026-12-07: "You" on a line of its own gave a long name's tag a third line, and every
+  tag grew; the zzz beside the mic broke "Maximilian" mid-word). So "You" never adds a line, and
+  your own long name ends in "…" a little sooner, to keep "· You" in view. Mahjong's tags join
+  the one-size rule (user, 2026-12-06): all four are one length whatever the name (220, 160 on a
+  phone held sideways), and the name is one line of Note, never shrunk, ending in "…". Names side
+  by side share one size.
   **A score sheet is a one-line place on purpose:** a name there is Text and is never shrunk;
   one too long for its column ends in "…" (user, 2026-12-05, from pictures, over shrinking and
   over two lines: 'Just "…"'). It only bites on phones narrower than about 390 px. Before, one
@@ -234,7 +239,7 @@ Mahjong, River Game.
 
   | Size | Pixels | For |
   | --- | --- | --- |
-  | Note, `--type-note` | 15 | a name tag's second line (points, You, Ready), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
+  | Note, `--type-note` | 15 | a name tag's second line (points, Ready; on a seat, You), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
   | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
   | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box |
   | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading, Games Drawer at the top of the way in, the table code in the invite |
@@ -316,11 +321,11 @@ Mahjong, River Game.
     free one and the computer plays the rest. Everyone ready sooner starts it at once. Change game
     cancels it; nobody ready stops it; changing a choice the whole table shares starts it again.
   - On tablets and computers both pages are the phone's column, centred, at most 480 px wide,
-    except who's here: its tags (two to a row on a phone) spread up to four across there, about
-    210 each, centred on the column (user, 2026-12-06, from pictures). On a phone held sideways
-    the pages scroll. A game's own page (`/dominoes`) opens the table on Game
-    Setup with that game picked (`/tanks` on Game Choice, showing Tanks). Switch game in the menu
-    ends a game and brings everyone back to Game Choice.
+    who's here included: its tags are two to a row, as on a phone (user, 2026-12-07: "It feels
+    like we should constrain this to the same width and use the same rules as a phone"; they had
+    spread up to four across). On a phone held sideways the pages scroll. A game's own page
+    (`/dominoes`) opens the table on Game Setup with that game picked (`/tanks` on Game Choice,
+    showing Tanks). Switch game in the menu ends a game and brings everyone back to Game Choice.
 - **A known name goes straight to the table** (user, 2026-11-27, built 2026-12-05). Start a table
   is shown only when this device doesn't know your name yet. With a saved name, Start a table (or
   a game's own page) opens the table at once with the mic off. If that fails (the server is full,
@@ -382,8 +387,9 @@ Mahjong, River Game.
   Jigsaw's New puzzle) go at its top, above Switch game and Leave table, not in the game's tools.
   Under them, with no heading (user, 2026-11-25): everyone's name tag as on Your table, in their
   own felt, you included, rippling while they talk, two to a row and all one size. Each tag
-  has a mic mark (on, or struck through: grey when off, tomato when it's your own and muted), so
-  who's on the mic is part of who's here, not a second list. **Tap your own tag to change your
+  has a mic mark (on, or struck through: grey when off, tomato when it's your own and muted; a
+  small "zzz" in its place while someone is away), so who's on the mic is part of who's here, not
+  a second list. **Tap your own tag to change your
   name** (it's a button there, standing up, with a pencil before the mic mark). **Invite is the
   next tag along**: an empty white one with a big cobalt +, here and on Your table. Then turning
   your mic on or off; then sound (user, 2026-12-06): a column of labels, **Game sounds** (the

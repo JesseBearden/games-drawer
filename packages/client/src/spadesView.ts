@@ -58,16 +58,18 @@ export function teamName(v: Pick<SpadesView, 'seat' | 'seats'>, team: number): s
 }
 
 /**
- * How a team's hand went, on the sheet after it (safe HTML): "bid 3, took 2: set, Liz missed nil
- * → −129". The tricks taken are the ones toward the bid: a nil bidder's are told apart, as their
- * nil made or missed.
+ * How a team's hand went, on the sheet after it (safe HTML): "bid 3, took 2, set, Liz missed nil:
+ * hand −129". The tricks taken are the ones toward the bid: a nil bidder's are told apart, as their
+ * nil made or missed. The number is the team's whole hand, so it says so (user, 2026-12-07:
+ * "missed nil → −37" read as if the nil cost 37).
  */
 export function handResultHtml(r: TeamHandResult, name: (seat: number) => string): string {
   const parts: string[] = [];
-  if (r.bid > 0) parts.push(r.set ? `bid ${r.bid}, took ${r.won}: set` : `bid ${r.bid}, took ${r.won}`);
+  if (r.bid > 0) parts.push(`bid ${r.bid}, took ${r.won}${r.set ? ', set' : ''}`);
   for (const n of r.nils) parts.push(`${nameHtml(name(n.seat))} ${n.made ? 'made' : 'missed'} nil`);
-  if (r.bagPenalty) parts.push('10 bags: −100');
-  return `${parts.join(', ')} → <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${r.points}</b>`;
+  if (r.bagPenalty) parts.push('10 bags cost 100');
+  const hand = `hand <b class="${r.points < 0 ? 'neg' : ''}">${r.points > 0 ? '+' : ''}${num(r.points)}</b>`;
+  return parts.length ? `${parts.join(', ')}: ${hand}` : hand;
 }
 
 /** The bar's cells (cardTable.ts TableParts.bar): Us, then Them, each said aloud when it changes. */

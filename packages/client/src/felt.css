@@ -577,11 +577,16 @@ body {
   font-size: var(--type-text);
   font-weight: 800;
 }
-/* The line under it (You, Ready, Away): Note. Only that line: the spans inside the name's b
-   (the name itself, its marks) keep the name's size and ink. */
+/* The line under it (Ready; in the menu, Connecting…): Note. Only that line: the spans inside the
+   name's b (the name itself, its marks) keep the name's size and ink. */
 .pc-tag .pc-note {
   font-size: var(--type-note);
   font-weight: 800;
+}
+/* "· You" after your own name, on its line, as on Mahjong's tags (user, 2026-12-07): the name's
+   size (it shrinks to Note with it), not bold. */
+.pc-tag .pc-you {
+  font-weight: 400;
 }
 /* Away (dropped or in another tab): the tag is still there but faded. */
 .pc-tag.is-away {

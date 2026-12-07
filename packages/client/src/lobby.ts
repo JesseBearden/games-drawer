@@ -53,18 +53,26 @@ const MIC_WORDS: Record<MicMark, string> = { on: 'Mic on', muted: 'Mic muted', o
 /**
  * Someone's name tag, in their own felt (the colour their name has in the games too), with the
  * rings that ripple out while they talk, a mark for their mic (user, 2026-11-25: who's on the mic
- * is part of who's here) and small notes under the name ("You · Ready"). Someone away is faded,
- * with a small "zzz" after their name, as on the card tables: a mark, not a word, so a long name
- * on two lines never gets a third (DESIGN.md). Your table's and the menu's. `edit`: yours in the
- * menu, a button that opens the box to change your name.
+ * is part of who's here) and small notes under the name ("Ready"). Your own says "· You" on the
+ * name's line, as Mahjong's tags do (user, 2026-12-07: under the name it gave a long name's tag a
+ * third line, and every tag grew); a long name ends in "…" a little sooner to keep it in view
+ * (fitName.ts). Someone away is faded, with a small "zzz" in their mic mark's place (they're off
+ * the mic anyway, and the name gets its room back: user, 2026-12-07), as on the card tables: a
+ * mark, not a word, so a long name on two lines never gets a third (DESIGN.md). Your table's and
+ * the menu's. `you`: your own. `edit`: yours in the menu, a button that opens the box to change
+ * your name.
  */
-export function memberTagHtml(m: MemberInfo, notes: string[], talking: boolean, opts: { extraClass?: string; mic?: MicMark | null; edit?: boolean } = {}): string {
+export function memberTagHtml(m: MemberInfo, notes: string[], talking: boolean, opts: { extraClass?: string; mic?: MicMark | null; edit?: boolean; you?: boolean } = {}): string {
   const note = notes.filter(Boolean).join(' · ');
   const mic = opts.mic ? `<span class="pc-mic is-${opts.mic}" role="img" aria-label="${MIC_WORDS[opts.mic]}" title="${MIC_WORDS[opts.mic]}">${MIC_SVG[opts.mic]}</span>` : '';
   const pencil = opts.edit ? '<span class="pc-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></span>' : '';
   const away = m.connected ? '' : `<span class="pc-zzz" role="img" aria-label="Away" title="Away">${AWAY_SVG}</span>`;
-  // (The pencil goes by the name it changes, the mic after it: user, 2026-11-25.)
-  const inner = `<b><span class="pc-talk"></span><span class="pc-nm">${escapeHtml(m.name)}</span>${away}${pencil}${mic}</b>${note ? `<span class="pc-note">${note}</span>` : ''}`;
+  // (A space before the dot, where a line may break; a no-break space after it, so "You" never
+  // leaves it behind.)
+  const you = opts.you ? '<span class="pc-you"> ·&nbsp;You</span>' : '';
+  // (The pencil goes by the name it changes, the mic after it: user, 2026-11-25. Away, the zzz is
+  // where the mic was.)
+  const inner = `<b><span class="pc-talk"></span><span class="pc-nm">${escapeHtml(m.name)}${you}</span>${pencil}${away || mic}</b>${note ? `<span class="pc-note">${note}</span>` : ''}`;
   const cls = `pc-tag${m.connected ? '' : ' is-away'}${opts.extraClass ?? ''}${opts.edit ? ' is-editable' : ''}${talking ? ' is-talking' : ''}`;
   const body = opts.edit ? `<button class="pc-tag-btn" type="button" data-act="rename" aria-label="${escapeHtml(m.name)}: change your name">${inner}</button>` : inner;
   return `<li data-alias="${escapeHtml(m.id)}" data-felt="${personFelt(m.color)}" class="${cls}">${body}</li>`;
@@ -80,16 +88,15 @@ export function inviteTagHtml(id = ''): string {
 
 /**
  * Who's here, on Game Choice and every Game Setup (Jigsaw's puzzle picker too): everyone's name
- * tag, with You and Ready under the name (and Away's "zzz" after it), then Invite as the next tag
- * along. `ready`: who's ready, on a Game Setup that asks.
+ * tag, yours with "· You" after the name, Ready under it (and Away's "zzz" in the mic's place),
+ * then Invite as the next tag along. `ready`: who's ready, on a Game Setup that asks.
  */
 export function hereHtml(members: MemberInfo[], me: string, speaking: Set<string>, micOf: (alias: string) => MicMark | null, ready = new Set<string>()): string {
   // (The parts have keys, so one coming or going doesn't rebuild the buttons in the next.)
   let html = '<section class="tb-here" data-key="here"><ul class="lobby-people">';
   for (const m of members) {
     const isReady = ready.has(m.id);
-    const notes = [m.id === me ? 'You' : '', isReady ? 'Ready' : ''];
-    html += memberTagHtml(m, notes, speaking.has(m.id), { extraClass: isReady ? ' is-ready' : '', mic: micOf(m.id) });
+    html += memberTagHtml(m, [isReady ? 'Ready' : ''], speaking.has(m.id), { extraClass: isReady ? ' is-ready' : '', mic: micOf(m.id), you: m.id === me });
   }
   return html + `${inviteTagHtml()}</ul></section>`;
 }

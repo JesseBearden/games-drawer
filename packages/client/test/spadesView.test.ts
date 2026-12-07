@@ -77,11 +77,22 @@ describe('the line after a hand', () => {
   const result = { bid: 3, tricks: 3, won: 2, points: -129, bags: 1, bagsAfter: 1, set: true, bagPenalty: false, nils: [{ seat: 2, made: false }] };
 
   it('counts only the bidders’ tricks toward the bid: a partner’s missed nil isn’t "took 3"', () => {
-    expect(words(handResultHtml(result, name))).toBe('bid 3, took 2: set, Liz missed nil → -129');
+    expect(words(handResultHtml(result, name))).toBe('bid 3, took 2, set, Liz missed nil: hand −129');
   });
 
-  it('says a made bid without "set", with any bag penalty', () => {
-    expect(words(handResultHtml({ ...result, won: 4, set: false, points: 31 - 100, bagPenalty: true, nils: [] }, name))).toBe('bid 3, took 4, 10 bags: −100 → -69');
+  it('says the number is the whole hand’s, not the nil’s (user, 2026-12-07: "missed nil → −37" read as the nil costing 37)', () => {
+    const missed = { ...result, bid: 6, won: 7, set: false, points: -37, nils: [{ seat: 0, made: false }] };
+    expect(words(handResultHtml(missed, name))).toBe('bid 6, took 7, Mom missed nil: hand −37');
+    expect(words(handResultHtml({ ...missed, points: 163, nils: [{ seat: 0, made: true }] }, name))).toBe('bid 6, took 7, Mom made nil: hand +163');
+    // Both bid nil: there's no bid to tell.
+    expect(words(handResultHtml({ ...missed, bid: 0, won: 0, points: 0, nils: [{ seat: 0, made: true }, { seat: 2, made: false }] }, name))).toBe('Mom made nil, Liz missed nil: hand 0');
+    // The hand's number is bold, and tomato when it's under nothing (cards.css .neg).
+    expect(handResultHtml(missed, name)).toContain('hand <b class="neg">−37</b>');
+  });
+
+  it('says a made bid without "set", and a plain one with just the hand, with any bag penalty', () => {
+    expect(words(handResultHtml({ ...result, won: 4, set: false, points: 41, nils: [] }, name))).toBe('bid 3, took 4: hand +41');
+    expect(words(handResultHtml({ ...result, won: 4, set: false, points: 31 - 100, bagPenalty: true, nils: [] }, name))).toBe('bid 3, took 4, 10 bags cost 100: hand −69');
   });
 });
 describe('the bid buttons', () => {

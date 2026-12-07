@@ -1003,9 +1003,10 @@
   height: 44px;
 }
 /* Who's here (Game Choice, Game Setup, Jigsaw's picker and the menu): every tag one size (user,
-   2026-12-06, from pictures). Two to a row, every row as tall as the tallest tag in the list, the
-   + tag too. A long name shrinks to Note, then takes a second line (fitHereNames, fitName.ts), so
-   a tag is at most three lines tall: two of name and one of You. */
+   2026-12-06, from pictures). Two to a row on every screen, in the page's own column, as on a
+   phone (user, 2026-12-07), every row as tall as the tallest tag in the list, the + tag too. A
+   long name shrinks to Note, then takes a second line (fitHereNames, fitName.ts). Your "· You" is
+   on the name's line, so it never adds one. */
 .lobby-people {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1036,8 +1037,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Away: a small "zzz" after the name, as on the card tables (cardTable.css), never a third line
-   of words. It stays in view when a long name is cut. */
+/* Away: a small "zzz" in the mic mark's place (user, 2026-12-07), as on the card tables
+   (cardTable.css), never a third line of words. It stays in view when a long name is cut. */
 .pc-tag .pc-zzz {
   display: inline-flex;
   flex: none;
@@ -1045,18 +1046,6 @@
 .pc-tag .pc-zzz svg {
   width: 1.15em;
   height: 0.9em;
-}
-/* On a tablet or a computer, Game Choice's and Game Setup's tags spread wider than the column,
-   centred on it: up to four across, about 210 each (user, 2026-12-06, from pictures). The menu
-   keeps two to a row. */
-@media (min-width: 700px) {
-  #game:not(.phone, .compact) .lobby-paper .tb-here > .lobby-people {
-    --here-w: min(870px, 100vw - 64px);
-    width: var(--here-w);
-    margin-inline: calc((100% - var(--here-w)) / 2);
-    grid-template-columns: repeat(auto-fit, minmax(200px, 210px));
-    justify-content: center;
-  }
 }
 
 .lobby-paper h2 {

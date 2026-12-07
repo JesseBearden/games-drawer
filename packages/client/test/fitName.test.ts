@@ -12,6 +12,9 @@ const change = () => log.push('change');
 /** Layouts forced: reads that come straight after a change. */
 const layouts = () => log.filter((e, i) => e === 'read' && log[i - 1] === 'change').length;
 
+/** A mark on a name's line, by its class. */
+const mark = (cls: string) => ({ getAttribute: () => cls });
+
 class Name {
   private classes = new Set(['pc-nm']);
   private width = '';
@@ -22,7 +25,9 @@ class Name {
     contains: (c: string) => this.classes.has(c),
   };
   style: { inlineSize: string };
-  parentElement: { room: number; childElementCount: number; getBoundingClientRect: () => { width: number } };
+  parentElement: { room: number; children: unknown[]; getBoundingClientRect: () => { width: number } };
+  /** Someone else's name has nothing after it ("· You" is yours alone: YourName). */
+  firstChild: { nodeType: number; data: string } | null = null;
   constructor(
     public textContent: string,
     room: number,
@@ -40,7 +45,8 @@ class Name {
         set(v);
       },
     };
-    const line = { room, childElementCount: 3, getBoundingClientRect: () => (read(), { width: line.room }) };
+    // The line: the talking rings, the name, its mic mark.
+    const line = { room, children: [mark('pc-talk'), this, mark('pc-mic is-on')], getBoundingClientRect: () => (read(), { width: line.room }) };
     this.parentElement = line;
   }
   /** What the html puts back at a redraw: the class, not the fit. */
@@ -61,13 +67,47 @@ class Name {
     const half = Math.ceil(this.textContent.length / 2);
     return [half, this.textContent.length - half].map((n) => n * 7);
   }
+  /** What the page says the words take up: a piece a line. */
+  rects(): { left: number; right: number; top: number; bottom: number; width: number; height: number }[] {
+    return this.lines().map((width, i) => ({ width, height: 20, left: 0, right: width, top: 20 * i, bottom: 20 * i + 20 }));
+  }
+  querySelector(): unknown {
+    return null;
+  }
   getBoundingClientRect() {
     read();
-    return { width: Math.min(this.textWidth(), this.parentElement.room), height: 20 };
+    const lines = this.classList.contains('is-two') ? 2 : 1;
+    return { width: Math.min(this.textWidth(), this.parentElement.room), height: 20 * lines, bottom: 20 * lines };
   }
   get offsetWidth() {
     read();
     return Math.min(this.textWidth(), this.parentElement.room);
+  }
+}
+
+/**
+ * Your own name: its words, then " · You" (lobby.ts). On two lines the words run on from line to
+ * line, a line holding the room's width; past two lines they're hidden, "· You" too.
+ */
+class YourName extends Name {
+  constructor(name: string, room: number) {
+    super(`${name} · You`, room);
+    let data = name;
+    const self = this;
+    this.firstChild = {
+      nodeType: 3,
+      get data() {
+        return data;
+      },
+      set data(v: string) {
+        if (v !== data) change();
+        data = v;
+        self.textContent = `${v} · You`;
+      },
+    };
+  }
+  querySelector() {
+    return { getBoundingClientRect: () => (read(), { bottom: 20 * Math.ceil(this.textWidth() / this.parentElement.room) }) };
   }
 }
 
@@ -101,7 +141,7 @@ beforeEach(() => {
           measured.push(n.textContent);
         },
         getBoundingClientRect: () => (read(), { width: el.textWidth(), height: 20 }),
-        getClientRects: () => (read(), el.lines().map((width) => ({ width, height: 20 }))),
+        getClientRects: () => (read(), el.rects()),
       };
     },
   });
@@ -160,8 +200,8 @@ describe("who's-here names", () => {
     expect(new Set(measured)).toEqual(new Set(['Maximilian Ross', 'Penelope Ann Smith', 'Bartholomew Jones']));
     expect(names[0].cls).toBe('is-note');
     expect(names[0].inlineWidth).toBe('');
-    // A mark beside the name (the mic) leaves less room: measured again.
-    names[0].parentElement.childElementCount = 4;
+    // Away: the zzz in the mic's place, a touch wider, leaves less room: measured again.
+    names[0].parentElement.children[2] = mark('pc-zzz');
     measured = [];
     fitHereNames(root);
     expect(new Set(measured)).toEqual(new Set(['Maximilian Ross']));
@@ -169,5 +209,49 @@ describe("who's-here names", () => {
     measured = [];
     fontsArrived!();
     expect(new Set(measured)).toEqual(new Set(['Maximilian Ross', 'Penelope Ann Smith', 'Bartholomew Jones']));
+  });
+
+  it('your own keeps its "· You": a name too long for two lines with it ends in "…" a little sooner', () => {
+    // A room of 100: 14 letters a line at Note, so two lines hold 28, "· You" and its space taking 6.
+    const mine = new YourName('Bartholomew Montgomery-Smith', 100);
+    names = [mine, new Name('Bo', 100)];
+    fitHereNames(root);
+    expect(mine.cls).toBe('is-note is-two');
+    expect(mine.textContent).toBe('Bartholomew Montgomer… · You');
+    // A redraw puts the whole name back in the html: it's cut again as before, without measuring.
+    mine.redrawn();
+    mine.firstChild!.data = 'Bartholomew Montgomery-Smith';
+    measured = [];
+    fitHereNames(root);
+    expect(measured).toEqual([]);
+    expect(mine.textContent).toBe('Bartholomew Montgomer… · You');
+    // More room (a phone turned): measured again from the whole name, which now fits.
+    mine.parentElement.room = 130;
+    fitHereNames(root);
+    expect(mine.textContent).toBe('Bartholomew Montgomery-Smith · You');
+    expect(mine.cls).toBe('is-note is-two');
+  });
+
+  it('your own name that fits two lines with "· You" is never cut', () => {
+    const mine = new YourName('Bartholomew Lee', 100);
+    names = [mine];
+    fitHereNames(root);
+    expect(mine.cls).toBe('is-note is-two');
+    expect(mine.textContent).toBe('Bartholomew Lee · You');
+  });
+
+  it('a two-line name hugs its longer line, even when that line comes in pieces (a name, then "· You")', () => {
+    class InPieces extends YourName {
+      rects() {
+        const at = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 20, width: right - left, height: 20 });
+        // "Bartholo" 56 wide, then "mew Lee" and " · You" side by side: 49 + 42, 91 in all.
+        return [at(0, 56, 0), at(0, 49, 20), at(49, 91, 20)];
+      }
+    }
+    const mine = new InPieces('Bartholomew Lee', 100);
+    names = [mine];
+    fitHereNames(root);
+    expect(mine.cls).toBe('is-note is-two');
+    expect(mine.inlineWidth).toBe('91px');
   });
 });

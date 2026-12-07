@@ -73,6 +73,14 @@ describe('a flick, not a drag', () => {
     expect(isFlick(swipe(260, 600, 0, -0.3, 400), spot)).toBe(false);
   });
 
+  it('can be gentle (user, 2026-12-07): 0.35 px a ms as the finger lifts is enough', () => {
+    expect(FLICK.speed).toBe(0.35);
+    // 0.4 px a ms for 160 ms: 64 px, gently. (At 0.5, the old line, this went back to the hand.)
+    expect(isFlick(swipe(260, 600, 0, -0.4, 160), spot)).toBe(true);
+    // Just under the line isn't.
+    expect(isFlick(swipe(260, 600, 0, -0.33, 160), spot)).toBe(false);
+  });
+
   it('isn’t a drag that stops before the finger lifts, however fast it began', () => {
     const fast = swipe(260, 600, 0, -1.5, 80);
     const end = fast[fast.length - 1];

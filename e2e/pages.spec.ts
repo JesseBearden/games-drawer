@@ -174,7 +174,7 @@ test('the bar: Help explains the game, Messages shows only while closed, and lea
   await page.locator('#btn-menu').click();
   await expect(page.locator('#btn-share')).toBeVisible();
   // Who's at the table, you included, as on Your table.
-  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['FayYou']);
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['Fay · You']);
   // Help: how to play the game on screen.
   await page.locator('#btn-help').click();
   await expect(page.locator('#menu')).toBeHidden();
@@ -327,11 +327,11 @@ test('once this device knows your name, Start a table goes straight to Your tabl
 
   // Your name changes at the table instead: your own tag in the menu. The next table uses the new one.
   await tapBar(page, '#btn-menu');
-  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['IvyYou']);
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['Ivy · You']);
   await page.locator('#menu-people [data-act="rename"]').click();
   await page.locator('#menu-name').fill('Ivy B');
   await page.locator('#menu-name-save').click();
-  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['Ivy BYou']);
+  await expect(page.locator('#menu-people li[data-alias]')).toHaveText(['Ivy B · You']);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('tank.name'))).toBe('Ivy B');
   expect(errors).toEqual([]);
 });
@@ -359,7 +359,7 @@ test('Jigsaw’s own address with a known name opens the table on its puzzle pic
   const picker = page.locator('#jigsaw-view .pz-setup');
   await expect(picker).toBeVisible();
   await expect(picker.locator('.gs-title')).toHaveText('Jigsaw');
-  await expect(picker.locator('.lobby-people li[data-alias]')).toHaveText(['IvyYou']);
+  await expect(picker.locator('.lobby-people li[data-alias]')).toHaveText(['Ivy · You']);
   // No I'm ready: Start puzzle in the strip, and Change game last on the page.
   await expect(picker.locator('.tb-go [data-act="ready"]')).toHaveCount(0);
   await expect(picker.locator('.tb-go .pz-start')).toHaveText('Start puzzle');
