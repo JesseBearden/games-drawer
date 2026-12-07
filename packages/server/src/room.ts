@@ -644,10 +644,18 @@ export class Room {
     }
   }
 
+  /**
+   * Post a join or leave line, at most once per ANNOUNCE_COOLDOWN_MS each. The cooldown only stops
+   * repeated arrivals: someone coming back after the table was told they'd left ("Liz left.") is
+   * always said to be back, or Messages would say she's gone while she's here (she dropped soon
+   * after arriving, so "Liz is here." was moments ago). That can't come oftener than the "left" it
+   * answers, which keeps to the cooldown.
+   */
   private announce(p: Player, kind: 'arrive' | 'leave', text: string) {
     const now = this.deps.now();
     const key = kind === 'arrive' ? 'lastArrive' : 'lastLeave';
-    if (now - p[key] < ANNOUNCE_COOLDOWN_MS) return;
+    const answersLeft = kind === 'arrive' && p.lastLeave > p.lastArrive;
+    if (!answersLeft && now - p[key] < ANNOUNCE_COOLDOWN_MS) return;
     p[key] = now;
     this.systemChat(text, { kind, alias: p.alias });
   }

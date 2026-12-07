@@ -128,6 +128,8 @@ function showPage(straight = true) {
   $('page-join').hidden = shown !== 'join';
   $('page-privacy').hidden = shown !== 'privacy';
   $('page-rules').hidden = shown !== 'rules';
+  // (The reading pages line Games Drawer up with their column of words: entry.css.)
+  $('landing').classList.toggle('entry-reading', shown === 'privacy' || shown === 'rules');
   showError(null);
   nameEditing = false;
   if (page.kind === 'home') {

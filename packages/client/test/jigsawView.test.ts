@@ -337,4 +337,29 @@ describe('the Jigsaw table', () => {
     expect(cutOnes).toHaveLength(5);
     for (const c of cutOnes) expect([c.width, c.height]).toEqual([0, 0]);
   });
+
+  it('puts an untouched puzzle away without asking, but asks once a piece has been moved, joined or not', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('confirm', (q: string) => {
+      asked.push(q);
+      return false;
+    });
+    const t = make() as Inside & { onMenuItem(id: string): void };
+    await cut(t);
+    t.onMenuItem('new-puzzle');
+    expect(asked).toEqual([]);
+    expect(sent('pz-setup')).toHaveLength(1);
+    // Someone drops a piece somewhere loose: nothing joined, nothing in the frame, but it's started.
+    t.onGameMessage({ t: 'pz-moved', pieces: [[4, 40, -300, 4]], locked: [], by: 'pal', snapped: false });
+    t.onMenuItem('new-puzzle');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('It’s saved');
+    // (Turned down: it stays out.)
+    expect(sent('pz-setup')).toHaveLength(1);
+    // A page that comes in later has it from the server's state.
+    const later = make() as Inside & { onMenuItem(id: string): void };
+    await cut(later, { ...puzzle(), moved: true });
+    later.onMenuItem('new-puzzle');
+    expect(asked).toHaveLength(2);
+  });
 });

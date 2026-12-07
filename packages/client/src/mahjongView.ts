@@ -52,13 +52,19 @@ type Overlay = null | 'scores' | 'discards' | { seat: number };
  * MJ_ROOMY_LEAST of its size or more (smaller, its words would be too small); otherwise whichever
  * other design fills more of the screen (the block one only at that size or more too). The felt
  * around the design runs to the screen's edges, your strip with it.
+ *
+ * `split`: with points, the tiles left and the round's wind take two lines under All discards
+ * ("58 tiles left" over "East round"): on one line, "88 tiles left · North round", they'd run
+ * under the side players' discards (2026-12-07). The other designs have room for the one line.
+ * (On the upright phone that also keeps the side discards where they are without points, close
+ * in under the ends of the top and bottom rows: the long line pushed them apart.)
  */
 export const MJ_DESIGNS = [
-  { layout: 'tall', w: 390, h: 660, block: false },
-  { layout: 'tall', w: 560, h: 680, block: true },
-  { layout: 'wide', w: 760, h: 350, block: false },
-  { layout: 'roomy', w: 900, h: 640, block: false },
-  { layout: 'roomy', w: 780, h: 980, block: false },
+  { layout: 'tall', w: 390, h: 660, block: false, split: true },
+  { layout: 'tall', w: 560, h: 680, block: true, split: false },
+  { layout: 'wide', w: 760, h: 350, block: false, split: false },
+  { layout: 'roomy', w: 900, h: 640, block: false, split: true },
+  { layout: 'roomy', w: 780, h: 980, block: false, split: false },
 ] as const;
 export type MjDesign = (typeof MJ_DESIGNS)[number];
 export const MJ_ROOMY_LEAST = 0.85;
@@ -180,6 +186,26 @@ function dieSvg(n: number) {
   return `<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="8"/>${pips}</svg>`;
 }
 
+/** A hand's dealer and round wind, as it was played. */
+export interface PlayedHand {
+  hand: number;
+  dealer: number;
+  prevailing: number;
+}
+
+/**
+ * At a hand's end the server has already passed the deal on, so its view gives the next hand's
+ * winds while the result of the hand just played is still up (games.md #9, 2026-12-07). Until the
+ * next hand starts, the tags (and the round) stay as that hand was played: `played`, what this
+ * page saw during it. (A page that only arrives at the result has nothing to go on, and shows the
+ * next hand's.)
+ */
+export function windsAsPlayed(v: MahjongView, played: PlayedHand | null): MahjongView {
+  if ((v.phase !== 'handEnd' && v.phase !== 'gameOver') || !played || played.hand !== v.hand) return v;
+  if (played.dealer === v.dealer && played.prevailing === v.prevailing) return v;
+  return { ...v, dealer: played.dealer, prevailing: played.prevailing, seats: v.seats.map((s, i) => ({ ...s, wind: (i - played.dealer + 4) % 4 })) };
+}
+
 /** "A", "A and B", "A, B and C". */
 function joinNames(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -237,6 +263,8 @@ export class MahjongTable implements View {
   private tipTimer = 0;
   /** What you asked for with the tile on offer, to explain it if someone else's claim came first. */
   private myClaim: { key: string; claim: MjClaimKind } | null = null;
+  /** The dealer and round of the hand on the table, as this page saw it played (windsAsPlayed). */
+  private played: PlayedHand | null = null;
 
   constructor(private shell: ShellApi) {
     this.el.hidden = false;
@@ -308,7 +336,8 @@ export class MahjongTable implements View {
   onGameMessage(m: GameServerMessage) {
     if (m.t !== 'mahjong') return;
     const prev = this.view;
-    const v = m.view;
+    const v = windsAsPlayed(m.view, this.played);
+    if (v.phase === 'opening' || v.phase === 'playing') this.played = { hand: v.hand, dealer: v.dealer, prevailing: v.prevailing };
     this.view = v;
     this.pending = false;
     this.readySent = false;
@@ -867,8 +896,9 @@ export class MahjongTable implements View {
     } else {
       // (The line saying what's happening is here, under the tiles left. With points the round's
       // wind is by the tiles left: a Pung of it scores. Without, it changes nothing, so it's only
-      // in the Scores sheet. User, 2026-11-25.)
-      const round = v.rules.points ? ` · ${WIND_NAMES[v.prevailing]} round` : '';
+      // in the Scores sheet. User, 2026-11-25. Where one line won't fit between the side discards
+      // the round takes a line of its own, without the dot: MJ_DESIGNS' split.)
+      const round = v.rules.points ? `<span class="mj-round"><span class="mj-dot"> · </span>${WIND_NAMES[v.prevailing]} round</span>` : '';
       html = `<button class="pc-btn pc-btn-plain mj-all" type="button" data-act="discards">All discards</button><p class="mj-note mj-left">${v.wall.left} tiles left${round}</p><p class="mj-note mj-mid-status" aria-hidden="true">${this.statusText()}</p>`;
     }
     patchHtml(c, html);
@@ -1057,6 +1087,7 @@ export class MahjongTable implements View {
     const wide = d.layout === 'wide';
     root.dataset.layout = d.layout;
     root.toggleAttribute('data-block', d.block);
+    root.toggleAttribute('data-split', d.split);
     const strip = this.q('.mj-mine');
     const tag = this.q('.mj-me');
     if (wide && tag.parentElement !== strip) strip.prepend(tag);

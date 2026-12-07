@@ -296,7 +296,21 @@
   }
 }
 
-/* Plain reading pages: no picture, headings and lists at a comfortable reading width. */
+/* Plain reading pages: no picture, headings and lists at a comfortable reading width. Games Drawer
+   lines up with that column, and the page's own gap (18, 14 on a phone) sits between it and the
+   title, as between any two things on the page: with no picture under it, the title crowded it. */
+.entry-reading .pc-brand {
+  width: min(100%, 560px);
+  margin: 0 auto;
+}
+.entry-doc {
+  padding-top: 18px;
+}
+@media (max-width: 600px) {
+  .entry-doc {
+    padding-top: 14px;
+  }
+}
 .entry-doc h2 {
   margin: 1.1em 0 0.3em;
   font-size: 1.25rem;

@@ -524,10 +524,26 @@
   text-shadow: 0 -1px 0 rgb(var(--shade) / 0.5);
   text-align: center;
 }
-/* "88 tiles left · East round" stays one line. */
+/* "88 tiles left · East round" stays one line where it fits between the side discards. Where it
+   doesn't (an upright phone, a computer: MJ_DESIGNS' split), the round takes a second line of its
+   own, without the dot, at the same size, its two lines as close as the status's below. On the
+   computer the middle is short, so its stack closes up a little to keep clear of the discards above
+   and below. */
 #game .mahjong-view .mj-left {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+#game .mahjong-view .mj[data-split] .mj-left {
+  line-height: 1.2;
+}
+#game .mahjong-view .mj[data-split] .mj-round {
+  display: block;
+}
+#game .mahjong-view .mj[data-split] .mj-dot {
+  display: none;
+}
+#game .mahjong-view .mj[data-split][data-layout='roomy'] .mj-centre {
+  gap: 4px;
 }
 
 /* The wall: four sides of 18 stacks round a square, each side running from one corner of the
@@ -819,6 +835,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
+}
+/* Beside the tile on offer ("Tom threw away 🀄"), which makes its line taller, the name keeps to the
+   words' baseline: its foot goes on the bottom of their letters (text-bottom), not the bottom of
+   the taller line, and at the font's own height (normal: the font has no line gap) its letters sit
+   exactly where theirs do. (A box that cuts off its overflow can't sit on the baseline itself: its
+   baseline is its bottom edge.) */
+#game .mahjong-view .mj-mid-status .pc-nw {
+  line-height: normal;
+  vertical-align: text-bottom;
 }
 #game .mahjong-view .mj-scores-btn {
   padding: 0 14px;
@@ -1671,10 +1696,12 @@
 }
 
 /* A note just above your tiles for a few seconds (tap it to close it): a chance missed, why a
-   choice can't be made. Over the table, never moving it. */
+   choice can't be made. Over the table, never moving it. Your name tag sits on the green just
+   above your strip, so the note goes just above that, never over it (the dealer's first "It's your
+   turn" hid the tag's sunflower ring). On a phone held sideways your tag is in the strip. */
 #game .mahjong-view .mj-tip {
   position: absolute;
-  grid-area: mine;
+  grid-area: me;
   bottom: calc(100% + 8px);
   left: 50%;
   z-index: 16;
@@ -1693,6 +1720,9 @@
   text-align: center;
   cursor: pointer;
   transition: opacity 0.4s ease;
+}
+#game .mahjong-view .mj[data-layout='wide'] .mj-tip {
+  grid-area: mine;
 }
 /* (Its last moments: it fades away rather than vanishing.) */
 #game .mahjong-view .mj-tip.is-fading {

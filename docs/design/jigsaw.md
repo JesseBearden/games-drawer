@@ -20,8 +20,9 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   row of buttons the same width (48 tall, at most 80 wide), one row even on a 360 px phone; a
   picture's name is Note on one line, a long one ending in "…" (user, 2026-12-06).
 - **Putting a puzzle away** asks first, saying what happens to it: a puzzle of a photo can't be
-  continued later; any other is saved. One that isn't a photo, with nothing placed yet, just goes
-  (user, 2026-12-06: "Just put it away. Them not losing anything makes this fine.").
+  continued later; any other is saved. One that isn't a photo, with no piece moved yet, just goes
+  (user, 2026-12-06: "Just put it away. Them not losing anything makes this fine."). Pieces moved
+  but not joined count as started: it asks, and it's saved (2026-12-07).
 - **Smaller pictures offer fewer pieces**: every piece keeps at least 60 of the picture's pixels
   across (`MIN_PIECE_PX`). Bigger sizes are greyed out. The server holds to it too.
 - **Your own photos**: a "Your photo" tile first in the grid opens a note (only this table sees

@@ -304,24 +304,37 @@ export interface PuzzleState {
   updatedAt: number;
   /** When it was finished, if it has been. */
   doneAt: number | null;
+  /**
+   * Someone has moved a piece (dropped one, or tidied): from then on it's started, so putting it
+   * away asks first and it's saved, joined or not. (Missing in saves from before 2026-12-07.)
+   */
+  moved?: boolean;
 }
+
+/** Short of finished, progress says 99% at most (see puzzleProgress). */
+const PUZZLE_PROGRESS_SHORT = 0.99;
 
 /**
  * 0..1: how much of the puzzle is in place: pieces joined to at least one other, or set in their
- * spot in the frame (`locked` groups). 1 when it's all one piece.
+ * spot in the frame (`locked` groups). 1 only when it's all one piece, finished: until then it
+ * stops at 0.99, so every piece being in some pair, with the pairs still apart, never reads 100%.
  */
 export function puzzleProgress(pieces: PieceSpot[], locked: readonly number[] = []): number {
   if (pieces.length <= 1) return 1;
   const sizes = new Map<number, number>();
   for (const p of pieces) sizes.set(p.g, (sizes.get(p.g) ?? 0) + 1);
+  if (sizes.size === 1) return 1;
   let placed = 0;
   for (const p of pieces) if ((sizes.get(p.g) ?? 0) > 1 || locked.includes(p.g)) placed++;
-  return placed / pieces.length;
+  return Math.min(PUZZLE_PROGRESS_SHORT, placed / pieces.length);
 }
 
-/** Nothing joined and nothing in the frame yet: not worth saving. */
-export function puzzleUntouched(s: Pick<PuzzleState, 'pieces' | 'locked'>): boolean {
-  return s.locked.length === 0 && puzzleProgress(s.pieces, s.locked) === 0;
+/**
+ * Not worth saving, so it's put away without asking (user, 2026-12-06: only when they'd lose
+ * nothing): nothing joined, nothing in the frame, and no piece ever moved (`moved`).
+ */
+export function puzzleUntouched(s: Pick<PuzzleState, 'pieces' | 'locked' | 'moved'>): boolean {
+  return !s.moved && s.locked.length === 0 && puzzleProgress(s.pieces, s.locked) === 0;
 }
 
 /** A saved puzzle as the "Continue a puzzle" list shows it. */

@@ -397,6 +397,67 @@ describe('dropping out for a moment', () => {
     expect(said().at(-1)).toBe('Alice is back.');
   });
 
+  it('says "is back" after "left" even when they dropped soon after arriving (the cooldown only stops repeated arrivals)', () => {
+    const { mgr, clock } = setup();
+    const watcher = join(mgr, 'session-bbbb');
+    const said = () => watcher.conn.chats().map((m) => m.text);
+    // Eve arrives ("Eve is here.") and drops 3 s later; "Eve left." comes QUIET_DROP_MS after.
+    const eve = join(mgr, 'session-eeee', 'Eve');
+    expect(said().at(-1)).toBe('Eve is here.');
+    clock.now += 3000;
+    eve.room.disconnect('session-eeee', null, 'disconnect');
+    clock.now += QUIET_DROP_MS;
+    eve.room.housekeeping();
+    expect(said().at(-1)).toMatch(/^Eve left/);
+    // Back 15 s after arriving, well inside the cooldown: still said.
+    clock.now += 2000;
+    expect(3000 + QUIET_DROP_MS + 2000).toBeLessThan(ANNOUNCE_COOLDOWN_MS);
+    eve.room.join(new FakeConn(), 'session-eeee', 'Eve', 'desktop');
+    expect(said().at(-1)).toBe('Eve is back.');
+
+    // The same in a new tab (a new session with her name, once she's been gone a while).
+    const fay = join(mgr, 'session-ffff', 'Fay');
+    clock.now += 2000;
+    fay.room.disconnect('session-ffff', null, 'disconnect');
+    clock.now += QUIET_DROP_MS;
+    fay.room.housekeeping();
+    expect(said().at(-1)).toMatch(/^Fay left/);
+    fay.room.join(new FakeConn(), 'session-gggg', 'Fay', 'desktop');
+    expect(said().at(-1)).toBe('Fay is back.');
+
+    // And after Leave table: coming straight back is a new arrival, said too.
+    const gus = join(mgr, 'session-hhhh', 'Gus');
+    clock.now += 2000;
+    gus.room.handle('session-hhhh', { t: 'leave' });
+    expect(said().at(-1)).toMatch(/^Gus left/);
+    clock.now += 2000;
+    gus.room.join(new FakeConn(), 'session-hhhh', 'Gus', 'desktop');
+    expect(said().at(-1)).toBe('Gus is here.');
+  });
+
+  it('still keeps a reconnect loop quiet: a "back" only ever answers a "left" that was said', () => {
+    const { mgr, clock } = setup();
+    const watcher = join(mgr, 'session-bbbb');
+    const a = join(mgr, 'session-aaaa', 'Alice');
+    const said = () => watcher.conn.chats().map((m) => m.text).filter((t) => t.startsWith('Alice'));
+    for (let i = 0; i < 6; i++) {
+      a.room.disconnect('session-aaaa', null, 'disconnect');
+      clock.now += QUIET_DROP_MS;
+      a.room.housekeeping();
+      a.room.join(new FakeConn(), 'session-aaaa', 'Alice', 'desktop');
+      clock.now += 1000;
+    }
+    // 66 s of dropping out every 11 s: a "left" at most once per cooldown, each with its "back".
+    const lines = said();
+    const lefts = lines.filter((t) => t.startsWith('Alice left')).length;
+    expect(lefts).toBeLessThanOrEqual(Math.ceil((6 * (QUIET_DROP_MS + 1000)) / ANNOUNCE_COOLDOWN_MS));
+    expect(lines.filter((t) => t === 'Alice is back.').length).toBe(lefts);
+    // Never "back" without a "left" before it.
+    lines.forEach((t, i) => {
+      if (t === 'Alice is back.') expect(lines[i - 1]).toMatch(/^Alice left/);
+    });
+  });
+
   it('says so straight away when someone leaves on purpose', () => {
     const { mgr } = setup();
     const a = join(mgr, 'session-aaaa', 'Alice');

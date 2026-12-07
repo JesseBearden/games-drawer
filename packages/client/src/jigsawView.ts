@@ -506,6 +506,8 @@ export class JigsawTable implements View {
         if (!s) return;
         for (const [i, x, y, g] of m.pieces) Object.assign(s.pieces[i], { x, y, g });
         s.locked = m.locked;
+        // A piece was dropped (or tidied): it's started now, as the server has it too.
+        s.moved = true;
         // You may have picked up again what you'd only just let go of, before this said where it came
         // to rest. If the server turns that grab down, the pieces go back here, not where you let go.
         const pending = this.pendingGrab;
@@ -2097,9 +2099,10 @@ export class JigsawTable implements View {
   }
 
   /**
-   * Put this puzzle away (it's saved) and go back to picking one. With nothing placed yet (and not
+   * Put this puzzle away (it's saved) and go back to picking one. With no piece moved yet (and not
    * a photo) it just goes, without asking: there's nothing to lose (user, 2026-12-06: "I actually
-   * don't think we need a dialog for this. Just put it away.").
+   * don't think we need a dialog for this. Just put it away."). Pieces moved but not joined are
+   * work too, so that asks and is saved.
    */
   private newPuzzle() {
     const s = this.state;

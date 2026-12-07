@@ -227,5 +227,6 @@ function valid(s: PuzzleState): boolean {
   if (!Number.isInteger(s.cols) || !Number.isInteger(s.rows) || s.cols < 2 || s.rows < 2 || s.cols * s.rows > 1200) return false;
   if (!Array.isArray(s.pieces) || s.pieces.length !== s.cols * s.rows) return false;
   if (!s.pieces.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isInteger(p.g))) return false;
+  if (s.moved !== undefined && typeof s.moved !== 'boolean') return false;
   return Array.isArray(s.locked) && Number.isFinite(s.width) && Number.isFinite(s.height) && Number.isInteger(s.seed);
 }

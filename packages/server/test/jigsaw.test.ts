@@ -566,17 +566,15 @@ describe('jigsaw in a room', () => {
       expect(fs.existsSync(file)).toBe(false);
     }));
 
-  it('does not keep a puzzle with nothing placed in it', () =>
+  it('does not keep a puzzle nobody has moved a piece of', () =>
     withDir(async (dir) => {
       const store = new PuzzleStore(dir);
       const { a, s, send, mgr, clock, game } = started({ puzzles: store });
       const file = path.join(dir, `${s.id}.json`);
-      // Moving pieces around isn't placing them.
-      send('a', { t: 'pz-grab', piece: 4 });
-      send('a', { t: 'pz-drop', x: s.width / 2, y: s.height / 2 });
       run(mgr, clock, 5_000);
       await store.flush();
       expect(fs.existsSync(file)).toBe(false);
+      expect(s.moved).toBeFalsy();
       send('b', { t: 'pz-setup' });
       expect(game.phase).toBe('setup');
       await store.flush();
@@ -590,6 +588,48 @@ describe('jigsaw in a room', () => {
       await savesAnswers(a.conn, 2);
       expect(game.phase).toBe('setup');
       expect(pz(a.conn, 'pz-saves').at(-1)!.gone).toEqual([s.id]);
+    }));
+
+  it('keeps a puzzle once a piece has been moved, even with nothing joined or in the frame', () =>
+    withDir(async (dir) => {
+      const store = new PuzzleStore(dir);
+      const { a, s, send, mgr, clock, game } = started({ puzzles: store });
+      const file = path.join(dir, `${s.id}.json`);
+      // Sorting a piece into the middle of the frame, far from where it goes: nothing joins.
+      send('a', { t: 'pz-grab', piece: 4 });
+      send('a', { t: 'pz-drop', x: s.width / 2, y: s.height / 2 });
+      expect(new Set(s.pieces.map((p) => p.g)).size).toBe(s.pieces.length);
+      expect(s.locked).toEqual([]);
+      expect(s.moved).toBe(true);
+      // Saved as you go, with the mark that it's started.
+      run(mgr, clock, 5_000);
+      await store.flush();
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).moved).toBe(true);
+      // Someone joining now has it too (their page asks before putting it away).
+      const c = joinPrivate(mgr, 'session-cccc', a.room.code);
+      expect(pz(c.conn, 'pz-state').at(-1)!.state).toMatchObject({ moved: true });
+      send('b', { t: 'pz-setup' });
+      expect(game.phase).toBe('setup');
+      await store.flush();
+      expect(fs.existsSync(file)).toBe(true);
+      expect(lastChat(a.conn)).toContain("it's saved");
+      send('a', { t: 'pz-saves', ids: [s.id] });
+      await savesAnswers(a.conn, 1);
+      expect(pz(a.conn, 'pz-saves').at(-1)!.saves.map((x) => x.id)).toEqual([s.id]);
+      // And it's still there for the start-up sweep.
+      expect(await new PuzzleStore(dir).sweep(Date.now())).toBe(0);
+    }));
+
+  it('a Tidy moves pieces too, so a tidied puzzle is kept', () =>
+    withDir(async (dir) => {
+      const store = new PuzzleStore(dir);
+      const { a, s, send } = started({ puzzles: store });
+      send('b', { t: 'pz-tidy' });
+      expect(s.moved).toBe(true);
+      send('a', { t: 'pz-setup' });
+      await store.flush();
+      expect(fs.existsSync(path.join(dir, `${s.id}.json`))).toBe(true);
+      expect(lastChat(a.conn)).toContain("it's saved");
     }));
 
   it('keeps a puzzle once one piece is in the frame, even with nothing joined', () =>
@@ -617,7 +657,7 @@ describe('jigsaw in a room', () => {
       keep.send('a', { t: 'pz-setup' });
       await keepStore.flush();
       // A save from before untouched puzzles stopped being kept.
-      const stale = { ...keep.s, id: 'abcdefgh01234567', pieces: keep.s.pieces.map((p, i) => ({ ...p, g: i })), locked: [] };
+      const stale = { ...keep.s, id: 'abcdefgh01234567', pieces: keep.s.pieces.map((p, i) => ({ ...p, g: i })), locked: [], moved: undefined };
       fs.writeFileSync(path.join(dir, `${stale.id}.json`), JSON.stringify(stale));
       const store = new PuzzleStore(dir);
       expect(await store.sweep(Date.now())).toBe(1);

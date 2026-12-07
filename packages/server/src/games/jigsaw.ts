@@ -237,7 +237,7 @@ export class JigsawGame implements ServerGame {
     if (!s) return;
     // Puzzles of your own photos are never saved: the photo is only in memory, for this table.
     if (photoIdOf(s.image)) return;
-    // A puzzle nobody has placed anything in isn't kept (so trying one out leaves no clutter),
+    // A puzzle nobody has moved a piece of isn't kept (so trying one out leaves no clutter),
     // and a finished one has nothing left to continue.
     if (puzzleUntouched(s) || s.doneAt !== null) this.store.remove(s.id);
     else this.store.save(s, { test: this.host.testOnly });
@@ -499,6 +499,9 @@ export class JigsawGame implements ServerGame {
     this.holding.delete(m.session);
     this.held.delete(h.g);
     this.held.delete(g);
+    // A piece was moved: the puzzle's started, joined or not (puzzleUntouched). Each page marks
+    // it too, on the pz-moved below.
+    s.moved = true;
     this.changed();
     this.host.broadcastTogether([
       {
@@ -605,6 +608,7 @@ export class JigsawGame implements ServerGame {
     if (!loose.length) return;
     this.tidiedAt = now;
     this.scatter(loose);
+    s.moved = true;
     this.changed();
     this.host.broadcast({ t: 'pz-moved', pieces: loose.map((i) => [i, s.pieces[i].x, s.pieces[i].y, s.pieces[i].g]), locked: [...s.locked], by: m.alias, snapped: false });
     this.host.systemChat(`${m.name} tidied up the loose pieces.`);

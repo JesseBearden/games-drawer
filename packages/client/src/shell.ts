@@ -596,21 +596,35 @@ export class RoomApp {
   private updateChatInput() {
     const input = $<HTMLInputElement>('chat-input');
     const send = $<HTMLButtonElement>('chat-send');
-    const hint = $('chat-hint');
     const pausedFor = Math.ceil((this.chatPausedUntil - Date.now()) / 1000);
     if (pausedFor > 0) {
       input.disabled = true;
       send.disabled = true;
-      input.placeholder = `Messages paused for ${pausedFor} seconds`;
-      hint.hidden = true;
+      // (Short, so it's whole in the box beside Send on a 360 px phone: the line in Messages
+      // above it says why.)
+      input.placeholder = `Paused for ${pausedFor} s`;
+      this.showChatHint(false);
       return;
     }
     input.disabled = false;
     input.placeholder = 'Write a message';
     const { ok, caught } = this.checkMessage(input.value);
     send.disabled = !ok;
-    hint.hidden = !caught;
+    this.showChatHint(caught);
     input.classList.toggle('caught', caught);
+  }
+
+  /**
+   * The reminder over the message box. It takes room from the messages above it, so if they were
+   * showing the newest, they still do (the newest would be half under the box otherwise).
+   */
+  private showChatHint(show: boolean) {
+    const hint = $('chat-hint');
+    if (hint.hidden === !show) return;
+    const log = $('chat-log');
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    hint.hidden = !show;
+    if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
   /** The None / Hide / Block switch, under Messages' heading. */

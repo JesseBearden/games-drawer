@@ -49,7 +49,7 @@ them counter-clockwise (the next player is on your right).
   (user, 2026-11-24), each set a column, faces turned and in order the way their name reads,
   when their edge has room; if not, they lie upright in rows. Each person's discards lie in front of them, mirrored
   (not a pinwheel), the one on offer lifted and bigger; "All discards" shows everything,
-  taken ones faded. The round's wind ("East round") only shows on the table with points, where a Pung of it scores: after the tiles left, "88 tiles left · East round". Without points it changes nothing, so it's only in the Scores sheet, which always names it (user, 2026-11-25). Each tag has its seat's wind letter.
+  taken ones faded. The round's wind ("East round") only shows on the table with points, where a Pung of it scores: after the tiles left, "88 tiles left · East round". It must stay inside the gap between the side discards: where that's too narrow (an upright phone and a computer, MJ_DESIGNS' `split`) the round goes on a second line of its own ("88 tiles left", then "East round"), at the same size (2026-12-07). Without points it changes nothing, so it's only in the Scores sheet, which always names it (user, 2026-11-25). Each tag has its seat's wind letter.
 - **The wall** is four sides of 18 stacks round a square, each running from one corner on past
   the next, so every end sticks out beyond the side it meets by about one and a half stacks (a
   pinwheel, like the user's photos of real tables). A stack of two stands one tile's thickness
@@ -90,7 +90,9 @@ them counter-clockwise (the next player is on your right).
   the others…", and the opening. One exception (user, 2026-11-25): when the deal ends and
   you're the dealer, a yellow note over your tiles says "It's your turn. Choose a tile to
   discard." for about 2 s, then fades (with so many buttons it wasn't obvious what the first
-  move is). Every note over your tiles fades away now, rather than vanishing.
+  move is). Every note over your tiles fades away now, rather than vanishing. Where your name
+  tag is above your tiles (everywhere but a phone held sideways), the notes sit just above it,
+  never over it (2026-12-07).
 - **Kongs** are three tiles with the fourth on top of the middle one (a concealed Kong shows its
   ends face down); every strip and close-up leaves room above for it. Upright, your face-up sets
   always fit one row, up to four Kongs: the set tiles shrink (your own don't).
@@ -185,4 +187,6 @@ them counter-clockwise (the next player is on your right).
   set taken and one per tile dealt. The shuffle (`tileShuffle`) is a recording, the same busy
   wash Dominoes uses (user, 2026-11-26).
 - **After a hand:** the winner's tiles face up, and with points each item it scored with a
-  plain explanation, then the score sheet and Ready for the next hand.
+  plain explanation, then the score sheet and Ready for the next hand. While the result is up
+  the tags keep the winds of the hand just played (the deal has already moved on); a page that
+  arrives during the result shows the next hand's (2026-12-07).

@@ -10,6 +10,7 @@ import {
   piecesFit,
   puzzleImage,
   puzzleProgress,
+  puzzleUntouched,
   PUZZLE_IMAGES,
   tabCurve,
 } from '../src';
@@ -111,6 +112,30 @@ describe('jigsaw bits and pieces', () => {
     // A single piece set in its spot counts too.
     expect(puzzleProgress(loose, [3])).toBe(0.25);
     expect(puzzleProgress(loose.map((p) => ({ ...p, g: 0 })))).toBe(1);
+  });
+
+  it('says 100% only when the puzzle is whole: every piece in a pair, the pairs apart, is 99%', () => {
+    // A 3 x 2 puzzle with each column's top and bottom joined, the three pairs side by side.
+    const pairs = Array.from({ length: 6 }, (_, i) => ({ x: 0, y: 0, g: i % 3 }));
+    expect(Math.round(puzzleProgress(pairs) * 100)).toBe(99);
+    // Every piece in the frame, but in two groups, isn't finished either.
+    const halves = Array.from({ length: 6 }, (_, i) => ({ x: 0, y: 0, g: i < 3 ? 0 : 3 }));
+    expect(Math.round(puzzleProgress(halves, [0, 3]) * 100)).toBe(99);
+    // 199 of 200 joined still reads 99, not a rounded-up 100.
+    const nearly = Array.from({ length: 200 }, (_, i) => ({ x: 0, y: 0, g: i < 199 ? 0 : 199 }));
+    expect(Math.round(puzzleProgress(nearly) * 100)).toBe(99);
+    expect(puzzleProgress(nearly.map((p) => ({ ...p, g: 0 })))).toBe(1);
+    // Below 99 it's measured as before.
+    expect(puzzleProgress(Array.from({ length: 4 }, (_, i) => ({ x: 0, y: 0, g: i < 2 ? 0 : i })))).toBe(0.5);
+  });
+
+  it('counts a puzzle as started once a piece has been moved, joined or not', () => {
+    const loose = Array.from({ length: 4 }, (_, i) => ({ x: 0, y: 0, g: i }));
+    expect(puzzleUntouched({ pieces: loose, locked: [] })).toBe(true);
+    expect(puzzleUntouched({ pieces: loose, locked: [], moved: false })).toBe(true);
+    expect(puzzleUntouched({ pieces: loose, locked: [], moved: true })).toBe(false);
+    expect(puzzleUntouched({ pieces: loose, locked: [3] })).toBe(false);
+    expect(puzzleUntouched({ pieces: loose.map((p) => ({ ...p, g: p.g < 2 ? 0 : p.g })), locked: [] })).toBe(false);
   });
 
   it('only accepts proper save ids', () => {
