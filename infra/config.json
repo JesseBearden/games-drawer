@@ -6,6 +6,6 @@
   "frontDoor": "direct",
   "amiId": null,
   "monthlyBudgetUsd": 30,
-  "killSwitchUsd": 65,
+  "killSwitchUsd": 140,
   "anomalyAlerts": false
 }

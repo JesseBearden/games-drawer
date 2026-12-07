@@ -477,7 +477,7 @@ four, or four of six, where every link needs the relay (a lot more where only so
 takes two slots if Firefox makes it, or if UDP is blocked at the answering end. One household
 holds at most 20 (`user-quota`). Counted where it leaves the box (the firewall), each slot sends at
 most 14 KB/s each way and all of them 930 KB/s, so flat out all month is about 2.4 TB (about $220; the kill
-switch stops the boxes at $65). **Don't use coturn's `max-bps` or `bps-capacity` for that:** with
+switch stops the boxes at $140). **Don't use coturn's `max-bps` or `bps-capacity` for that:** with
 them on it stops answering a long call's renewals, and the call drops. The voice code asks every
 browser for mono at 32 kbit/s, which those numbers allow for (voice.ts `speechBitrate`). When
 all are taken, further links retry each minute and the games carry on. More slots means a higher
