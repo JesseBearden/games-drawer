@@ -194,3 +194,20 @@ test('each game’s screen downloads when it’s picked, and works again after s
   await expect.poll(() => scripts.some((s) => s.includes('dominoesView'))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('Jigsaw downloads the sounds it plays, not the card games’', async ({ page }) => {
+  const sounds = new Set<string>();
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/sfx/')) sounds.add(path);
+  });
+  await createRoom(page, 'Juno', 'jigsaw');
+  // (Sounds load once a tap has let the page play them.)
+  await startPuzzle(page);
+  await expect.poll(() => [...sounds].some((p) => p.startsWith('/sfx/cards/'))).toBe(true);
+  await page.waitForTimeout(1000);
+  // A piece snapping in is its one card sound; the rest are a finished puzzle, a message and
+  // someone arriving. (Not the card games' dealing, passing, taking a trick and the rest.)
+  expect([...sounds].filter((p) => p.startsWith('/sfx/cards/'))).toHaveLength(1);
+  expect(sounds.size).toBeLessThanOrEqual(4);
+});

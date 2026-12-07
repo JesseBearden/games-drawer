@@ -16,6 +16,13 @@ export function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+/**
+ * A small "zzz": someone who dropped out, after their name on a name tag (DESIGN.md: a mark, not a
+ * word, so a tag never grows a third line). The card tables' tags and the who's-here tags.
+ */
+export const AWAY_SVG =
+  '<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 8.5h3.6l-3.6 4h3.6M6.5 4.8h4.4l-4.4 4.6h4.4M12.6 1h4.4l-4.4 4.8h4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 const namedColours = new Map<string, string>();
 /** A colour from felt.css by its name (DESIGN.md: a colour is used by its name), read once. */
 export function named(name: string): string {

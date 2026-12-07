@@ -358,11 +358,7 @@
   padding-left: 1.25em;
 }
 
-/* The menu's "At the table": the same name tags as Your table, wrapping onto more rows on a
-   narrow screen, then Invite someone under them. */
-.menu-here .pc-h3 {
-  margin: 0;
-}
+/* The menu's "At the table": the same name tags as Game Choice's (.lobby-people), then your mic. */
 .menu-here .lobby-people:empty {
   display: none;
 }
@@ -1039,6 +1035,16 @@
   -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Away: a small "zzz" after the name, as on the card tables (cardTable.css), never a third line
+   of words. It stays in view when a long name is cut. */
+.pc-tag .pc-zzz {
+  display: inline-flex;
+  flex: none;
+}
+.pc-tag .pc-zzz svg {
+  width: 1.15em;
+  height: 0.9em;
 }
 /* On a tablet or a computer, Game Choice's and Game Setup's tags spread wider than the column,
    centred on it: up to four across, about 210 each (user, 2026-12-06, from pictures). The menu

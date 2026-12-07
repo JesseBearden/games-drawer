@@ -1,4 +1,3 @@
-import { CARD_SOUNDS } from './audio';
 import {
   cutPuzzle,
   gridFor,
@@ -475,7 +474,7 @@ export class JigsawTable implements View {
     for (const el of [this.canvas.closest('#game'), this.el.querySelector('.pz-status'), this.el.querySelector('.pz-tools')]) {
       if (el) this.boxObserver.observe(el);
     }
-    shell.sfx.preloadSounds(CARD_SOUNDS);
+    shell.sfx.preloadSounds(['cardPlay', 'lobbyJoin']); // (a piece snapping in, and the shell's someone-arrived)
   }
 
   // ------------------------------------------------------------------ messages

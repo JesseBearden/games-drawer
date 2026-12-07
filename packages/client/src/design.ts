@@ -580,11 +580,11 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Away',
-        about: 'Still there, faded.',
+        about: 'Still there, faded, with a small “zzz” after the name.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
         stage: 'paper-paper',
-        html: tags(memberTagHtml(person('Mory', 4, false), ['Away'], false, { mic: 'off' })),
+        html: tags(memberTagHtml(person('Mory', 4, false), [], false, { mic: 'off' })),
         parts: [TAG_PART],
       },
       {

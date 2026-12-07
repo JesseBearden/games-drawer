@@ -3,7 +3,7 @@ import { patchHtml } from './dom';
 import { personFelt } from './felts';
 import { fitHereNames } from './fitName';
 import { GAME_RULES } from './gameRules';
-import { escapeHtml } from './html';
+import { AWAY_SVG, escapeHtml } from './html';
 import { onStaging } from './staging';
 import type { MicMark, ShellApi, View } from './views';
 
@@ -53,15 +53,18 @@ const MIC_WORDS: Record<MicMark, string> = { on: 'Mic on', muted: 'Mic muted', o
 /**
  * Someone's name tag, in their own felt (the colour their name has in the games too), with the
  * rings that ripple out while they talk, a mark for their mic (user, 2026-11-25: who's on the mic
- * is part of who's here) and small notes under the name ("You · Ready"). Your table's and the
- * menu's. `edit`: yours in the menu, a button that opens the box to change your name.
+ * is part of who's here) and small notes under the name ("You · Ready"). Someone away is faded,
+ * with a small "zzz" after their name, as on the card tables: a mark, not a word, so a long name
+ * on two lines never gets a third (DESIGN.md). Your table's and the menu's. `edit`: yours in the
+ * menu, a button that opens the box to change your name.
  */
 export function memberTagHtml(m: MemberInfo, notes: string[], talking: boolean, opts: { extraClass?: string; mic?: MicMark | null; edit?: boolean } = {}): string {
   const note = notes.filter(Boolean).join(' · ');
   const mic = opts.mic ? `<span class="pc-mic is-${opts.mic}" role="img" aria-label="${MIC_WORDS[opts.mic]}" title="${MIC_WORDS[opts.mic]}">${MIC_SVG[opts.mic]}</span>` : '';
   const pencil = opts.edit ? '<span class="pc-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></span>' : '';
+  const away = m.connected ? '' : `<span class="pc-zzz" role="img" aria-label="Away" title="Away">${AWAY_SVG}</span>`;
   // (The pencil goes by the name it changes, the mic after it: user, 2026-11-25.)
-  const inner = `<b><span class="pc-talk"></span><span class="pc-nm">${escapeHtml(m.name)}</span>${pencil}${mic}</b>${note ? `<span class="pc-note">${note}</span>` : ''}`;
+  const inner = `<b><span class="pc-talk"></span><span class="pc-nm">${escapeHtml(m.name)}</span>${away}${pencil}${mic}</b>${note ? `<span class="pc-note">${note}</span>` : ''}`;
   const cls = `pc-tag${m.connected ? '' : ' is-away'}${opts.extraClass ?? ''}${opts.edit ? ' is-editable' : ''}${talking ? ' is-talking' : ''}`;
   const body = opts.edit ? `<button class="pc-tag-btn" type="button" data-act="rename" aria-label="${escapeHtml(m.name)}: change your name">${inner}</button>` : inner;
   return `<li data-alias="${escapeHtml(m.id)}" data-felt="${personFelt(m.color)}" class="${cls}">${body}</li>`;
@@ -77,15 +80,15 @@ export function inviteTagHtml(id = ''): string {
 
 /**
  * Who's here, on Game Choice and every Game Setup (Jigsaw's puzzle picker too): everyone's name
- * tag, with You, Away and Ready under the name, then Invite as the next tag along. `ready`: who's
- * ready, on a Game Setup that asks.
+ * tag, with You and Ready under the name (and Away's "zzz" after it), then Invite as the next tag
+ * along. `ready`: who's ready, on a Game Setup that asks.
  */
 export function hereHtml(members: MemberInfo[], me: string, speaking: Set<string>, micOf: (alias: string) => MicMark | null, ready = new Set<string>()): string {
   // (The parts have keys, so one coming or going doesn't rebuild the buttons in the next.)
   let html = '<section class="tb-here" data-key="here"><ul class="lobby-people">';
   for (const m of members) {
     const isReady = ready.has(m.id);
-    const notes = [m.id === me ? 'You' : '', m.connected ? '' : 'Away', isReady ? 'Ready' : ''];
+    const notes = [m.id === me ? 'You' : '', isReady ? 'Ready' : ''];
     html += memberTagHtml(m, notes, speaking.has(m.id), { extraClass: isReady ? ' is-ready' : '', mic: micOf(m.id) });
   }
   return html + `${inviteTagHtml()}</ul></section>`;
@@ -515,7 +518,7 @@ export class LobbyView implements View {
     const choice = (attr: string, value: string, on: boolean, label: string) =>
       `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" ${attr}="${value}" role="radio" aria-checked="${on}" type="button">${label}</button>`;
     const type = r.learning ? 'learning' : r.points ? 'points' : 'plain';
-    let html = '<section class="tb-mj" data-key="mahjong"><h2 class="pc-h3">Game type</h2><div class="tb-count tb-mj-choice" role="radiogroup" aria-label="Game type">';
+    let html = '<section class="tb-mj" data-key="mahjong"><h2 class="pc-h3">Game type</h2><div class="tb-count" role="radiogroup" aria-label="Game type">';
     html += choice('data-mj-type', 'learning', type === 'learning', 'Learning') + choice('data-mj-type', 'plain', type === 'plain', 'No points') + choice('data-mj-type', 'points', type === 'points', 'Points');
     const about = {
       learning: 'Every tile thrown away asks what you’d do with it, with no timer, and explains anything that can’t be done. Any four sets and a pair wins.',
@@ -524,7 +527,7 @@ export class LobbyView implements View {
     }[type];
     html += `</div><p class="tb-sub">${about}</p>`;
     if (r.points) {
-      html += '<h2 class="pc-h3">How long?</h2><div class="tb-count tb-mj-choice" role="radiogroup" aria-label="How long">';
+      html += '<h2 class="pc-h3">How long?</h2><div class="tb-count" role="radiogroup" aria-label="How long">';
       html += choice('data-mj-full', '0', !r.full, 'One round') + choice('data-mj-full', '1', r.full, 'Full game');
       html += `</div><p class="tb-sub">${r.full ? 'Four rounds, one for each wind: often 2 hours or more.' : 'Until everyone has dealt: usually 4 to 6 hands.'}</p>`;
     }
@@ -542,7 +545,7 @@ export class LobbyView implements View {
     let html = '<section class="tb-mj" data-key="river">' + this.playersHtml('river', people);
     const count = Math.max(this.table.players, people);
     if (count < 2) return html + '<p class="tb-sub">On your own there’s no time limit, but your points drain away if you stop scoring.</p></section>';
-    html += '<h2 class="pc-h3">How long a round?</h2><div class="tb-count tb-mj-choice" role="radiogroup" aria-label="How long a round">';
+    html += '<h2 class="pc-h3">How long a round?</h2><div class="tb-count" role="radiogroup" aria-label="How long a round">';
     for (const m of RIVER.roundMinutes) {
       const on = m === minutes;
       html += `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" data-rv-minutes="${m}" role="radio" aria-checked="${on}" type="button">${m} minutes</button>`;

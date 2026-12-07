@@ -707,8 +707,13 @@ export class Voice {
         this.hooks.toast('Tap the screen to hear voice chat.');
         this.resumeOnTap();
       });
+      // Sound arriving again: the old source goes, and its gain with it, so applyLevel builds the
+      // level's route for the new source (a gain left in place would never hear it).
+      link.source?.disconnect();
+      link.source = null;
+      link.gain?.disconnect();
+      link.gain = null;
       if (this.ctx) {
-        link.source?.disconnect();
         const a = this.ctx.createAnalyser();
         a.fftSize = 512;
         link.source = this.ctx.createMediaStreamSource(stream);

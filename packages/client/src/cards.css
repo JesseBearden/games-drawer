@@ -65,7 +65,7 @@ body.pad-mode #game .card.pad-cursor {
 }
 
 /* The pile's card back: one of the user's felt backs (feltBackHtml in paperArt.ts). Its shadow is
-   a face-up card's (--card-flat in felt.css), drawn around the art: the art's corners are a touch
+   a face-up card's (--card-flat, below), drawn around the art: the art's corners are a touch
    rounder than the card's (up to 3px of 300), so a box-shadow would stand off them. A drop-shadow
    can't spread and blurs twice as far as a box-shadow, so the blurs are halved and the 0.5px ring
    is a tight dark blur. The ring goes first: each drop-shadow is cast by the ones before it too.
@@ -424,17 +424,18 @@ body.pad-mode #game .card.pad-cursor {
   overflow: hidden;
 }
 
-.ht-pos-2 {
+/* (Only inside .hearts-view, the design page's table: Mahjong's tags have these classes too.) */
+.hearts-view .ht-pos-2 {
   grid-area: top;
   justify-self: center;
 }
 
-.ht-pos-1 {
+.hearts-view .ht-pos-1 {
   grid-area: left;
   align-self: center;
 }
 
-.ht-pos-3 {
+.hearts-view .ht-pos-3 {
   grid-area: right;
   align-self: center;
   justify-self: end;
@@ -470,17 +471,17 @@ body.pad-mode #game .card.pad-cursor {
     --tw: clamp(48px, 16vw, 76px);
   }
 
-  .ht-pos-1,
-  .ht-pos-2,
-  .ht-pos-3 {
+  .hearts-view .ht-pos-1,
+  .hearts-view .ht-pos-2,
+  .hearts-view .ht-pos-3 {
     align-self: start;
   }
 
-  .ht-pos-1 {
+  .hearts-view .ht-pos-1 {
     justify-self: start;
   }
 
-  .ht-seat {
+  .hearts-view .ht-seat {
     font-size: 13px;
   }
 }
@@ -493,7 +494,7 @@ body.pad-mode #game .card.pad-cursor {
     --tw: clamp(38px, 14vh, 64px);
   }
 
-  .ht-pos-1 {
+  .hearts-view .ht-pos-1 {
     justify-self: start;
   }
 }

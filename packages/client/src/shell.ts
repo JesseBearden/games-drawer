@@ -43,7 +43,7 @@ type Sheet = (typeof SHEETS)[number];
  * Everything about being in a room that isn't the game: chat, voice, invites, the menu, and
  * the view on screen (the lobby or a game). Chat and voice keep going when the game changes.
  */
-/** In a window narrower than this, sending a message closes Messages (it covers the table there). */
+/** A window narrower than this is `.slim`: Messages covers the table there, so Escape in its box closes it too. */
 const SLIM_BAR_PX = 640;
 /**
  * A window narrower or shorter than this is laid out as a phone is. Phones are under 500 px one
@@ -224,9 +224,7 @@ export class RoomApp {
     this.gameId = id;
     const screen = ++this.screen;
     this.waitingForView = [];
-    const gameEl = $('game');
-    gameEl.classList.remove('landscape-only');
-    gameEl.dataset.view = id ?? 'lobby';
+    $('game').dataset.view = id ?? 'lobby';
     // Help: how to play the game on screen. (Between games the view names the game: helpTitle.)
     $('help-title').textContent = id ? `How to play ${gameInfo(id).name}` : 'At the table';
     $('help-body').innerHTML = '';
@@ -246,7 +244,6 @@ export class RoomApp {
 
   private mountView(view: View) {
     this.view = view;
-    $('game').classList.toggle('landscape-only', view.landscape);
     view.onMembers?.(this.membersList);
     view.onSpeaking?.(this.speaking);
     this.fillHelp();
@@ -450,7 +447,7 @@ export class RoomApp {
         const me = m.id === this.alias;
         // (Someone on the mic whose voice hasn't reached you yet, or can't.)
         const route = !me && v.inVoice && v.peers.some((p) => p.id === m.id) ? v.routeTo(m.id) : null;
-        const notes = [me ? 'You' : '', m.connected ? '' : 'Away', route === 'connecting' ? 'Connecting…' : route === 'failed' ? 'Couldn’t connect' : ''];
+        const notes = [me ? 'You' : '', route === 'connecting' ? 'Connecting…' : route === 'failed' ? 'Couldn’t connect' : ''];
         return memberTagHtml(m, notes, this.speaking.has(m.id), { mic: this.micOf(m.id), edit: me });
       })
       .join('');
@@ -864,9 +861,9 @@ export class RoomApp {
       document.removeEventListener('pointerdown', touched, true);
       document.removeEventListener('keydown', touched, true);
     });
-    // A window narrower than the bar needs (a laptop window made narrow, a tablet's app beside
-    // another) folds the bar the way a phone does, rather than squeezing its words: decided by
-    // the window's width (user, 2026-11-24).
+    // A window narrower than SLIM_BAR_PX (a laptop window made narrow, a tablet's app beside
+    // another) is `.slim`, decided by the window's width: Messages covers the table there, so
+    // Escape in its box closes it (the keys, below).
     if (!this.device.small) {
       const narrow = matchMedia(`(max-width: ${SLIM_BAR_PX - 1}px)`);
       const fit = () => this.fitBar(narrow.matches);
@@ -1018,7 +1015,8 @@ export class RoomApp {
 
     const keys = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+      // Typing in a box. (A slider isn't typing: after a drag it keeps focus, and the keys still work.)
+      if (target.matches?.('input:not([type="range"]), textarea')) {
         if (e.key === 'Escape') {
           target.blur();
           // (Messages covers the game on a phone or in a small window: close it to see the game.)
@@ -1239,7 +1237,6 @@ export class RoomApp {
     this.cleanups = [];
     for (const id of SHEETS) $(id).hidden = true;
     $('reconnect').hidden = true;
-    $('game').classList.remove('landscape-only');
   }
 }
 

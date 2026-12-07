@@ -1,6 +1,7 @@
 import { patchHtml } from './dom';
 import { seatFelts } from './felts';
 import { fitNameLines } from './fitName';
+import { AWAY_SVG } from './html';
 import { suitSvg, type Suit } from './paperArt';
 
 /**
@@ -417,9 +418,8 @@ export function markSpeaking(root: ParentNode, speaking: ReadonlySet<string>) {
 export const COMPUTER_SVG =
   '<svg viewBox="0 0 16 14" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10v2.5M4.8 12.6h6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
-/** A small "zzz": someone who dropped out (a computer plays for them). */
-export const AWAY_SVG =
-  '<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 8.5h3.6l-3.6 4h3.6M6.5 4.8h4.4l-4.4 4.6h4.4M12.6 1h4.4l-4.4 4.8h4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/** A small "zzz": someone who dropped out (a computer plays for them). The who's-here tags use it too. */
+export { AWAY_SVG };
 
 /**
  * An empty name tag for the fixed table: its talking rings, then the name, a mark after it

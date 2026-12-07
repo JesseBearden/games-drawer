@@ -123,6 +123,17 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
 });
 
 test('who’s here is tags all one size, the + too: two to a row on a phone, up to four across on a computer', async ({ page: host, browser, isMobile }) => {
+  // How often a name's words are measured (fitName.ts measures them with a Range).
+  await host.addInitScript(() => {
+    const measure = Range.prototype.getBoundingClientRect;
+    let n = 0;
+    Range.prototype.getBoundingClientRect = function () {
+      n++;
+      return measure.call(this);
+    };
+    Object.assign(window, { __measured: () => n });
+  });
+  const measured = () => host.evaluate(() => (window as unknown as { __measured: () => number }).__measured());
   const code = await createTable(host, 'Hana', null);
   const others = [];
   for (const name of ['Bo', 'Maximilian Ross']) {
@@ -161,6 +172,22 @@ test('who’s here is tags all one size, the + too: two to a row on a phone, up 
     expect(right - left).toBeGreaterThan(column!.width);
     expect(Math.abs((left + right) / 2 - (column!.x + column!.width / 2))).toBeLessThan(2);
   }
+  // Game Choice redrawn with nothing changed for the names (browsing another game): they keep
+  // their fit, and aren't measured again.
+  const fit = (bs: typeof tags) => bs.map(({ w, h, name, size, two }) => ({ w, h, name, size, two }));
+  const before = await measured();
+  await host.locator('.lobby-games [data-game="dominoes"]').click();
+  await expect(host.locator('.lobby-games .is-picked')).toHaveAttribute('data-game', 'dominoes');
+  expect(fit(await boxes(here))).toEqual(fit(tags));
+  expect(await measured()).toBe(before);
+  // Someone who drops out keeps their tag's size: a small "zzz" after the name, never a line of
+  // words under it (a long name on two lines would make it three, and every tag would grow).
+  const gone = others.pop()!;
+  await gone.context().close();
+  const away = host.locator(`${here} .pc-tag.is-away`);
+  await expect(away.getByRole('img', { name: 'Away' })).toBeVisible();
+  await expect(away.locator('.pc-note')).toHaveCount(0);
+  expect((await boxes(here)).map((t) => t.h)).toEqual(tags.map((t) => t.h));
   // The menu's are two to a row everywhere, one size too.
   await tapBar(host, '#btn-menu');
   const menu = await boxes('#menu-people');

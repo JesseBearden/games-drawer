@@ -705,6 +705,80 @@ describe('the mic itself', () => {
     expect(helpShown()).toBe(2);
   });
 
+  it('someone turned part way down stays at that level if their sound arrives again', async () => {
+    // Where an element's volume is fixed (iPhones), a level part way is source → gain → speakers.
+    vi.stubGlobal('location', { search: '?voicegain=1' });
+    vi.stubGlobal('Audio', class {
+      muted = false;
+      volume = 1;
+      srcObject: unknown = null;
+      setAttribute() {}
+      play = () => Promise.resolve();
+    });
+    vi.stubGlobal('MediaStream', class {});
+    // Nodes that know what they feed, and throw as browsers do when told to let go of one they don't.
+    interface Node {
+      of: unknown;
+      feeds: Set<unknown>;
+      gain: { value: number };
+      fftSize: number;
+      connect(x: unknown): unknown;
+      disconnect(x?: unknown): void;
+    }
+    const made: { source: Node[]; gain: Node[] } = { source: [], gain: [] };
+    const tracked = (kind?: keyof typeof made) => (of?: unknown) => {
+      const n: Node = {
+        of,
+        feeds: new Set(),
+        gain: { value: 1 },
+        fftSize: 512,
+        connect: (x) => (n.feeds.add(x), x),
+        disconnect: (x) => {
+          if (x === undefined) n.feeds.clear();
+          else if (!n.feeds.delete(x)) throw new DOMException('not connected to that', 'InvalidAccessError');
+        },
+      };
+      if (kind) made[kind].push(n);
+      return n;
+    };
+    const speakers = { speakers: true };
+    const ctx = {
+      state: 'running',
+      currentTime: 0,
+      destination: speakers,
+      resume: () => Promise.resolve(),
+      close: async () => {},
+      createMediaStreamSource: tracked('source'),
+      createAnalyser: tracked(),
+      createGain: tracked('gain'),
+      createMediaStreamDestination: () => ({ stream: (out = new Stream()) }),
+    };
+    const { v } = make();
+    await v.join({ ctx: ctx as unknown as AudioContext });
+    device = { udp: true, hard: false, relayOnly: false };
+    v.onPeers([{ id: 'me', name: 'ME' }, { id: 'zz', name: 'ZZ' }]);
+    v.setPeerLevel('zz', 0.5);
+    const pcs = [...world.pcs.values()];
+    const pc = pcs[pcs.length - 1];
+    const sound = new Stream();
+    const arrive = () => pc.ontrack!({ streams: [sound], track: sound.track });
+    const route = () => {
+      const sources = made.source.filter((n) => n.of === sound);
+      const gains = made.gain.filter((g) => sources[sources.length - 1].feeds.has(g));
+      return { gains: gains.length, level: gains[0]?.gain.value, playing: made.gain.filter((g) => g.feeds.has(speakers)).length };
+    };
+
+    arrive();
+    expect(route()).toEqual({ gains: 1, level: 0.5, playing: 1 });
+    // Again (a connection renegotiated in place): the new source has its gain, and the old one is quiet.
+    arrive();
+    expect(route()).toEqual({ gains: 1, level: 0.5, playing: 1 });
+    // Back to normal: the element plays it, and nothing throws on the way.
+    expect(() => v.setPeerLevel('zz', 1)).not.toThrow();
+    expect(route()).toEqual({ gains: 0, level: undefined, playing: 0 });
+    v.teardown();
+  });
+
   it('says what to do in words for players, never developer steps', () => {
     expect(micUnsupportedText()).toContain('Safari or Chrome');
     vi.stubGlobal('window', { isSecureContext: false });

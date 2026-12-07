@@ -2,7 +2,7 @@
  * A phone's browser held sideways (not opened from the home screen icon): the page scrolls a
  * little, so a swipe up tucks the browser's tabs and address bar away and the game gets the whole
  * screen (user, 2026-11-23; Tanks and Mahjong, and River Game since 2026-12-06). The game stays
- * pinned to the screen (felt.css "tuck-bars"), so where the page is scrolled to never shows;
+ * pinned to the screen (page.css "tuck-bars"), so where the page is scrolled to never shows;
  * main.ts leaves that scroll alone.
  *
  * Safari only tucks its bars when a swipe scrolls the page down. So whenever the bars are showing

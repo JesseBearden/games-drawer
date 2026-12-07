@@ -237,7 +237,6 @@ body {
 #game .pz-btn[aria-pressed='true'],
 :is(#menu, #chat) .seg button.active,
 #game .tbtn.held,
-#game .ht-status,
 #game .ct-status,
 #game .ct-round,
 #game .dm-empty {
@@ -854,10 +853,6 @@ body {
 
 /* ------------------------------------------------------------------ any felt on any piece */
 
-.paper-paper {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-}
 .paper-dove {
   --fc: var(--dove);
   background: var(--dove) var(--dove-img) 0 0 / var(--paper-size);

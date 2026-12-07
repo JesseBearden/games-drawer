@@ -4,6 +4,12 @@
  * cardTable.css.
  */
 
+/* The page's stages in cream felt (no piece of the site itself is in it, so felt.css has no rule). */
+.paper-paper {
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
+
 .ht {
   position: absolute;
   inset: 0;
@@ -366,6 +372,7 @@
    On the green that's 4.6:1 (--table-words); on the grey, bold and a touch bigger. */
 #game .ht-status {
   color: var(--table-words);
+  text-shadow: 0 -1px 0 rgb(var(--shade) / 0.64);
 }
 #game .hearts-view .ht-status {
   font-weight: 800;

@@ -48,7 +48,17 @@ test('the menu has a slider for each person you can hear, under Game sounds: all
   await expect(gameSounds).toHaveValue('0');
   await host.keyboard.press('m');
   await expect(gameSounds).toHaveValue('80');
-  await host.locator('#menu-close').click();
+  // A slider moved with the mouse keeps focus, and the keys still work: M, then Escape closes the menu.
+  await gameSounds.click();
+  await expect(gameSounds).toBeFocused();
+  const moved = await gameSounds.inputValue();
+  await host.keyboard.press('m');
+  await expect(gameSounds).toHaveValue('0');
+  await host.keyboard.press('m');
+  await expect(gameSounds).toHaveValue(moved);
+  await host.keyboard.press('Escape');
+  await expect(host.locator('#menu')).toBeHidden();
+  await expect(host.locator('#menu-volume')).not.toBeFocused();
 
   // Vic joins on the mic, Wes with his mic off: only Vic can be heard.
   const vic = await newPlayer(browser, host);
