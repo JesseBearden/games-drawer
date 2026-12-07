@@ -181,8 +181,8 @@ export const GAMES: GameInfo[] = [
     slug: 'river',
     aliases: ['rivergame', 'river-game'],
     icon: '🛶',
-    // The credit (user, 2026-12-06), with the name kept on one line.
-    tagline: 'Float down the river and pick up the litter, but never two alike in a row. A James\u00a0Janning creation.',
+    // The user's wording (2026-12-06). An ordinary space in the name, so the line wraps naturally.
+    tagline: 'An action puzzle game from the creative mind of James Janning. Float down the river and pick up litter, but never two alike in a row.',
     players: '1–4 players · computer players fill in',
     offered: true,
     underConstruction: false,

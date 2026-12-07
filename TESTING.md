@@ -59,7 +59,8 @@ _Last updated: 2026-12-05 (Game Choice and Game Setup, with the countdown)_
 
 - [ ] Open Game Rules for each game on a phone: short parts with bold headings and lists, easier
       to scan? Every rule you know from playing should be in there, and nothing wrong.
-- [ ] River Game's card ends "A James Janning creation." with the name on one line.
+- [ ] River Game's card starts "An action puzzle game from the creative mind of James Janning."
+      and its lines wrap evenly, with no short first line.
 
 ## River Game, live for everyone (2026-12-06)
 
