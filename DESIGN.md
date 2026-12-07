@@ -56,7 +56,8 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   its shadow. Treat this as a strong habit, not a law: if you do stack a colour on itself, decide
   that on purpose. Game tiles are each their game's colour.
 - **Tap or type:** things you tap stand up and cast a shadow; boxes you type into are cut into the
-  felt (`--cut-in`), so the shadow falls inside.
+  felt (`--cut-in`), so the shadow falls inside. A line between two groups is cut in too, a
+  shallow groove (`--cut-line`): on Game Choice, over Under construction (user, 2026-12-07).
 - **Pictures sit straight on the page, not in a box:** cut them out (a transparent image) rather
   than blending a white background away, which iPad Safari doesn't do inside scrolling pages.
   Never crop them; they keep their own shape.
@@ -188,7 +189,7 @@ Use one word for each thing, everywhere.
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Away (someone who dropped out) | disconnected, offline |
 | Your turn / Liz's turn | waiting for Liz… |
-| Work in Progress | under construction, beta, still being built |
+| Under construction (user, 2026-12-07: the heading over games still being built, on Game Choice) | Work in Progress, beta, still being built |
 
 Game names are exactly as in the catalog: Tanks, Hearts, Spades, Dominoes, Jigsaw, Three Thirteen,
 Mahjong, River Game.
@@ -241,7 +242,7 @@ Mahjong, River Game.
   | --- | --- | --- |
   | Note, `--type-note` | 15 | a name tag's second line (points, Ready; on a seat, You), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
   | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
-  | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box |
+  | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box, Under construction on Game Choice (a group inside Games, so smaller than a section's heading: user, 2026-12-07, from pictures) |
   | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading, Games Drawer at the top of the way in, the table code in the invite |
   | Heading, `--type-head` | 28, and 40 on a large layout | a page's heading (Your table, Start a table) |
   | Headline, `--type-headline` | grows with the window's width and height | the home page's title only |
@@ -295,7 +296,8 @@ Mahjong, River Game.
   table has two pages, called **Game Choice** and **Game Setup** in notes and code (on screen,
   Game Choice is still headed "Your table"). Decisions and pictures: `docs/design/table-setup/`.
   - **Game Choice** (no game picked): who's here (with the + to invite), then "Games", the tiles
-    three across, then one card lying flat with the game's clip, its name, its one line and Game
+    three across (games still being built below the rest, under a cut line and a small heading,
+    Under construction: Mahjong and River Game, user 2026-12-07; they can still be played), then one card lying flat with the game's clip, its name, its one line and Game
     Rules (Tanks' card has its full name, Tank You for Being a Friend, while its tile and strip
     say Tanks: user, 2026-12-06), and at the bottom a strip held up over the page with the game's
     name, its players line and **Play <game>**, the page's main button (on a phone held sideways,

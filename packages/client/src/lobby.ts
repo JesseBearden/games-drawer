@@ -107,8 +107,22 @@ export function hereHtml(members: MemberInfo[], me: string, speaking: Set<string
  */
 export function gameTileHtml(id: GameId, shown: boolean, locked: boolean): string {
   const g = gameInfo(id);
-  const small = locked ? `<small>Up to ${g.maxPeople}</small>` : g.underConstruction ? '<small>Work in Progress</small>' : '';
+  const small = locked ? `<small>Up to ${g.maxPeople}</small>` : '';
   return `<button class="pc-choice paper-${GAME_PAPER[id] ?? 'sky'}${shown ? ' is-picked' : ''}${locked ? ' is-locked' : ''}" data-game="${id}" type="button" aria-pressed="${shown}"${locked ? ' aria-disabled="true"' : ''}><img src="/art/games/${id}.webp" alt="" width="44" height="44" /><span>${escapeHtml(g.name)}${small}</span></button>`;
+}
+
+/**
+ * Game Choice's tiles (from gameTileHtml), three across. Those still being built go below the rest
+ * (user, 2026-12-07, from pictures), under a line cut into the felt and a small heading, Strong
+ * rather than a section's Subheading, as it's a group inside Games. It's one grid for both, so every
+ * tile is as tall as the tallest wherever it is: a name on two lines ("Three Thirteen" on a phone)
+ * evens out the other group too. The line and the heading each take a row of their own, across.
+ */
+export function gameTilesHtml(ready: string[], building: string[]): string {
+  const rows = (n: number) => (n ? `repeat(${Math.ceil(n / 3)}, 1fr)` : '');
+  const template = building.length ? `${rows(ready.length)} auto auto ${rows(building.length)}` : rows(ready.length);
+  const under = building.length ? `<hr class="lobby-cut" data-key="cut" /><h3 class="pc-h3 lobby-sub" data-key="building">Under construction</h3>${building.join('')}` : '';
+  return `<div class="pc-choices lobby-games" data-key="games" style="grid-template-rows: ${template.trim()}">${ready.join('')}${under}</div>`;
 }
 
 /**
@@ -482,20 +496,21 @@ export class LobbyView implements View {
   }
 
   /**
-   * Game Choice (order C, user, 2026-12-05): who's here, the games three across, the card for the
-   * one you're looking at, and the Play strip held up at the bottom of the screen, so getting
-   * back into a game is two taps at every size. (No sentence under the heading and no mic strip:
-   * the bar has the mic.)
+   * Game Choice (order C, user, 2026-12-05): who's here, the games three across (those still being
+   * built below the rest, under Under construction), the card for the one you're looking at, and
+   * the Play strip held up at the bottom of the screen, so getting back into a game is two taps at
+   * every size. (No sentence under the heading and no mic strip: the bar has the mic.)
    */
   private choiceHtml() {
     const shown = this.shown();
     const here = this.here();
-    let html = '<h1 class="pc-h2">Your table</h1>' + this.hereHtml();
+    const games = pickable();
     // A game for fewer people than are here can't be picked, and says so (user, 2026-11-25: up to
     // six at a table, for Jigsaw).
-    html += '<h2 class="pc-h3">Games</h2><div class="pc-choices lobby-games" data-key="games">';
-    for (const g of pickable()) html += gameTileHtml(g.id, g.id === shown, here > g.maxPeople);
-    return html + '</div>' + gameCardHtml(shown) + playStripHtml(shown);
+    const tiles = (list: typeof games) => list.map((g) => gameTileHtml(g.id, g.id === shown, here > g.maxPeople));
+    let html = '<h1 class="pc-h2">Your table</h1>' + this.hereHtml();
+    html += '<h2 class="pc-h3">Games</h2>' + gameTilesHtml(tiles(games.filter((g) => !g.underConstruction)), tiles(games.filter((g) => g.underConstruction)));
+    return html + gameCardHtml(shown) + playStripHtml(shown);
   }
 
   /**

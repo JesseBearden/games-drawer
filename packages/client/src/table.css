@@ -886,7 +886,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   /* Every row as tall as the tallest, so a name on two lines ("Three Thirteen" on a phone)
      doesn't make its row taller than the rest; each tile centres its icon and name (user,
-     2026-12-07). */
+     2026-12-07). With games under Under construction, gameTilesHtml sets the rows instead, the
+     same way. */
   grid-auto-rows: 1fr;
   gap: 10px;
 }
@@ -922,6 +923,24 @@
     transform: translateY(-2px);
     box-shadow: var(--lift-2);
   }
+}
+/* Over the games still being built (user, 2026-12-07, from pictures): a line cut into the felt,
+   then a small heading, Strong rather than a section's Subheading, as it's a group inside Games.
+   Each takes a row of the tiles' grid, across (gameTilesHtml), and the margins add to its 10 px
+   gaps: 24 above the line, 16 either side of the heading, as between the page's own parts. */
+.lobby-cut {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin: 14px 0 0;
+  border: 0;
+  border-radius: var(--corner-round);
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: var(--cut-line);
+}
+.pc-h3.lobby-sub {
+  grid-column: 1 / -1;
+  margin: 6px 0;
+  font-size: var(--type-strong);
 }
 
 /* The card for the game you're looking at: white felt lying flat (it isn't a button), with the

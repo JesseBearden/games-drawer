@@ -33,7 +33,7 @@ import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
-import { CHANGE_GAME_HTML, gameCardHtml, gameTileHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
+import { CHANGE_GAME_HTML, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
 import { GAME_RULES } from './gameRules';
 import { colorCss, escapeHtml } from './html';
 
@@ -747,17 +747,18 @@ GROUPS.push(
     specs: [
       {
         title: 'Game tiles: plain, shown and not available',
-        about: 'The icon over the name, centred. The one you’re looking at is lifted, with a cobalt tick (yours alone: nobody else’s screen changes). With more people here than a game takes, its tile lies flat and faded, with “Up to 4”. A game still being built says so.',
-        from: 'Built by gameTileHtml() in lobby.ts.',
+        about: 'The icon over the name, centred. The one you’re looking at is lifted, with a cobalt tick (yours alone: nobody else’s screen changes). With more people here than a game takes, its tile lies flat and faded, with “Up to 4”. Games still being built sit below the rest, under a line cut into the felt and a small heading, Under construction.',
+        from: 'Built by gameTileHtml() and gameTilesHtml() in lobby.ts.',
         stage: 'paper-paper',
         wide: true,
-        html: `<div class="lobby-paper"><div class="pc-choices lobby-games">${gameTileHtml('jigsaw', false, false)}${gameTileHtml('dominoes', true, false)}${gameTileHtml('hearts', false, true)}${gameTileHtml('threethirteen', false, false)}${gameTileHtml('mahjong', false, false)}${gameTileHtml('river', false, false)}</div></div>`,
+        html: `<div class="lobby-paper">${gameTilesHtml([gameTileHtml('jigsaw', false, false), gameTileHtml('dominoes', true, false), gameTileHtml('hearts', false, true), gameTileHtml('threethirteen', false, false)], [gameTileHtml('mahjong', false, false), gameTileHtml('river', false, false)])}</div>`,
         parts: [
           { label: 'Plain', sel: '.pc-choice:not(.is-picked):not(.is-locked)', text: [['Name', 'span']], corner: '' },
           { label: 'Shown', sel: '.pc-choice.is-picked', text: [['Name', 'span']], corner: '' },
           { label: 'The tick', sel: '.pc-choice.is-picked', corner: '::after' },
           { label: 'Not available', sel: '.pc-choice.is-locked', text: [['Name', 'span'], ['Up to 4', 'small']], corner: '' },
-          { label: 'Work in Progress', sel: '.pc-choice[data-game="river"]', text: [['Name', 'span'], ['Note', 'small']], corner: '' },
+          { label: 'The cut line', sel: '.lobby-cut', corner: '' },
+          { label: 'Under construction', sel: '.lobby-sub', text: [['Words', '']], corner: '' },
         ],
       },
       {
@@ -1324,7 +1325,7 @@ function pageHtml() {
     <section id="heights">
       <h2 class="ds-h2">Heights and the shadow</h2>
       <p class="ds-p">Light comes from above, so shadows fall downward. A piece sits at one of five heights; only buttons stand up off the table, so you can tell what to tap. Boxes you type into are cut into the felt instead, so their shadow falls inside.</p>
-      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li></ul>
+      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li><li><b>Cut line</b> (<span class="ds-code">--cut-line</span>): a line between two groups (Game Choice, over Under construction).</li></ul>
       <h3 class="ds-h3">On cream felt</h3>
       ${heightsHtml('paper-paper')}
       <h3 class="ds-h3">On the green card table</h3>
