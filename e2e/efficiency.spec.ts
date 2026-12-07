@@ -104,15 +104,19 @@ test('a held piece’s shadow is blurred once as it’s picked up, not on every 
     } as typeof proto.drawImage;
   });
   // The middle of any loose piece: a spot that's opaque all round (the table and frame aren't).
-  const spot = await page.locator('.pz-canvas').evaluate((c: HTMLCanvasElement) => {
-    const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
-    const k = c.width / c.clientWidth;
-    const solid = (x: number, y: number) => data[(y * c.width + x) * 4 + 3] === 255;
-    for (let y = 90; y < c.height - 120; y += 5) {
-      for (let x = 20; x < c.width - 20; x += 5) if (solid(x, y) && solid(x - 6, y) && solid(x + 6, y) && solid(x, y - 6) && solid(x, y + 6)) return { x: x / k, y: y / k };
-    }
-    return null;
-  });
+  const findSpot = () =>
+    page.locator('.pz-canvas').evaluate((c: HTMLCanvasElement) => {
+      const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+      const k = c.width / c.clientWidth;
+      const solid = (x: number, y: number) => data[(y * c.width + x) * 4 + 3] === 255;
+      for (let y = 90; y < c.height - 120; y += 5) {
+        for (let x = 20; x < c.width - 20; x += 5) if (solid(x, y) && solid(x - 6, y) && solid(x + 6, y) && solid(x, y - 6) && solid(x, y + 6)) return { x: x / k, y: y / k };
+      }
+      return null;
+    });
+  // (Under a full test run the pieces can take a moment to be drawn.)
+  await expect.poll(findSpot, { timeout: 10_000 }).not.toBeNull();
+  const spot = await findSpot();
   expect(spot).not.toBeNull();
   const box = (await page.locator('.pz-canvas').boundingBox())!;
   const at = { x: box.x + spot!.x, y: box.y + spot!.y };
