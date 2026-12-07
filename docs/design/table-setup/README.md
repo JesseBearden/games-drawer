@@ -43,7 +43,8 @@ Where the second mock (7a) is out of date:
 1. **Start a table.** Asks for a name and the mic, as today. Skipped when the name is already known:
    straight to Game Choice with the mic off. **Built 2026-12-05** (if starting fails, the page shows
    after all, with the reason). The join page (an invite link) stays even with a known
-   name, because it names who's at the table before you join (my reading; asked 2026-12-05).
+   name, because it names who's at the table before you join (user, 2026-12-06: "Keep the join
+   page").
 2. **Game Choice** (on screen: "Your table"). The only page with the clip.
    - From the top (order "C", user, 2026-12-05): the bar, the heading, the name tags ending in the
      + tag. "Games": compact tiles, three across, the tapped one marked with a check. Then one clip
