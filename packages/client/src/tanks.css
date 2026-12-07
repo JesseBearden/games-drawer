@@ -5,6 +5,16 @@
  * #game so they win over styles.css.
  */
 
+/* The strip under the bar's tabs is the sky, not the grey mat (user, 2026-12-06): the same felt,
+   colour and wash renderer.ts paints the sky with, lined up with the battlefield's top edge
+   (which sits the bar's height down) so there's no seam. */
+#game[data-view='tanks'] {
+  --fc: #a3bfd9;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.12)),
+    #a3bfd9 url('/art/felt/air.webp') 0 calc(-48px - var(--safe-t)) / var(--paper-size);
+}
+
 #game .tank-view {
   color: var(--ink);
   font-family: var(--font);
