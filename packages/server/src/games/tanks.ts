@@ -75,12 +75,60 @@ export class TanksGame implements ServerGame {
 
   // ------------------------------------------------------------------ seats
 
-  addPlayer(m: Member): boolean {
+  addPlayer(m: Member, _seat?: number, was?: string): boolean {
     if (this.seats.has(m.session)) return true;
-    this.freeNameFromBots(m.name);
-    if (!this.seatNewcomer(m)) return false;
+    const kept = this.kept;
+    this.kept = null;
+    if (kept && kept.session === was && this.world.tanks.has(kept.tank)) this.giveBack(m, kept.tank);
+    else {
+      if (kept) this.letGo(kept.tank);
+      this.freeNameFromBots(m.name);
+      if (!this.seatNewcomer(m)) return false;
+    }
     this.rebalanceBots();
     return true;
+  }
+
+  /**
+   * A tank kept for someone coming back in a new tab (removePlayer with comingBack), until the
+   * room adds them on their new session (addPlayer's `was`).
+   */
+  private kept: { session: string; tank: number } | null = null;
+
+  /**
+   * Someone back in a new tab drives the tank they left, just as it is (user, 2026-12-07: "give
+   * them back their old tank at whatever level / status it was"): its level, kills, lives, shield
+   * and perks, and its place, on the ground, under the helicopter, under its parachute, or knocked
+   * out and waiting for the helicopter like anyone else.
+   */
+  private giveBack(m: Member, id: number) {
+    const t = this.world.tanks.get(id)!;
+    this.seats.set(m.session, id);
+    this.world.setController(id, m.conn ? 'human' : 'bot');
+    t.name = m.name;
+    this.wearColour(t, m.color);
+    t.infoDirty = true;
+    this.freeNameFromBots(m.name);
+  }
+
+  /** A tank nobody drives any more becomes an ordinary bot (rebalanceBots may then take it away). */
+  private letGo(id: number) {
+    const t = this.world.tanks.get(id);
+    if (!t) return;
+    // It would otherwise sit there, undriven, under their name.
+    this.world.setController(t.id, 'bot');
+    t.name = this.botName();
+    t.infoDirty = true;
+  }
+
+  /** People keep their room colour in every game; a bot wearing it changes. */
+  private wearColour(t: Tank, color: number) {
+    t.color = color;
+    for (const other of this.world.tanks.values()) {
+      if (other === t || other.color !== color) continue;
+      other.color = this.world.freeColor();
+      other.infoDirty = true;
+    }
   }
 
   reconnect(m: Member): boolean {
@@ -108,19 +156,20 @@ export class TanksGame implements ServerGame {
     return 'A bot is driving their tank.';
   }
 
-  removePlayer(m: Member) {
+  removePlayer(m: Member, opts?: { comingBack?: boolean }) {
     const id = this.seats.get(m.session);
     this.seats.delete(m.session);
     this.lastResync.delete(m.session);
-    const t = id !== undefined ? this.world.tanks.get(id) : undefined;
-    if (t) {
-      // Their tank becomes an ordinary bot (it would otherwise sit there, undriven, under their
-      // name). rebalanceBots then removes it if the room has more tanks than it needs.
-      this.world.setController(t.id, 'bot');
-      t.name = this.botName();
-      t.infoDirty = true;
+    if (id !== undefined && this.world.tanks.has(id) && opts?.comingBack) {
+      // The same person in a new tab: their tank waits, as it is, for addPlayer (still bot-driven,
+      // as it was while they were away). Anything kept before and never claimed is let go.
+      if (this.kept) this.letGo(this.kept.tank);
+      this.kept = { session: m.session, tank: id };
+      return;
     }
-    if (id !== undefined) this.markInfo(id);
+    // Their tank becomes an ordinary bot; rebalanceBots then removes it if the room has more tanks
+    // than it needs.
+    if (id !== undefined) this.letGo(id);
     this.rebalanceBots();
   }
 
@@ -176,13 +225,8 @@ export class TanksGame implements ServerGame {
     } else {
       return false;
     }
-    // People keep their room colour in every game; a bot wearing it changes.
-    const clash = [...w.tanks.values()].filter((t) => t.color === m.color);
     const t = w.addTank({ id, name: m.name, controller: m.conn ? 'human' : 'bot', color: m.color });
-    for (const other of clash) {
-      other.color = w.freeColor();
-      other.infoDirty = true;
-    }
+    this.wearColour(t, m.color);
     this.seats.set(m.session, t.id);
     return true;
   }
@@ -303,6 +347,12 @@ export class TanksGame implements ServerGame {
 
   step() {
     const w = this.world;
+    // A tank kept for someone coming back (removePlayer) that nobody claimed.
+    if (this.kept) {
+      this.letGo(this.kept.tank);
+      this.kept = null;
+      this.rebalanceBots();
+    }
     const events = w.step();
     if (events.length) {
       this.pending.push(...events);
@@ -349,6 +399,7 @@ export class TanksGame implements ServerGame {
 
   dispose() {
     this.seats.clear();
+    this.kept = null;
   }
 
   stats() {

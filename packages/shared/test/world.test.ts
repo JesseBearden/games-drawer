@@ -3,7 +3,7 @@ import { lethalFallDistance } from '../src/config';
 import { PERK_LEVEL, spreadReady } from '../src/progression';
 import type { GameEvent } from '../src/types';
 import { World } from '../src/world';
-import { addPlaced, cfg, dropShellAt, flatWorld, runTicks, terrainFrom } from './helpers';
+import { addPlaced, cfg, dropShellAt, flatWorld, runTicks, terrainFrom, untilCarried } from './helpers';
 
 function ofType<T extends GameEvent['type']>(events: GameEvent[], type: T) {
   return events.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
@@ -13,7 +13,7 @@ describe('helicopter drops', () => {
   it('spawns on a helicopter, drops on request, parachutes, settles with protection', () => {
     const w = flatWorld(800);
     const t = w.addTank({ name: 'A', controller: 'human' });
-    w.step();
+    untilCarried(w, t);
     expect(t.phase).toBe('carried');
     runTicks(w, 30);
     expect(w.requestDrop(t.id)).toBe(true);
@@ -39,6 +39,7 @@ describe('helicopter drops', () => {
     const w = flatWorld(800);
     const shooter = addPlaced(w, 'Shooter', 200);
     const passenger = w.addTank({ name: 'P', controller: 'human' });
+    untilCarried(w, passenger);
     runTicks(w, 40);
     const heli = w.helis.find((h) => h.tankId === passenger.id)!;
     expect(heli.carrying).toBe(true);
@@ -50,6 +51,84 @@ describe('helicopter drops', () => {
     expect(shooter.kills).toBe(1);
     expect(shooter.level).toBe(1);
     expect(w.helis.some((h) => h.id === heli.id)).toBe(false);
+  });
+});
+
+describe('tanks starting together come in spread out (user, 2026-12-07)', () => {
+  /** Run until every tank has come in, noting each helicopter's tick, side and height. */
+  function arrivals(w: World, n: number) {
+    const seen: { tick: number; dir: number; y: number }[] = [];
+    const known = new Set<number>();
+    for (let i = 0; i < 300 && seen.length < n; i++) {
+      w.step();
+      for (const h of w.helis) {
+        if (known.has(h.id)) continue;
+        known.add(h.id);
+        seen.push({ tick: w.tick, dir: h.dir, y: h.y });
+      }
+    }
+    return seen;
+  }
+  const four = (seed: number) => {
+    const w = new World({ cfg, seed, wind: 0, terrain: terrainFrom(() => 800) });
+    for (const name of ['A', 'B', 'C', 'D']) w.addTank({ name, controller: 'bot' });
+    return w;
+  };
+
+  it('each after its own short wait, from both sides, never two on a side moments apart, all in quickly', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const w = four(seed);
+      const start = w.tick;
+      const came = arrivals(w, 4);
+      expect(came).toHaveLength(4);
+      // Everyone is in within about a second and a quarter.
+      expect(Math.max(...came.map((c) => c.tick - start))).toBeLessThanOrEqual(cfg.heliStaggerTicks + cfg.heliGapTicks + 1);
+      for (const dir of [1, -1]) {
+        const ticks = came.filter((c) => c.dir === dir).map((c) => c.tick);
+        for (let i = 1; i < ticks.length; i++) expect(ticks[i] - ticks[i - 1]).toBeGreaterThanOrEqual(cfg.heliGapTicks);
+      }
+      // Not all at once: four helicopters never come in on the same tick.
+      expect(new Set(came.map((c) => c.tick)).size).toBeGreaterThan(1);
+      for (const c of came) {
+        expect(c.y).toBeGreaterThanOrEqual(cfg.heliAltitude - cfg.heliAltitudeJitter);
+        expect(c.y).toBeLessThanOrEqual(cfg.heliAltitude + cfg.heliAltitudeJitter);
+      }
+    }
+  });
+
+  it('come from both sides, ones on the same side at heights you can tell apart', () => {
+    let bothSides = 0;
+    let gaps = 0;
+    let pairs = 0;
+    const runs = 40;
+    for (let seed = 1; seed <= runs; seed++) {
+      const came = arrivals(four(seed), 4);
+      if (new Set(came.map((c) => c.dir)).size === 2) bothSides++;
+      for (const dir of [1, -1]) {
+        const ys = came.filter((c) => c.dir === dir).map((c) => c.y).sort((a, b) => a - b);
+        if (ys.length < 2) continue;
+        gaps += Math.min(...ys.slice(1).map((y, i) => y - ys[i]));
+        pairs++;
+      }
+    }
+    // Two at once always go to opposite sides, so all four on one side is rare.
+    expect(bothSides).toBeGreaterThanOrEqual(runs * 0.9);
+    // The best of a few heights: on average well apart (two random heights in 80 would be about 27).
+    expect(gaps / pairs).toBeGreaterThan(35);
+  });
+
+  it('a new battlefield after a win brings everyone in the same way, after half a second', () => {
+    const w = flatWorld(800, { winCelebrationTicks: 30 });
+    const tanks = ['A', 'B', 'C', 'D'].map((n, i) => addPlaced(w, n, 200 + i * 400));
+    tanks[0].level = w.cfg.winLevel - 1;
+    w.killTank(tanks[1], 'direct', tanks[0].id, null);
+    for (let i = 0; i < 60 && w.match.state === 'won'; i++) w.step();
+    expect(w.match.state).toBe('playing');
+    const nukedAt = w.tick;
+    const came = arrivals(w, 4);
+    expect(came).toHaveLength(4);
+    expect(Math.min(...came.map((c) => c.tick - nukedAt))).toBeGreaterThanOrEqual(30);
+    expect(Math.max(...came.map((c) => c.tick - nukedAt))).toBeLessThanOrEqual(30 + cfg.heliStaggerTicks + cfg.heliGapTicks + 1);
   });
 });
 
@@ -227,7 +306,7 @@ describe('driving and dropping', () => {
     const w = flatWorld(800);
     const sitter = addPlaced(w, 'Sitter', 900);
     const t = w.addTank({ name: 'Dropper', controller: 'human' });
-    w.step();
+    untilCarried(w, t);
     // Fly the helicopter to just above the sitter, then drop.
     const heli = w.helis.find((h) => h.tankId === t.id)!;
     heli.x = 900;

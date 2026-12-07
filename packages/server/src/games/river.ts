@@ -142,8 +142,18 @@ export class RiverGame implements ServerGame {
    * the number it picked; with no computers they get a boat of their own while there's one free,
    * and otherwise watch until a boat frees up.
    */
-  addPlayer(m: Member): boolean {
+  addPlayer(m: Member, _seat?: number, was?: string): boolean {
     if (this.boats.has(m.session)) return true;
+    const kept = this.kept;
+    this.kept = null;
+    if (kept && kept.session === was && this.world.boats.has(kept.boat)) {
+      // Back in a new tab: their own boat, where it is, with their score, best, clock and run
+      // (user, 2026-12-07), not a fresh scoreboard.
+      this.boats.set(m.session, kept.boat);
+      this.recolourBots();
+      return true;
+    }
+    if (kept) this.sink(kept.boat);
     const boats = this.boats.size + this.bots.size;
     const bot = boats >= this.wanted ? this.botToReplace() : undefined;
     if (bot !== undefined) {
@@ -188,10 +198,26 @@ export class RiverGame implements ServerGame {
     return 'Their boat waits for them.';
   }
 
-  removePlayer(m: Member) {
+  /**
+   * removePlayer({ comingBack }): the boat of someone coming back in a new tab, kept on the river
+   * with its scoreboard until the room adds them on their new session (addPlayer's `was`).
+   */
+  private kept: { session: string; boat: number } | null = null;
+
+  removePlayer(m: Member, opts?: { comingBack?: boolean }) {
     const id = this.boats.get(m.session);
     if (id === undefined) return;
     this.boats.delete(m.session);
+    if (opts?.comingBack) {
+      if (this.kept) this.sink(this.kept.boat);
+      this.kept = { session: m.session, boat: id };
+      return;
+    }
+    this.sink(id);
+  }
+
+  /** A boat nobody is in leaves the river, scoreboard and all. */
+  private sink(id: number) {
     this.world.removeBoat(id);
     this.scores.delete(id);
   }
@@ -210,10 +236,8 @@ export class RiverGame implements ServerGame {
         const o = this.host.member(gone);
         if (o) this.removePlayer(o);
         else {
-          const id = this.boats.get(gone)!;
+          this.sink(this.boats.get(gone)!);
           this.boats.delete(gone);
-          this.world.removeBoat(id);
-          this.scores.delete(id);
         }
       }
       this.addPlayer(m);
@@ -312,6 +336,11 @@ export class RiverGame implements ServerGame {
   // ------------------------------------------------------------------ time
 
   step() {
+    // A boat kept for someone coming back (removePlayer) that nobody claimed.
+    if (this.kept) {
+      this.sink(this.kept.boat);
+      this.kept = null;
+    }
     const now = this.host.now();
     const dtMs = Math.max(0, Math.min(250, now - this.lastStep));
     this.lastStep = now;
@@ -399,6 +428,7 @@ export class RiverGame implements ServerGame {
   }
 
   dispose() {
+    this.kept = null;
     this.boats.clear();
     this.bots.clear();
     this.scores.clear();

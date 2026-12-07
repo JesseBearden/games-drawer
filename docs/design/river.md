@@ -28,6 +28,9 @@ own, including the places where it departs from the shared rules on purpose.
   another boat is nearer to and after. Measured over 30 three-minute rounds against three of
   them: someone choosing within 1.3 seconds, or within 3, won every one; someone taking 2.5 to 5
   seconds won 10 (their median end score about 25; now and then one gets lucky into thousands).
+- **Back in a new tab** (user, 2026-12-07), as in Tanks: someone who comes back to the table in
+  a new tab (or after a reload) gets their own boat back where it was, with their score, best,
+  run and clock as they were. Leaving the table gives it up.
 - **Green felt under the bar's tabs** (user, 2026-12-05): the river's grass bank, not the grey mat.
 - **The water** is two named felts, river (the shallows) and deep (the channel down the middle).
 - **Everyone's colour is their own felt** (`felts.ts`, user 2026-12-06), the same as their name

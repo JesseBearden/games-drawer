@@ -22,6 +22,12 @@ export class Camera {
   zoomIndex = 0;
   /** Screen pixels on the right that the battlefield is framed clear of (whole-battlefield view). */
   coverRight = 0;
+  /**
+   * While you ride in: where your level number is (world y) and how far down the screen it must
+   * show (pixels), so your mark is never under the buttons along the top or off the top of the
+   * screen (user, 2026-12-07: never under Messages). The whole-battlefield view shows more sky for it.
+   */
+  mark: { y: number; px: number } | null = null;
   private initialised = false;
 
   constructor(private cfg: GameConfig) {}
@@ -79,6 +85,9 @@ export class Camera {
       const band = this.wholeBand(deepest, highest);
       const usableW = Math.max(100, vw - rightInset);
       scale = Math.min(usableW / W, Math.max(100, usableH - topInset) / (band.bottom - band.top));
+      // Riding in: a little more sky, if that's what it takes to show your mark below the buttons.
+      const m = this.mark;
+      if (m && usableH > m.px && band.bottom > m.y) scale = Math.min(scale, (usableH - m.px) / (band.bottom - m.y));
       x = -Math.max(0, usableW / scale - W) / 2;
       y = band.bottom - usableH / scale;
     } else {

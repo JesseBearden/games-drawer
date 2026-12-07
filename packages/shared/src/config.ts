@@ -69,6 +69,15 @@ export interface GameConfig {
   heliAltitude: number;
   /** Each pass flies at heliAltitude plus or minus up to this much. */
   heliAltitudeJitter: number;
+  /**
+   * Tanks starting a battlefield together (the game starting, a new one after a win) each wait
+   * their own random delay of up to this many ticks for their helicopter, so they come in spread
+   * out rather than hanging in one stack (user, 2026-12-07: "Not a long delay as we want to get to
+   * the action quickly").
+   */
+  heliStaggerTicks: number;
+  /** Helicopters coming in on the same side are at least this many ticks apart (the other side may be sooner). */
+  heliGapTicks: number;
   /** Auto-drop when this fraction of the pass is done. */
   autoDropAt: number;
   parachuteSpeed: number;
@@ -160,8 +169,14 @@ export const DEFAULT_CONFIG: GameConfig = {
   maxOverhangRatio: 0,
 
   heliSpeed: 170,
-  heliAltitude: 75,
-  heliAltitudeJitter: 30,
+  // 45 to 125: as high as before, and a little lower, so helicopters in the air together fly at
+  // heights you can tell apart (user, 2026-12-07). The lowest tank still hangs well clear of the
+  // highest hill a battlefield can have (300).
+  heliAltitude: 85,
+  heliAltitudeJitter: 40,
+  // Everyone in within about 1.3 s; two on one side about 100 apart, clear of each other on a phone.
+  heliStaggerTicks: 40,
+  heliGapTicks: 36,
   autoDropAt: 0.9,
   parachuteSpeed: 160,
   dropSpacing: 200,

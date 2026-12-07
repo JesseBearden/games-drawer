@@ -234,6 +234,55 @@ describe('coming back in a new tab while someone watches (review 2026-11-25)', (
   }
 });
 
+describe('coming back in a new tab to a game without seats (user, 2026-12-07)', () => {
+  /** Jesse and Mom (on her phone) at a table; Mom's page drops and she opens the link again in a new tab. */
+  function table2() {
+    const t = table();
+    const device = 'd'.repeat(32);
+    const joinOn = (session: string, name: string, deviceId?: string) => {
+      const c = conn();
+      c.onStaging = true;
+      const r = t.room.join(c, session, name, 'phone', deviceId);
+      if (!r.ok) throw new Error(r.code);
+      t.room.sendWelcome(session, r);
+    };
+    joinOn('jesse', 'Jesse');
+    joinOn('mom', 'Mom', device);
+    const newTab = () => {
+      t.room.disconnect('mom', null, 'closed');
+      t.clock.now += 3_000;
+      joinOn('mom-2', 'Mom', device);
+    };
+    return { ...t, newTab };
+  }
+
+  it('Tanks: her own tank, at its level, kills and lives', () => {
+    const t = table2();
+    t.start('tanks');
+    const tanks = t.room.tanks!;
+    const id = tanks.tankIdOf('mom')!;
+    Object.assign(tanks.world.tanks.get(id)!, { level: 6, kills: 5, deaths: 2 });
+    t.newTab();
+    expect(tanks.tankIdOf('mom-2')).toBe(id);
+    expect(tanks.world.tanks.get(id)).toMatchObject({ level: 6, kills: 5, deaths: 2, name: 'Mom', controller: 'human' });
+    expect(tanks.world.tanks.size).toBe(4);
+  });
+
+  it('River Game: her own boat and score', () => {
+    const t = table2();
+    t.start('river');
+    const game = t.room.game as RiverGame;
+    const boats = (game as unknown as { boats: Map<string, number> }).boats;
+    const scores = (game as unknown as { scores: Map<number, { score: number; best: number }> }).scores;
+    const boat = boats.get('mom')!;
+    Object.assign(scores.get(boat)!, { score: 9, best: 14 });
+    t.newTab();
+    expect(boats.get('mom-2')).toBe(boat);
+    expect(scores.get(boat)).toMatchObject({ score: 9, best: 14 });
+    expect(game.world.boats.size).toBe(2);
+  });
+});
+
 describe('two players sit across, whichever seat was picked (review 2026-11-25)', () => {
   for (const [picked, across] of [
     [1, [1, 3]],

@@ -324,3 +324,77 @@ describe('River Game against the computer (user, 2026-12-06)', () => {
     expect(ROBOT_NAMES).toContain(now.name);
   });
 });
+
+describe('River Game: coming back in a new tab (user, 2026-12-07)', () => {
+  /** Sam's page drops and he opens the link again in a new tab: the room takes him off and adds him again. */
+  function newTab(t: ReturnType<typeof table>) {
+    const old = t.members[1];
+    t.game.disconnect(old);
+    t.step(30);
+    t.members.splice(1, 1);
+    t.game.removePlayer(old, { comingBack: true });
+    const back: Member = { ...old, session: 'session-sam-2', pid: 'pid-sam-2', alias: 'a-sam-2' };
+    t.members.push(back);
+    expect(t.game.addPlayer(back, undefined, old.session)).toBe(true);
+    return back;
+  }
+  const scoreOf = (t: ReturnType<typeof table>, boat: number) => (t.game as unknown as { scores: Map<number, RiverScore> }).scores.get(boat)!;
+
+  it('keeps his boat, where it is, and his score, best, clock and run', () => {
+    const t = table(['Liz', 'Sam']);
+    t.step(60);
+    const s = scoreOf(t, 1);
+    Object.assign(s, { score: 7, best: 12, clockMs: 21_000, bestClockMs: 40_000, last: 3, streak: 2, runStart: 1_000_500, lastScoredAt: 1_000_900, runs: 2 });
+    const boat = t.game.world.boats.get(1)!;
+    const back = newTab(t);
+    const where = { x: boat.x, y: boat.y };
+    t.game.sendInit(back);
+    const init = t.sent.at(-1)!.msg as Extract<RiverServerMessage, { t: 'rv-init' }>;
+    expect(init.boat).toBe(1);
+    expect(t.game.world.boats.size).toBe(2);
+    expect(t.game.world.boats.get(1)).toBe(boat);
+    expect(init.boats.find((b) => b[0] === 1)).toBeDefined();
+    expect(boat).toMatchObject(where);
+    expect(scoreOf(t, 1)).toBe(s);
+    expect(s).toMatchObject({ score: 7, best: 12, last: 3, streak: 2, runs: 2 });
+    expect(init.players.find((p) => p.boat === 1)).toMatchObject({ name: 'Sam', alias: 'a-sam-2', score: 7, best: 12, away: false });
+    // He paddles it from his new tab.
+    t.game.handle(back, { t: 'rv-go', x: 900, y: 300, obj: null });
+    expect(t.game.world.boats.get(1)!.holding).toBe(false);
+  });
+
+  it('a boat taken over from a computer comes back too, and no computer takes his place meanwhile', () => {
+    const t = table(['Liz'], { players: 3 });
+    t.step(60);
+    const sam: Member = { session: 'session-sam', pid: 'pid-sam', alias: 'a-sam', name: 'Sam', color: 7, device: 'phone', conn: { send() {}, close() {} }, awaySince: null };
+    t.members.push(sam);
+    t.game.addPlayer(sam);
+    const boatOf = (s: string) => (t.game as unknown as { boats: Map<string, number> }).boats.get(s);
+    const boat = boatOf('session-sam')!;
+    scoreOf(t, boat).score = 4;
+    const computers = () => (t.game as unknown as { bots: Map<number, unknown> }).bots.size;
+    const before = computers();
+    newTab(t);
+    expect(boatOf('session-sam-2')).toBe(boat);
+    expect(scoreOf(t, boat).score).toBe(4);
+    expect(computers()).toBe(before);
+    expect(t.game.world.boats.size).toBe(3);
+  });
+
+  it('nobody claiming it, or leaving for good: the boat and its score go', () => {
+    const t = table(['Liz', 'Sam']);
+    t.step(10);
+    const old = t.members[1];
+    t.members.splice(1, 1);
+    t.game.removePlayer(old, { comingBack: true });
+    t.step(1);
+    expect(t.game.world.boats.has(1)).toBe(false);
+    // Someone joining afterwards starts from zero, as before.
+    const back: Member = { ...old, session: 'session-sam-2' };
+    t.members.push(back);
+    t.game.addPlayer(back, undefined, old.session);
+    t.game.sendInit(back);
+    const init = t.sent.at(-1)!.msg as Extract<RiverServerMessage, { t: 'rv-init' }>;
+    expect(init.players.find((p) => p.boat === init.boat)).toMatchObject({ score: 0, best: 0 });
+  });
+});

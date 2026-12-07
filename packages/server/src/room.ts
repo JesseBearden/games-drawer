@@ -580,7 +580,8 @@ export class Room {
       dropped: null,
     };
     this.players.set(session, p);
-    if (this.game && !this.game.addPlayer(p, oldSeat)) {
+    // (Back in a new tab: a game without seats hands over what it kept for their old session.)
+    if (this.game && !this.game.addPlayer(p, oldSeat, old?.session)) {
       this.players.delete(session);
       return { ok: false, code: 'room-full', message: 'Room is full.' };
     }

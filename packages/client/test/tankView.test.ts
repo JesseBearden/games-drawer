@@ -119,10 +119,13 @@ describe('the Tanks screen', () => {
     view.showNote('Liz is here.');
     view.showNote('Your mic is on.'); // already showing: not again
     expect([el('status').hidden, el('status').innerHTML]).toEqual([false, 'Your mic is on.']);
+    // While one shows it spans the top row, and the lives tag and the wind step aside (tanks.css).
+    expect(el('tank-view').classes.has('noting')).toBe(true);
     vi.advanceTimersByTime(2200);
     expect(el('status').innerHTML).toBe('Liz is here.');
     vi.advanceTimersByTime(2200);
     expect(el('status').hidden).toBe(true);
+    expect(el('tank-view').classes.has('noting')).toBe(false);
     view.dispose();
   });
 

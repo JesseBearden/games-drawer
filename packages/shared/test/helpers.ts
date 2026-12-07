@@ -57,6 +57,14 @@ export function dropShellAt(world: World, owner: number, x: number, y: number) {
   if (o) o.shellsInFlight++;
 }
 
+/** Step until this tank hangs under its helicopter (it waits its own short delay first: World.entrySide). */
+export function untilCarried(world: World, t: Tank) {
+  const events = [];
+  for (let i = 0; i < 200 && t.phase !== 'carried'; i++) events.push(...world.step());
+  if (t.phase !== 'carried') throw new Error(`${t.name} never got on a helicopter`);
+  return events;
+}
+
 export function runTicks(world: World, n: number) {
   const events = [];
   for (let i = 0; i < n; i++) events.push(...world.step());

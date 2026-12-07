@@ -182,6 +182,16 @@
 #game .status {
   font: 800 1rem var(--font);
 }
+/* A computer's window from 500 px (narrower shows the card, below) to 639: centred, "Press any key
+   to drop" would lie on the lives tag, so it sits at the right, above the knock-out notes
+   (user, 2026-12-07). */
+@media (min-width: 500px) and (max-width: 639px) {
+  #game:not(.phone):not(.compact) .tank-view .status {
+    left: auto;
+    right: calc(14px + var(--safe-r));
+    transform: none;
+  }
+}
 
 .feed {
   position: absolute;
@@ -348,12 +358,13 @@
 
 /* A computer's window too narrow for the strip of controls on one row (it fits down to about
    470 px): a card over the dimmed game says so, like the one asking a phone to turn sideways
-   (user, 2026-12-06: "Can you not set a min width on a computer for this view?"). Touch screens
-   never show it. */
+   (user, 2026-12-06: "Can you not set a min width on a computer for this view?"). From 500 px
+   (user, 2026-12-07; it was 480): narrower, laid out as a phone (.compact), "Press any key to
+   drop" lay on the level line. Touch screens never show it. */
 .narrow {
   display: none;
 }
-@media (pointer: fine) and (max-width: 479px) {
+@media (pointer: fine) and (max-width: 499px) {
   .narrow {
     display: grid;
   }
@@ -425,7 +436,7 @@
   color: var(--ink-soft);
 }
 #game .scores .me td {
-  background: rgb(255 203 45 / 0.35);
+  background: color-mix(in oklab, var(--sunflower) 35%, transparent);
 }
 #game .scores .dot {
   box-shadow: 0 0 0 2px var(--paper), 0 1px 2px rgb(var(--shade) / 0.4);
@@ -502,6 +513,25 @@
   }
   #game:is(.phone, .compact) .tank-view .status.note {
     font-weight: 800;
+  }
+  /* A message, though, spans the whole top row between the mic tab and Messages for its few
+     seconds, on one line ending in "…" (user, 2026-12-07: a long one took two lines in the gap and
+     covered the level line). The lives tag and the wind step aside under it, and are back as
+     before when it's gone. */
+  #game:is(.phone, .compact) .tank-view .status.note {
+    left: calc(10px + var(--safe-l) + var(--mic-w, 150px) + 8px);
+    right: calc(10px + var(--safe-r) + 64px + 8px + 64px + 8px);
+    width: auto;
+    max-width: none;
+    transform: none;
+    font-size: var(--type-note);
+    line-height: 19px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #game:is(.phone, .compact) .tank-view.noting :is(.hud-top-left, .wind) {
+    visibility: hidden;
   }
   #game:is(.phone, .compact) .tank-view .feed {
     display: none;

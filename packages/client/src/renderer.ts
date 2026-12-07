@@ -11,6 +11,14 @@ export function nukeShake(t: number, lessMotion: boolean): number {
 
 const DEG = Math.PI / 180;
 
+/** How far above a tank its level number sits, in world units: higher under a helicopter or a parachute. */
+export function labelLift(phase: ClientTank['phase']): number {
+  return phase === 'chute' ? 78 : phase === 'carried' ? HELI_TANK_OFFSET + 26 : 34;
+}
+
+/** Screen pixels your chevron reaches above your level number's baseline (bobbing included). */
+export const MARK_HEIGHT = 31;
+
 /** Turret sprite pivot (dome centre, on the barrel's axis) in sprite pixels (scripts/felt-sprites.cjs prints it). */
 const TURRET_PIVOT = { x: 61, y: 29 };
 
@@ -253,7 +261,7 @@ export class Renderer {
           const grow = Math.min(1, t / 0.25);
           const size = e.r * (0.8 + 1.6 * grow) * (e.big ? 1.3 : 1);
           ctx.globalAlpha = Math.max(0, 1 - Math.max(0, t - 0.35) / 0.65);
-          ctx.fillStyle = 'rgba(255, 210, 90, 0.35)';
+          ctx.fillStyle = tint('sunflower', 0.35);
           ctx.beginPath();
           ctx.arc(e.x, e.y, e.r * (0.6 + grow * 0.5), 0, Math.PI * 2);
           ctx.fill();
@@ -296,7 +304,7 @@ export class Renderer {
         case 'shield': {
           const tank = g.tanks.get(e.tank);
           if (!tank) break;
-          ctx.strokeStyle = `rgba(16, 61, 182, ${0.8 * (1 - t)})`;
+          ctx.strokeStyle = tint('cobalt', 0.8 * (1 - t));
           ctx.lineWidth = 4 / S;
           ctx.beginPath();
           ctx.arc(tank.x, tank.y - 12, 28 + t * 10, 0, Math.PI * 2);
@@ -337,8 +345,7 @@ export class Renderer {
     for (const t of g.tanks.values()) {
       if (t.phase === 'dead') continue;
       // Carried tanks hang under the helicopter, so their label goes above it.
-      const labelOffset = t.phase === 'chute' ? 78 : t.phase === 'carried' ? HELI_TANK_OFFSET + 26 : 34;
-      const p = cam.toScreen({ x: t.x, y: t.y - labelOffset });
+      const p = cam.toScreen({ x: t.x, y: t.y - labelLift(t.phase) });
       const onScreen = p.x > -20 && p.x < vw + 20 && p.y > -20 && p.y < vh + 20;
       if (!onScreen) {
         this.drawOffscreen(t, p, vw, vh);
@@ -375,7 +382,7 @@ export class Renderer {
         // Bounty: ink on a sunflower edge.
         ctx.textAlign = 'left';
         ctx.lineWidth = 5;
-        ctx.strokeStyle = '#ffcb2d';
+        ctx.strokeStyle = named('sunflower');
         ctx.strokeText(tag, lx + lw / 2, p.y);
         ctx.fillStyle = named('ink');
         ctx.fillText(tag, lx + lw / 2, p.y);
@@ -388,7 +395,7 @@ export class Renderer {
           const h = 5 + 6 * Math.abs(Math.sin(now / 140 + i * 1.3));
           ctx.fillStyle = tint('table-words', 0.95);
           ctx.fillRect(bx + i * 4 - 1, p.y - labelSize * 0.4 - h / 2 - 1, 4, h + 2);
-          ctx.fillStyle = '#103db6';
+          ctx.fillStyle = named('cobalt');
           ctx.fillRect(bx + i * 4, p.y - labelSize * 0.4 - h / 2, 2.5, h);
         }
       }
@@ -404,7 +411,7 @@ export class Renderer {
         ctx.lineCap = 'round';
         ctx.stroke();
         ctx.lineWidth = 3.5;
-        ctx.strokeStyle = '#103db6';
+        ctx.strokeStyle = named('cobalt');
         ctx.stroke();
       }
     }
@@ -576,8 +583,8 @@ export class Renderer {
     if (left > 0 && !blinkOff && (t.phase === 'ground' || t.phase === 'slide' || t.phase === 'air')) {
       const pulse = 0.5 + 0.5 * Math.sin(now / 200);
       // A cobalt bubble (the old pale cyan disappeared against the paper sky).
-      ctx.strokeStyle = `rgba(16, 61, 182, ${0.35 + 0.3 * pulse})`;
-      ctx.fillStyle = 'rgba(16, 61, 182, 0.08)';
+      ctx.strokeStyle = tint('cobalt', 0.35 + 0.3 * pulse);
+      ctx.fillStyle = tint('cobalt', 0.08);
       ctx.lineWidth = 2.5 / S;
       ctx.beginPath();
       ctx.arc(t.x, t.y - 13, 27, 0, Math.PI * 2);
@@ -592,7 +599,7 @@ export class Renderer {
       for (let k = 0; k < n; k++) {
         const i = k - (n - 1) / 2;
         const a = (angle + i * 14) * DEG;
-        ctx.fillStyle = `rgba(255, 200, 40, ${0.7 + 0.3 * Math.sin(now / 120 + i)})`;
+        ctx.fillStyle = tint('sunflower', 0.7 + 0.3 * Math.sin(now / 120 + i));
         ctx.beginPath();
         ctx.arc(tip.x + Math.cos(a) * 6, tip.y - Math.sin(a) * 6, 2.4, 0, Math.PI * 2);
         ctx.fill();

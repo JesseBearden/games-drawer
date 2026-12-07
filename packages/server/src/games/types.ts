@@ -154,9 +154,14 @@ export interface ServerGame {
   readonly id: GameId;
   /** Most people the game can seat (the room may have fewer). */
   readonly capacity: number;
-  /** A member joined the room, or was there when the game started (at the seat they picked,
-   *  for games with seats). False if there's no seat. */
-  addPlayer(m: Member, seat?: number): boolean;
+  /**
+   * A member joined the room, or was there when the game started (at the seat they picked, for
+   * games with seats). `was`: they're someone back in a new tab (Room.join), and this was their old
+   * session. A game without seats gives them back what it kept aside for it in
+   * `removePlayer(old, { comingBack: true })`: Tanks their tank, River Game their boat and score.
+   * False if there's no seat.
+   */
+  addPlayer(m: Member, seat?: number, was?: string): boolean;
   /**
    * For games with seats: everyone there when the game started has sat down (Room.startGame), so
    * the computers can take the colours nobody has (colourSeats). Their first views follow.
@@ -170,8 +175,10 @@ export interface ServerGame {
   disconnect(m: Member, reason: string): string | null;
   /**
    * A member left for good (their hold expired): free the seat. `comingBack`: it's the same
-   * person, about to be added again on a new session with this seat asked for (Room.join), so
-   * the seat isn't offered to anyone watching meanwhile.
+   * person, about to be added again on a new session (Room.join). A game with seats is asked for
+   * this seat again, so it isn't offered to anyone watching meanwhile; a game without keeps what's
+   * theirs aside, as it is, for `addPlayer`'s `was` (user, 2026-12-07: "give them back their old
+   * tank at whatever level / status it was"). What isn't claimed by the next addPlayer is let go.
    */
   removePlayer(m: Member, opts?: { comingBack?: boolean }): void;
   /**

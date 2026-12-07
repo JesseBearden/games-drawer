@@ -2,7 +2,7 @@ import { deathsAllowed, moveSpeed, spreadReady, spreadSize, type GameServerMessa
 import type { PlayOptions, SoundName } from './audio';
 import { Camera } from './camera';
 import { Input } from './input';
-import { Renderer } from './renderer';
+import { labelLift, MARK_HEIGHT, Renderer } from './renderer';
 import { tankSprites, tankSpritesNow, type Sprites } from './sprites';
 import { TANK_SOUNDS } from './audio';
 import { colorCss, escapeHtml } from './html';
@@ -253,6 +253,8 @@ export class TankView implements View {
   private insetRight = 0;
   /** With the strip down the side, the row of tags along the top (lives, wind) is kept clear too. */
   private insetTop = 0;
+  /** How far down the buttons along the top reach (mic, Messages, the menu): your mark shows below them as you ride in. */
+  private insetMark = 0;
   private stripInset() {
     if (this.inset < 0) {
       const strip = $('touch').getBoundingClientRect();
@@ -261,6 +263,11 @@ export class TankView implements View {
       this.inset = strip.height && !side ? Math.max(0, canvas.bottom - strip.top + 6) : 0;
       this.insetRight = strip.height && side ? Math.max(0, canvas.right - strip.left + 6) : 0;
       this.insetTop = 0;
+      this.insetMark = 0;
+      for (const b of document.querySelectorAll('.pc-toolbar button')) {
+        const r = b.getBoundingClientRect();
+        if (r.height) this.insetMark = Math.max(this.insetMark, r.bottom - canvas.top + 6);
+      }
       // The swipe hint (tuckBars.ts) centres on the battlefield, not on the strip beside it.
       document.getElementById('arena')?.style?.setProperty('--field-r', `${this.insetRight}px`);
       if (strip.height && side) {
@@ -373,7 +380,8 @@ export class TankView implements View {
           if (c[0] < highest) highest = c[0];
         }
         // Riding in the helicopter (or floating down): keep it in view, to see where you'll land.
-        if (me && (me.phase === 'carried' || me.phase === 'chute')) highest = Math.min(highest, me.y);
+        const riding = me && (me.phase === 'carried' || me.phase === 'chute') ? me : null;
+        if (riding) highest = Math.min(highest, riding.y);
         // The screen changed size (Safari's bars tucking away grow it over a few frames): follow
         // it frame by frame, without easing, so the battlefield doesn't stretch or wobble.
         if (this.renderer.syncSize()) {
@@ -381,7 +389,11 @@ export class TankView implements View {
           this.camera.snap();
         }
         // On touch screens the corner control pads cover roughly the bottom 70px.
-        this.camera.update(this.renderer.viewW, this.renderer.viewH, target, deepest, dt, this.stripInset(), Number.isFinite(highest) ? highest : deepest, this.insetRight, this.insetTop);
+        const bottomInset = this.stripInset();
+        // ...and your mark (your level, the chevron over it) shows below the buttons along the top,
+        // never under Messages (user, 2026-12-07).
+        this.camera.mark = riding ? { y: riding.y - labelLift(riding.phase), px: Math.max(this.insetMark, this.insetTop) + MARK_HEIGHT } : null;
+        this.camera.update(this.renderer.viewW, this.renderer.viewH, target, deepest, dt, bottomInset, Number.isFinite(highest) ? highest : deepest, this.insetRight, this.insetTop);
         this.renderer.draw(g, this.camera, { angle: this.input.angle, power: this.input.power }, now);
         this.updateAmbience();
       }
@@ -561,9 +573,11 @@ export class TankView implements View {
     const note = this.noteShowing;
     el.hidden = !note && !this.hud.status;
     el.classList.toggle('note', !!note);
+    // A message spans the whole top row while it shows; the lives tag and the wind step aside (tanks.css).
+    $('tank-view').classList.toggle('noting', !!note);
     if (note) {
       el.innerHTML = note;
-      el.animate?.([{ opacity: 0, transform: 'translate(-50%, -4px)' }, { opacity: 1, transform: 'translate(-50%, 0)' }], { duration: 200, easing: 'ease-out' });
+      el.animate?.([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
     } else el.textContent = this.hud.status;
   }
 
@@ -619,6 +633,7 @@ export class TankView implements View {
     this.notes = [];
     this.noteShowing = '';
     $('status').classList.remove('note');
+    $('tank-view').classList.remove('noting');
     $('tank-view').hidden = true;
     const canvas = $<HTMLCanvasElement>('canvas');
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);

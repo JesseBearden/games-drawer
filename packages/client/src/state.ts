@@ -386,7 +386,7 @@ export class GameState {
         const k = this.tanks.get(e.killer);
         if (k) {
           const label = e.levelsAwarded > 1 ? `+${e.levelsAwarded} LV` : '+1 LV';
-          this.effects.push({ kind: 'float', x: k.x, y: k.y - 46, text: label, color: '#ffd23a', t0: now, dur: 1400 });
+          this.effects.push({ kind: 'float', x: k.x, y: k.y - 46, text: label, color: named('sunflower'), t0: now, dur: 1400 });
         }
         if (e.killer === me && e.levelsAwarded > 1) this.ui.toast(`Bounty! +${e.levelsAwarded} levels`);
         if (e.killer === me) this.ui.sound(e.levelsAwarded > 1 ? 'bounty' : 'levelUp', undefined, { delay: 0.15 });

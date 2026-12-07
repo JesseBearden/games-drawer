@@ -30,12 +30,13 @@ test('a table playing Tanks shows the battle @smoke', async ({ page }) => {
   await expect(page.locator('#help')).toBeVisible();
   await page.locator('#help-close').click();
   if (!phone) {
-    // A computer's window too narrow for the controls asks to be made wider, and only then.
+    // A computer's window too narrow for the controls asks to be made wider, and only then: under
+    // 500 px, where it's laid out as a phone and "Press any key to drop" met the level line.
     await expect(page.locator('#narrow')).toBeHidden();
-    await page.setViewportSize({ width: 479, height: 800 });
+    await page.setViewportSize({ width: 499, height: 800 });
     await expect(page.locator('#narrow')).toHaveText('Make this window wider to play');
     await expect(page.locator('#narrow')).toBeVisible();
-    await page.setViewportSize({ width: 480, height: 800 });
+    await page.setViewportSize({ width: 500, height: 800 });
     await expect(page.locator('#narrow')).toBeHidden();
   }
   expect(errors).toEqual([]);

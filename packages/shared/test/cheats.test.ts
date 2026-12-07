@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanName, cleanText, MAX_NAME_LENGTH } from '../src/names';
 import { parseClientMessage } from '../src/protocol';
 import { Rng } from '../src/rng';
-import { addPlaced, dropShellAt, flatWorld, runTicks } from './helpers';
+import { addPlaced, dropShellAt, flatWorld, runTicks, untilCarried } from './helpers';
 
 /** Anti-cheat rules live in the authoritative simulation; these prove a client can't bend them. */
 describe('shot limits', () => {
@@ -49,8 +49,7 @@ describe('shot limits', () => {
   it('cannot fire while carried, parachuting, falling, dead, or after a win', () => {
     const w = flatWorld(800);
     const t = w.addTank({ name: 'A', controller: 'human' });
-    w.step();
-    expect(t.phase).toBe('carried');
+    untilCarried(w, t);
     expect(w.fire(t.id, 60, 50)).toBe(false);
     w.requestDrop(t.id);
     expect(t.phase).toBe('chute');
@@ -77,7 +76,7 @@ describe('events caused by input between ticks', () => {
     const w = flatWorld(800);
     const a = addPlaced(w, 'A', 300);
     const b = w.addTank({ name: 'B', controller: 'human' });
-    w.step();
+    untilCarried(w, b);
     expect(w.fire(a.id, 60, 50)).toBe(true);
     expect(w.requestDrop(b.id)).toBe(true);
     const events = w.step();

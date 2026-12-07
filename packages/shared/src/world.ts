@@ -131,7 +131,8 @@ export class World {
       level: 0,
       deaths: 0,
       extraLife: false,
-      respawnAt: o.spawnNow === false ? this.tick + this.cfg.respawnDelayTicks : this.tick,
+      // A short random wait of its own, so tanks arriving together don't all come in at once.
+      respawnAt: this.tick + (o.spawnNow === false ? this.cfg.respawnDelayTicks : this.staggerDelay()),
       blastAt: 0,
       blastPos: null,
       infoDirty: true,
@@ -313,7 +314,9 @@ export class World {
 
     for (const t of this.tanks.values()) {
       if (t.phase === 'dead') {
-        if (this.match.state === 'playing' && this.tick >= t.respawnAt) this.spawnHeli(t);
+        // (Its helicopter may wait a tick or two for room: entrySide.)
+        const dir = this.match.state === 'playing' && this.tick >= t.respawnAt ? this.entrySide() : null;
+        if (dir) this.spawnHeli(t, dir);
         continue;
       }
       this.updateTank(t);
@@ -336,13 +339,58 @@ export class World {
 
   // ------------------------------------------------------------------ helicopters
 
-  private spawnHeli(t: Tank) {
-    const dir: 1 | -1 = this.rng.chance(0.5) ? 1 : -1;
+  /**
+   * Tanks that start together (the game starting, a new battlefield) used to hang under what
+   * looked like one helicopter, their level numbers stacked up the sky (user, 2026-12-07: "We
+   * should randomize the side they come in on, the height where possible and give them all
+   * delays so that they're more spread out"). Each waits its own short delay (staggerDelay), and
+   * comes in from a random side, or from the other side if a helicopter came in on that one
+   * moments ago (heliGapTicks), at whichever of a few random heights is furthest from the
+   * helicopters already flying that way. Null: both sides had one moments ago, so it waits a tick.
+   */
+  private entrySide(): 1 | -1 | null {
+    const clear = (side: 0 | 1) => this.tick - this.lastEntry[side] >= this.cfg.heliGapTicks;
+    const left = clear(0);
+    const right = clear(1);
+    if (left && right) return this.rng.chance(0.5) ? 1 : -1;
+    return left ? 1 : right ? -1 : null;
+  }
+
+  /** When a helicopter last came in from the left (it flies right) and from the right. */
+  private lastEntry: [number, number] = [-Infinity, -Infinity];
+
+  /** A tank's own short wait before its helicopter, when tanks start together. */
+  private staggerDelay(): number {
+    return this.rng.int(0, this.cfg.heliStaggerTicks);
+  }
+
+  /**
+   * A random height, the best of a few: the one furthest from the helicopters already carrying a
+   * tank the same way (they fly side by side; ones going the other way only pass).
+   */
+  private entryHeight(dir: 1 | -1): number {
+    const c = this.cfg;
+    const others = this.helis.filter((h) => h.carrying && h.dir === dir).map((h) => h.y);
+    let best = c.heliAltitude;
+    let bestGap = -1;
+    for (let i = 0; i < 3; i++) {
+      const y = Math.round(c.heliAltitude + this.rng.range(-c.heliAltitudeJitter, c.heliAltitudeJitter));
+      const gap = Math.min(Infinity, ...others.map((o) => Math.abs(o - y)));
+      if (gap > bestGap) {
+        best = y;
+        bestGap = gap;
+      }
+    }
+    return best;
+  }
+
+  private spawnHeli(t: Tank, dir: 1 | -1) {
+    this.lastEntry[dir > 0 ? 0 : 1] = this.tick;
     const heli: Helicopter = {
       id: this.nextHeliId++,
       tankId: t.id,
       x: dir > 0 ? -90 : this.cfg.worldWidth + 90,
-      y: Math.round(this.cfg.heliAltitude + this.rng.range(-this.cfg.heliAltitudeJitter, this.cfg.heliAltitudeJitter)),
+      y: this.entryHeight(dir),
       dir,
       carrying: true,
       dropX: t.controller === 'bot' ? this.pickDropX(dir) : null,
@@ -925,7 +973,6 @@ export class World {
     this.wind = this.rollWind();
     this.shells = [];
     this.helis = [];
-    let i = 0;
     for (const t of this.tanks.values()) {
       this.emit({
         type: 'runReset',
@@ -942,9 +989,9 @@ export class World {
       t.shellsInFlight = 0;
       t.blastAt = 0;
       t.blastPos = null;
-      t.respawnAt = this.tick + 30 + i * 25;
+      // Half a second of the new battlefield, then everyone comes in, each after their own short wait.
+      t.respawnAt = this.tick + 30 + this.staggerDelay();
       t.infoDirty = true;
-      i++;
     }
     this.match = { state: 'playing' };
     this.emit({ type: 'nuke', tick: this.tick, seed: this.terrainSeed, wind: this.wind, rev: this.terrainRev });
