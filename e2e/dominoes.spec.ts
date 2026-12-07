@@ -612,10 +612,14 @@ test('Dominoes on a touch screen: flick a tile with only one spot toward the boa
   expect(len).toBeGreaterThan(130);
   const step = { x: ((spot.x - from.x) / len) * 10, y: ((spot.y - from.y) / len) * 10 };
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  await touch('touchStart', from.x, from.y);
-  for (let i = 1; i <= 6; i++) await touch('touchMove', from.x + step.x * i, from.y + step.y * i);
-  await touch('touchEnd');
+  // Each touch carries its own time, 16 ms apart (about 0.6 px/ms), so the throw's speed is the
+  // same however slowly a busy machine sends them (it failed twice on the 2-vCPU build box).
+  const t0 = Date.now() / 1000;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ms: number, x = 0, y = 0) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }], timestamp: t0 + ms / 1000 });
+  await touch('touchStart', 0, from.x, from.y);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', i * 16, from.x + step.x * i, from.y + step.y * i);
+  await touch('touchEnd', 7 * 16);
   await expect(view.locator('.dm-mine')).toHaveCount(count - 1);
   await expect(mine).toHaveCount(0);
   expect(errors).toEqual([]);
