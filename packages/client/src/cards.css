@@ -557,30 +557,6 @@ body.pad-mode #game .card.pad-cursor {
 #game .sp-result .neg {
   color: var(--card-red);
 }
-/* Mahjong's sheets keep the sizes these had before the score sheet moved onto the lists (user,
-   2026-11-28): Mahjong stays pinned as it was until its own fixes (DESIGN.md), like its buttons
-   at the top of mahjong.css, where this belongs once that file is being worked on. */
-#game .mahjong-view .ht-panel h2 {
-  font-size: 1.9rem;
-}
-#game .mahjong-view .ht-table {
-  font-size: 14px;
-}
-/* (The word over the names is one of the heads, so it's this size too.) */
-#game .mahjong-view .ht-sheet thead th {
-  font-size: 0.75rem;
-}
-#game .mahjong-view .ht-sheet td.ht-tot {
-  font-size: 1.1rem;
-}
-#game .mahjong-view .ht-panel .pc-small {
-  font-size: 0.95rem;
-}
-@media (max-height: 460px) {
-  #game .mahjong-view .ht-panel h2 {
-    font-size: 1.4rem;
-  }
-}
 #game .tt-wild {
   position: absolute;
   z-index: 1;

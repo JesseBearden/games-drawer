@@ -323,7 +323,8 @@ export class Renderer {
 
     // ---------------------------------------------------------------- screen space
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const labelSize = Math.round(Math.max(12, Math.min(16, 15 * Math.sqrt(S))));
+    // (Never under Note, 15 px: user, 2026-12-06.)
+    const labelSize = Math.round(Math.max(15, Math.min(16, 15 * Math.sqrt(S))));
     ctx.font = `800 ${labelSize}px 'Atkinson Hyperlegible Next', system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';

@@ -59,15 +59,16 @@
   border-radius: 6px;
 }
 
-/* A picked picture or card: lifted, with a cobalt tick on its corner for the picture. */
+/* A picked picture or card: lifted, with a cobalt tick on its corner for the picture. A picture's
+   name is Note, one line, and a long one ends in "…" (user, 2026-12-06). */
 #game .pz-image {
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-m);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);
   color: var(--ink);
-  font: 800 0.8rem var(--font);
+  font: 800 var(--type-note) var(--font);
   transition:
     transform 0.15s var(--settle),
     box-shadow 0.15s;
@@ -93,7 +94,6 @@
 
 .pz-counts {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -111,16 +111,26 @@
   }
 }
 
-/* Choices (piece counts, tools): small white felt buttons; the chosen one cobalt. */
+/* Choices (piece counts, tools): ordinary white felt buttons, cut with a button's corner (user,
+   2026-12-06; they were pills); the chosen one cobalt. */
 #game .pz-btn {
   min-height: 48px;
   min-width: 48px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--corner-m);
   --fc: var(--white);
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   color: var(--cobalt);
-  font: 800 1rem var(--font);
+  font: 800 var(--type-text) var(--font);
+}
+/* How many pieces: one row of buttons the same width, 48 tall and at most 80 wide, so all six fit
+   on a 360 px phone (user, 2026-12-06: they wrapped there). */
+#game .pz-counts .pz-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 80px;
+  height: 48px;
+  padding: 0;
 }
 #game .pz-btn.picked,
 #game .pz-btn[aria-pressed='true'] {
@@ -326,12 +336,13 @@
   overflow: visible;
   gap: 8px;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--corner-l);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--laid);
 }
-/* Phones: the five tools share one row (a little smaller), stretched across the strip. */
+/* Phones: the five tools share one row, stretched across the strip. Their words are Text, as on a
+   computer: they fit a 360 px phone without shrinking (user, 2026-12-06). */
 @media (max-width: 640px) {
   #game .pz-tools {
     flex-wrap: nowrap;
@@ -344,7 +355,6 @@
     flex: 1 1 auto;
     min-width: 0;
     padding: 4px clamp(4px, 1.8vw, 10px);
-    font-size: clamp(0.8rem, 3.9vw, 0.95rem);
     white-space: nowrap;
   }
 }

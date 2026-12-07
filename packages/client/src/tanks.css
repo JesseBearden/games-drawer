@@ -59,7 +59,7 @@
   margin-top: 4px;
 }
 #game .level-line {
-  font: 800 0.95rem var(--font);
+  font: 800 var(--type-note) var(--font);
   text-shadow: none;
   color: var(--ink);
 }
@@ -107,14 +107,14 @@
   color: var(--ink);
 }
 #game .wind {
-  font: 800 1.4rem var(--font);
+  font: 800 var(--type-sub) var(--font);
 }
 
 /* Phones: the wind tag sits under the lives tag. */
 #game:is(.phone, .compact) .wind {
   top: calc(86px + var(--safe-t));
   padding: 2px 10px 2px 6px;
-  font-size: 1.15rem;
+  font-size: var(--type-strong);
 }
 
 .aim-box {
@@ -247,11 +247,13 @@
   box-shadow: var(--laid);
   pointer-events: auto;
 }
+/* (The turn and ± marks and the Fire word are Subheading; the readings Strong, their labels Note:
+   user, 2026-12-06.) */
 #game .touch .tbtn {
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  font: 800 1.35rem var(--font);
+  font: 800 var(--type-sub) var(--font);
   box-shadow: var(--lift-1);
 }
 #game .touch .tbtn.fire {
@@ -259,7 +261,7 @@
   min-width: 100px;
   height: 52px;
   padding: 0 22px;
-  font-size: 1.45rem;
+  font-size: var(--type-sub);
   box-shadow: var(--lift-1);
 }
 /* Small phones on their side: a little tighter. */
@@ -329,7 +331,8 @@
   color: #fff;
   box-shadow: var(--lift-0);
 }
-/* Fire: the big tomato button. Spread ready and Drop: sunflower. */
+/* Fire: the big tomato button. Spread ready and Drop: sunflower. Not the main button's cobalt, on
+   purpose (user, 2026-12-06: "Keep sunflower"; docs/design/tanks.md). */
 #game .tbtn.fire {
   --fc: var(--tomato);
   background: var(--tomato) var(--tomato-img) 0 0 / var(--paper-size);
@@ -349,6 +352,22 @@
     transform: translateY(-2px);
     box-shadow: var(--lift-2);
   }
+}
+
+/* A computer's window too narrow for the strip of controls on one row (it fits down to about
+   470 px): a card over the dimmed game says so, like the one asking a phone to turn sideways
+   (user, 2026-12-06: "Can you not set a min width on a computer for this view?"). Touch screens
+   never show it. */
+.narrow {
+  display: none;
+}
+@media (pointer: fine) and (max-width: 479px) {
+  .narrow {
+    display: grid;
+  }
+}
+#game .narrow {
+  z-index: 33;
 }
 
 .scores {
@@ -448,7 +467,6 @@
   }
   #game:is(.phone, .compact) .tank-view .level-line {
     margin: 0;
-    font-size: 0.9rem;
     white-space: nowrap;
   }
   #game:is(.phone, .compact) .tank-view .wind {
@@ -511,12 +529,12 @@
 #game .cs-read .aim-label {
   display: block;
   min-width: 0;
-  font: 400 0.8rem var(--font);
+  font: 400 var(--type-note) var(--font);
   color: var(--ink-soft);
   text-shadow: none;
 }
 #game .cs-read span:last-child {
-  font: 800 1.25rem var(--font);
+  font: 800 var(--type-strong) var(--font);
   color: var(--ink);
   /* Room for the widest reading ("88.5%"), so the strip doesn't grow and shrink as the half
      comes and goes (user, 2026-11-23). */

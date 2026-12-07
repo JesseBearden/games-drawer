@@ -213,16 +213,17 @@ test('a 6-piece puzzle for little kids: big pieces, any picture', async ({ page 
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(100);
   await page.screenshot({ path: info.outputPath('six.png') });
 
-  // Nothing placed, so putting it away doesn't keep it.
-  let asked = '';
-  page.once('dialog', (d) => {
-    asked = d.message();
-    void d.accept();
+  // Nothing placed, so putting it away doesn't ask (there's nothing to lose) and doesn't keep it.
+  // (A question would be turned down here, and the puzzle would stay out.)
+  const asked: string[] = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void d.dismiss();
   });
   await tapBar(page, '#btn-menu');
   await page.locator('#menu [data-menu-item="new-puzzle"]').click();
   await expect(view.locator('.pz-setup')).toBeVisible();
-  expect(asked).toContain('won’t be kept');
+  expect(asked).toEqual([]);
   await expect(pictures).toHaveCount(PUZZLE_IMAGES.length);
   // Back at the picker, the pictures come in a new order.
   expect(await orderOf()).not.toEqual(before);

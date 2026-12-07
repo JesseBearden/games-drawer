@@ -8,16 +8,19 @@
  * tile with depth, its face on a sliver of its blue back.
  */
 
-/* Pinned for now (2026-11-27): the site's buttons moved onto DESIGN.md's text sizes (Text, and
-   Strong for the big one), but this table is drawn at fixed sizes and moves onto the lists later,
-   with its own fixes. Until then its buttons keep the sizes they had (17 px, the big one 19.2 px).
-   First in this file, so every Mahjong rule below still wins over them. (Its name tags keep their
-   old smallest size too: MJ_FIT_LEAST in mahjongView.ts.) */
-#game .mahjong-view .pc-btn {
-  font-size: 1.0625rem;
+/* The Scores sheet and the other sheets over the table (user, 2026-12-06): the title is a sheet's
+   title, Subheading, on every screen; the totals (Strong) and the note under them (Note) are the
+   card games' (cards.css). The points in each hand (14 px) and the heads over them (12 px) keep
+   the sizes they had. (Mahjong's buttons are the site's: Text, Strong for the big one.) */
+#game .mahjong-view .ht-panel h2 {
+  font-size: var(--type-sub);
 }
-#game .mahjong-view .pc-btn-big {
-  font-size: 1.2rem;
+#game .mahjong-view .ht-table {
+  font-size: 14px;
+}
+/* (The word over the names is one of the heads, so it's this size too.) */
+#game .mahjong-view .ht-sheet thead th {
+  font-size: 0.75rem;
 }
 
 #game[data-view='mahjong'] {
@@ -152,8 +155,10 @@
 
 /* ------------------------------------------------------------------ the table */
 
+/* Every name tag is one length, whatever the name (user, 2026-12-06): 220 upright (the most the
+   player across has between the side columns), 160 on a phone held sideways. */
 #game .mahjong-view .mj {
-  --tag-len: 190px;
+  --tag-len: 220px;
   position: absolute;
   /* (Half the height to spare above the table; your strip keeps the other half above it, so the
      table's own rows stay the design's size, in the middle of the green.) */
@@ -182,14 +187,16 @@
     'mine mine mine';
 }
 
-/* Name tags: the felt ones the card games use, one line, the seat's wind after the name. */
+/* Name tags: the felt ones the card games use, one line, the seat's wind after the name. The name
+   is Note and never shrinks: a long one ends in "…" (user, 2026-12-06). The wind letter is 12 px
+   (0.8 of the name), under Note on purpose: "more like icons than letters" (DESIGN.md). */
 #game .mahjong-view .ht-seat {
   display: flex;
   align-self: center;
   align-items: center;
   justify-content: center;
   padding: 6px 12px;
-  font-size: 0.9375rem;
+  font-size: var(--type-note);
 }
 #game .mahjong-view .ht-seat .ht-name {
   flex: 0 1 auto;
@@ -289,8 +296,11 @@
   flex-direction: column;
   gap: 4px;
 }
+/* (Its full length even where the space between the side columns is a pixel or two shorter, an
+   upright phone: it reaches a hair into the gaps beside it.) */
 #game .mahjong-view .mj-pos-2 .ht-seat {
   width: var(--tag-len);
+  max-width: none;
 }
 #game .mahjong-view .mj-pos-2 .mj-theirs {
   flex-wrap: wrap;
@@ -503,7 +513,6 @@
   max-width: none;
   padding-inline: 14px;
   line-height: 1.15;
-  font-size: 0.9375rem;
   white-space: nowrap;
 }
 /* Words straight on the green: near-white. */
@@ -1032,27 +1041,33 @@
 #game .mahjong-view .mj:is([data-layout='wide'], [data-layout='roomy']) .mj-claims .mj-chow:has(.mj-run) {
   grid-column: span 2;
 }
-/* (Sideways your tag is in the middle of the strip's height, and your flowers, a little smaller,
-   hang just under it, out of the way: the tag never moves when one comes. User, 2026-11-25.) */
+/* (Sideways your flowers, a little smaller, sit just under your tag, out of the way. A row is kept
+   for them under it, flowers or not, and the tag and that row are in the middle of the strip's
+   height together, so the tag never moves when one comes (user, 2026-11-25) and they stay on the
+   cream (user, 2026-12-06: they ran off the bottom). They sit 9 px under the tag, clear of its
+   5 px turn ring: "give the flowers a tiny bit more space", they were touching it.) */
 #game .mahjong-view .mj[data-layout='wide'] .mj-me {
+  --flower-w: 14px;
   grid-area: head;
   position: relative;
   display: flex;
   align-self: center;
+  /* (A flower's height: its face and the sliver of its back under it.) */
+  padding-bottom: calc(var(--flower-w) * 1.5445 + 9px);
 }
 #game .mahjong-view .mj[data-layout='wide'] .mj-myflowers {
   position: absolute;
-  top: calc(100% + 3px);
+  bottom: 0;
   left: 4px;
 }
 #game .mahjong-view .mj[data-layout='wide'] .mj-myflowers .mj-t {
-  --w: 14px;
+  --w: var(--flower-w);
 }
 #game .mahjong-view .mj[data-layout='wide'] .mj-me .ht-seat {
-  width: auto;
-  max-width: 130px;
-  height: auto;
-  padding: 4px 10px;
+  width: var(--tag-len);
+  max-width: none;
+  height: var(--tag-thick);
+  padding: 0 10px;
 }
 #game .mahjong-view .mj[data-layout='wide'] .mj-me .mj-you {
   display: none;
@@ -1074,9 +1089,6 @@
   max-width: none;
   white-space: nowrap;
 }
-#game .mahjong-view .mj[data-layout='wide'] .mj-claims .pc-btn {
-  font-size: 0.9375rem;
-}
 /* Sideways on a phone the tabs sit in the top corners: the player across stays in the middle, on
    one line, and the players at the sides keep to the lower part of their edge (--side-len). */
 /* (Its row is one fixed height, whatever size the tiles are: the side players' tiles are sized
@@ -1086,11 +1098,6 @@
   flex-direction: row;
   justify-self: center;
   height: 32px;
-}
-#game .mahjong-view .mj[data-layout='wide'] .mj-pos-2 .ht-seat {
-  width: auto;
-  max-width: 11em;
-  padding-block: 4px;
 }
 #game .mahjong-view .mj[data-layout='wide'] :is(.mj-pos-1, .mj-pos-3) {
   align-self: end;
@@ -1710,7 +1717,10 @@
   min-width: 0;
   padding-inline: 6px;
 }
-#game .mahjong-view .mj[data-layout='tall'] .mj-claims:has(> :nth-child(4)) .pc-btn {
+/* (Beside your tiles in an upright window with more room, the claims are three to a row and
+   narrower: four or more there are 14 px, as before 2026-12-06. Tablets and computers kept their
+   buttons' sizes; see the block of four, below.) */
+#game .mahjong-view .mj[data-block] .mj-claims:has(> :nth-child(4)) .pc-btn {
   font-size: 0.875rem;
 }
 /* Beside your tiles: the column takes the height your tiles give it and never asks for more. The
@@ -1790,14 +1800,19 @@
   min-height: 0;
   max-width: none;
   padding-inline: 6px;
+  /* (On tablets and computers, and in an upright window with more room, the block's buttons are
+     15 px, as before 2026-12-06: at Text, "Roll the dice" no longer fits one line of its cell.
+     DESIGN.md asks for Text; the user kept tablets and computers as they were.) */
   font-size: 0.9375rem;
 }
 #game .mahjong-view .mj:is([data-layout='roomy'], [data-layout='wide'], [data-block]) .mj-extra .pc-btn {
   flex: 1 1 0;
 }
+/* A phone held sideways: Text, the big one too (its cell is Scores' size), as on an upright phone
+   (user, 2026-12-06; they were 13 px). */
 #game .mahjong-view .mj[data-layout='wide'] .mj-actions .pc-btn {
   padding-inline: 4px;
-  font-size: 0.8125rem;
+  font-size: var(--type-text);
 }
 #game .mahjong-view .mj:is([data-layout='roomy'], [data-layout='wide'], [data-block]) .mj-actions > .mj-scores-btn {
   grid-area: scores;
@@ -1824,26 +1839,6 @@
   gap: 4px;
 }
 
-/* A narrower button column (a narrowed window): smaller type, so the words still fit. */
-#game .mahjong-view .mj:is([data-layout='roomy'], [data-layout='wide']) .mj-actions {
-  container: act / inline-size;
-}
-@container act (max-width: 219px) {
-  #game .mahjong-view .mj[data-layout='roomy'] .mj-extra .pc-btn {
-    padding-inline: 4px;
-    font-size: 0.875rem;
-  }
-}
-@container act (max-width: 145px) {
-  #game .mahjong-view .mj-extra .pc-btn {
-    padding-inline: 2px;
-    font-size: 0.75rem;
-  }
-  #game .mahjong-view .mj-actions .pc-btn-big {
-    padding-inline: 4px;
-    font-size: 0.9375rem;
-  }
-}
 /* Sideways on a phone: the height is short, so everything a little smaller. */
 @container learn (max-height: 240px) {
   #game .mahjong-view .mj-learn-card {

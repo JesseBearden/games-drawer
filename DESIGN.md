@@ -21,7 +21,8 @@ something that's asked for doesn't fit them (a size between two on the list, a n
 corner of its own), whoever is building it says so before building it, and we work out a fix
 together: use the nearest value, change the layout so the listed value fits, or change the list on
 purpose. An exception is never added quietly. The one standing exception is Mahjong, pinned as it
-was until its own fixes.
+was until its own fixes. Its tags, names, phone buttons and sheet titles moved onto the lists on
+2026-12-06; what it still pins is in [its notes](docs/design/mahjong.md).
 
 ## 1. Everything is felt
 
@@ -197,8 +198,9 @@ Mahjong, River Game.
   a second line, and only past two lines ends in "…" (`.pc-nm`). A tag is drawn with room for
   both lines, so it keeps its size whoever sits down. Hearts', Spades', Three Thirteen's and
   Dominoes' tables work this way now, and so do the who's-here tags at the table, all one size
-  (user, 2026-12-06); Mahjong's tags still keep a name to one line
-  (`fitOneLine`) until they move to it. Names side by side share one size.
+  (user, 2026-12-06). Mahjong's tags join the one-size rule (user, 2026-12-06): all four are one
+  length whatever the name (220, 160 on a phone held sideways), and the name is one line of Note,
+  never shrunk, ending in "…". Names side by side share one size.
   **A score sheet is a one-line place on purpose:** a name there is Text and is never shrunk;
   one too long for its column ends in "…" (user, 2026-12-05, from pictures, over shrinking and
   over two lines: 'Just "…"'). It only bites on phones narrower than about 390 px. Before, one
@@ -238,6 +240,8 @@ Mahjong, River Game.
   little under: a 360 px phone shows Mahjong's 15 as about 14. A board always shrinks to fit the
   phone, however small (user, 2026-11-27: there's no alternative), but work to avoid it: draw a
   new small design for the narrowest phone, 360 px wide, so it only ever scales up.
+  One exception on purpose: the wind letter on Mahjong's name tags is 12 px (user, 2026-12-06:
+  "more like icons than letters").
 - **Things you tap are comfortable for a thumb:** about 44 px tall where there's room, with a
   little space between them. A guide, not a rule (user, 2026-11-27: the old "at least 48 px"
   wasn't something they asked for).

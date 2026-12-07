@@ -23,7 +23,7 @@ import {
 import { seatFelts } from './felts';
 import { patchHtml, syncKeyed, type KeyedItem } from './dom';
 import { escapeHtml, nameHtml } from './html';
-import { fitSeatText, scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
+import { scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
 import { tuckBars } from './tuckBars';
 import type { ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
@@ -64,12 +64,6 @@ export type MjDesign = (typeof MJ_DESIGNS)[number];
 export const MJ_ROOMY_LEAST = 0.85;
 /** No bigger than this on a big screen: past it the table stays this size, with felt round it. */
 export const MJ_MAX_SCALE = 1.4;
-/**
- * The smallest a long name on a tag shrinks to before it ends in "…", at the design's own size.
- * Pinned (2026-11-27): the card games' tags shrink to Note at the least now (fitSeatText), but
- * this table moves onto DESIGN.md's lists later, with its own fixes (mahjong.css pins its buttons).
- */
-const MJ_FIT_LEAST = { name: 12, score: 11 };
 
 /** The design for a screen `w` × `h` (px, inside its safe area), and its scale. */
 export function mjDesignFor(w: number, h: number): { d: MjDesign; s: number } {
@@ -757,7 +751,6 @@ export class MahjongTable implements View {
   private renderTags() {
     const v = this.view!;
     const felts = seatFelts(v.seats);
-    let changed = false;
     for (let seat = 0; seat < 4; seat++) {
       const s = v.seats[seat];
       const p = this.pos(seat);
@@ -765,7 +758,8 @@ export class MahjongTable implements View {
       if (!el) continue;
       const wind = `<b class="mj-wind" title="${WIND_NAMES[s.wind]}${s.wind === 0 ? ', the dealer' : ''}">${WIND_LETTERS[s.wind]}</b>`;
       const you = p === 0 ? '<span class="mj-you">· You</span>' : '';
-      changed = patchHtml(el, seatNameHtml(s.name, { bot: s.bot, away: s.away, after: you + wind })) || changed;
+      // (The name is Note and never shrinks: a long one ends in "…", mahjong.css.)
+      patchHtml(el, seatNameHtml(s.name, { bot: s.bot, away: s.away, after: you + wind }));
       el.dataset.felt = felts[seat];
       el.classList.toggle('turn', v.phase === 'playing' && v.turn === seat);
       el.classList.toggle('mj-dealer', s.wind === 0);
@@ -773,7 +767,6 @@ export class MahjongTable implements View {
       else delete el.dataset.alias;
       el.classList.toggle('speaking', !!s.alias && this.speaking.has(s.alias));
     }
-    if (changed) fitSeatText(this.el, this.scale, MJ_FIT_LEAST);
   }
 
   /** Everyone else: their tag, their tiles face down, and their sets and flowers face up. */
@@ -1187,7 +1180,6 @@ export class MahjongTable implements View {
       const dw = Math.min(36, (inner - 15) / 7.75, (inner - 137) / 3.1, (inner - 30) / 7.1, (inner - 172) / 2.1);
       root.style.setProperty('--dw', `${Math.max(16, Math.floor(dw))}px`);
     }
-    fitSeatText(this.el, this.scale, MJ_FIT_LEAST);
   }
 
   // ------------------------------------------------------------------ the sheets over the table

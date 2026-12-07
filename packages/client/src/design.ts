@@ -553,7 +553,7 @@ const GROUPS: Group[] = [
   },
   {
     title: 'Name tags in a game',
-    intro: 'On the green table, in each player’s own felt, every tag the same size. A long name shrinks a little (to Note at the least) and then ends in “…”. (Mahjong’s tags are on its own table, drawn at fixed sizes: they move onto the lists later.)',
+    intro: 'On the green table, in each player’s own felt, every tag the same size. A long name shrinks a little (to Note at the least) and then ends in “…”. (Mahjong’s tags are on its own table, all four one length: the name is Note, never shrunk, and a long one ends in “…”. Its wind letter is 12 px on purpose.)',
     specs: [
       {
         title: 'Plain',

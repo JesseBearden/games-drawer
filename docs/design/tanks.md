@@ -10,7 +10,18 @@ the hills carry on as a faded mirror.
 - **Sprites** are the user's felt art (`scripts/art/felt-sprite-sheet.webp`, cut by
   `scripts/felt-sprites.cjs`). The tank's player-coloured parts are recoloured per player.
 - **Controls** are one felt strip along the bottom; on a phone held sideways they run down the
-  right edge instead.
+  right edge instead. Their type is on DESIGN.md's lists (user, 2026-12-06, from pictures): the
+  Angle and Power labels and the level line are Note, the readings Strong, and the Drop or Fire
+  word and the turn and ± marks Subheading. The wind is Subheading (Strong on a phone or a
+  narrow window, Text on a phone held sideways). The names over the tanks are drawn on the
+  battlefield and are never under Note.
+- **Drop and Fire keep their own colours, on purpose** (user, 2026-12-06: "Keep sunflower", over
+  the main button's cobalt): Drop, and Spread when it's ready, are sunflower and Fire is tomato,
+  where every other main button on the site is cobalt.
+- **A computer window too narrow for the controls** (user, 2026-12-06, from pictures): with a
+  mouse, under 480 px wide, the game dims under a card saying "Make this window wider to play",
+  like the card asking an upright phone to turn. The strip stays one row; it fits down to about
+  470 px, and never wraps onto a second.
 - **A phone held sideways** (user, 2026-11-23): one slim row across the top. The mic and caret
   tabs are a fifth shorter than in other games; your lives tag (small hearts, then level and
   knock-outs on the same line) sits beside the mic tab, and the wind beside the caret tab, above

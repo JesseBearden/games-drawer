@@ -1985,16 +1985,20 @@ export class JigsawTable implements View {
     if (id === 'new-puzzle') this.newPuzzle();
   }
 
-  /** Put this puzzle away (it's saved) and go back to picking one. */
+  /**
+   * Put this puzzle away (it's saved) and go back to picking one. With nothing placed yet (and not
+   * a photo) it just goes, without asking: there's nothing to lose (user, 2026-12-06: "I actually
+   * don't think we need a dialog for this. Just put it away.").
+   */
   private newPuzzle() {
     const s = this.state;
     const ask =
       s && photoIdOf(s.image)
         ? 'Put this puzzle away? Puzzles of your own photos aren’t saved, so it can’t be continued later.'
         : s && puzzleUntouched(s)
-          ? 'Put this puzzle away? Nothing’s been placed yet, so it won’t be kept.'
+          ? null
           : 'Put this puzzle away? It’s saved, so anyone here can continue it later.';
-    if (this.phase === 'done' || confirm(ask)) this.shell.sendGame({ t: 'pz-setup' });
+    if (this.phase === 'done' || ask === null || confirm(ask)) this.shell.sendGame({ t: 'pz-setup' });
   }
 
   dispose() {

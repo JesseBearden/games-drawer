@@ -60,7 +60,9 @@ them counter-clockwise (the next player is on your right).
 - **A phone held sideways** (user, 2026-11-23): in the phone's browser a swipe up on the table
   tucks the browser's tabs and address bar away, as in Tanks (the same hint, and the same care
   that a swipe up always works, even after turning the phone). Your strip is one row: your tag
-  (name and wind, your flowers hanging small under it) at the left end, your tiles, then the
+  (name and wind, your flowers small under it in a row kept for them, 9 px clear of the tag so
+  its turn ring never touches them; tag and row sit in the middle of the cream together, user
+  2026-12-06) at the left end, your tiles, then the
   block of four (smaller), always the same width so the tiles never jump. Tag, tiles and
   buttons sit in the middle of the cream, the home bar's band shared top and bottom, and the
   block reaches into that band for taller buttons (user, 2026-11-25). The players at the sides
@@ -70,6 +72,17 @@ them counter-clockwise (the next player is on your right).
   from the top) so the tag never moves. The discards make a square round the middle as upright,
   the side ones in columns with room either side of All discards (user, 2026-11-25), and All
   discards has the tiles left and the line saying what's happening stacked under it.
+- **Name tags and type** (user, 2026-12-06, from pictures). All four tags are one length,
+  whatever the name: 220 (160 on a phone held sideways), 32 thick (28 sideways). The name is Note
+  on every screen and never shrinks; a long one ends in "…". The wind letter is 12 px, under Note
+  on purpose: "more like icons than letters" (DESIGN.md). Buttons are Text (the big one Strong)
+  on phones, and All discards and the sheets' buttons everywhere. The sheets' titles are
+  Subheading, the score sheet's totals Strong and its note Note.
+  **Still pinned** (the standing exception in DESIGN.md): on tablets and computers, and in the
+  upright window with more room, the block of four keeps 15 px (and four or more claims there
+  14 px), as before: at Text, "Roll the dice" no longer fits its cell, and the user kept tablets
+  and computers as they were. The score sheet's points for each hand stay 14 px and the heads
+  over them 12 px.
 - **Even gaps down the side columns** (user, 2026-11-25): each tile's step is rounded to whole
   screen pixels for the table's scale (`--side-gap`), so no gap comes out thicker than another.
 - **No turn words** (user, 2026-11-23): whose turn it is shows only by the yellow tag. The

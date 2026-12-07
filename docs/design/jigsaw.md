@@ -6,7 +6,8 @@ including the places where it departs from the shared rules on purpose.
 **Jigsaw** is played on calm light-grey felt. Every loose piece casts a small shadow; joined
 seams have none; pieces locked into the frame lie flat. The frame is a patch of cream felt sunk
 a touch below the table (a soft shadow inside its top edge), with no edge line. The tools are a strip along the bottom, one row on phones. Chosen options are
-cobalt.
+cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one row even on a
+360 px phone, on a strip with the 18 px corner (user, 2026-12-06: they were pills).
 
 - **Everyone else's pointer** is a dot in their colour with their name beside it. It fades a
   few seconds after they stop. **While they talk, rings ripple out from it** and it stays, so
@@ -15,7 +16,12 @@ cobalt.
 - **The magnifier** (touch screens) shows a single piece straight above the finger and slides
   off the top rather than moving the table. Nothing auto-scrolls except the screen-edge scroll.
 - **The picker**: sizes 6 to 500, the pictures in a new order each time with the first picked,
-  and picking only moves the tick. Finished puzzles leave "Continue a puzzle".
+  and picking only moves the tick. Finished puzzles leave "Continue a puzzle". The sizes are a
+  row of buttons the same width (48 tall, at most 80 wide), one row even on a 360 px phone; a
+  picture's name is Note on one line, a long one ending in "…" (user, 2026-12-06).
+- **Putting a puzzle away** asks first, saying what happens to it: a puzzle of a photo can't be
+  continued later; any other is saved. One that isn't a photo, with nothing placed yet, just goes
+  (user, 2026-12-06: "Just put it away. Them not losing anything makes this fine.").
 - **Smaller pictures offer fewer pieces**: every piece keeps at least 60 of the picture's pixels
   across (`MIN_PIECE_PX`). Bigger sizes are greyed out. The server holds to it too.
 - **Your own photos**: a "Your photo" tile first in the grid opens a note (only this table sees
