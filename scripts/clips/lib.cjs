@@ -324,13 +324,29 @@ const ENCODER_PAGE = async ({ W, H, FPS, bitrate, keyEvery, rect, from, to, fade
 };
 
 /**
- * Encode the screencast's pictures between `from` and `to` (marks), cropped to `rect` (CSS
- * pixels), fading in from and out to `veil` over `fade` seconds at each end.
+ * The longest a page whose picture never stands still (`steady`: River's water) may go without a
+ * new picture, in seconds: longer, and the clip repeats frames and stutters. The screencast sends
+ * pictures only when the page draws, so a gap means the computer was too busy to draw (user,
+ * 2026-12-07: a River take, most likely filmed while the tests ran, "seems jittery": 14% of its
+ * frames repeated, up to 5 in a row; takes with nothing else running repeat 0 or 1 in 270).
  */
-async function encode(browser, frames, { rect, from, to, file, fade = FADE, veil = CARD, bitrate = 1_500_000 }) {
+const STEADY_GAP = 0.08;
+
+/**
+ * Encode the screencast's pictures between `from` and `to` (marks), cropped to `rect` (CSS
+ * pixels), fading in from and out to `veil` over `fade` seconds at each end. `steady`: the page's
+ * picture never stands still, so a long gap between pictures is a stutter, and the take is refused.
+ */
+async function encode(browser, frames, { rect, from, to, file, fade = FADE, veil = CARD, bitrate = 1_500_000, steady = false }) {
   // The fade in is the whole opening here: it has to be over a frame before CLIP_LEAD.
   const lead = clipLead();
   if (fade > lead - 1 / FPS) throw new Error(`A ${fade} s fade in runs past ${lead} s, where switching games on Game Choice starts a clip (CLIP_LEAD).`);
+  const times = [from, ...frames.filter((f) => f.t > from && f.t < to).map((f) => f.t), to];
+  const gap = Math.max(...times.slice(1).map((t, i) => t - times[i]));
+  console.log(`  longest the page went without a new picture: ${Math.round(gap * 1000)} ms`);
+  if (steady && gap > STEADY_GAP) {
+    throw new Error(`The page went ${Math.round(gap * 1000)} ms without a new picture (more than ${STEADY_GAP * 1000}): the clip would stutter. The computer was busy: film it again with nothing else running.`);
+  }
   const page = await browser.newPage();
   await page.route('https://clip.test/**', (r) => r.fulfill({ body: '<!doctype html><title>enc</title>', contentType: 'text/html' }));
   await page.goto('https://clip.test/');

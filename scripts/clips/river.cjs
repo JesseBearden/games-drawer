@@ -284,7 +284,8 @@ module.exports = async function river({ browser, base, mp4, webp }) {
   const to = from + LEN;
   const kept = log.filter((e) => e.at > from && e.at < to);
   console.log(`  kept ${(from - filmedFrom).toFixed(1)}-${(to - filmedFrom).toFixed(1)} s of ${(filmedTo - filmedFrom).toFixed(1)}: ${kept.map((e) => `${e.text} at ${(e.at - from).toFixed(1)}`).join(', ')}`);
-  await encode(browser, frames, { rect, from, to, file: mp4, bitrate: 950_000 });
+  // (steady: the water always moves, so a gap between pictures is a stutter, and the take is refused.)
+  await encode(browser, frames, { rect, from, to, file: mp4, bitrate: 950_000, steady: true });
 
   // The still: a moment of the clip with no numbers floating up (they last 1.1 s), both boats well
   // in the frame and well apart, paddling (ours with the ring round the piece it's after).
