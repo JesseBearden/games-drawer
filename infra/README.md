@@ -58,7 +58,7 @@ $0.09/GB. Behind CloudFront it would count against CloudFront's free terabyte in
 
 ## Spending guardrails
 
-- **Alerts:** an email at 50% and 80% of $30 in a month, and when AWS forecasts the month going over.
+- **Alerts:** an email at 50% and 80% of $75 in a month, and when AWS forecasts the month going over $75 (raised from $30 on 2026-12-08: a busy day of pushes made the forecast jump).
 - **Kill switch:** when actual spend for the month reaches $140, AWS Budgets emails you and
   triggers a small function that stops every game server box (it finds them by their
   `project=games-drawer` tag, since boxes change with every deploy), then deletes the A records

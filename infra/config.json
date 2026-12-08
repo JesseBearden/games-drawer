@@ -5,7 +5,7 @@
   "instanceType": "t4g.micro",
   "frontDoor": "direct",
   "amiId": null,
-  "monthlyBudgetUsd": 30,
+  "monthlyBudgetUsd": 75,
   "killSwitchUsd": 140,
   "anomalyAlerts": false
 }
