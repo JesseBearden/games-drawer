@@ -44,10 +44,11 @@ function table(names: string[], opts: { players?: number; seed?: number } = {}) 
     }
   };
   const states = () => broadcasts.filter((b): b is Extract<RiverServerMessage, { t: 'rv-state' }> => b.t === 'rv-state');
-  /** The newest update, with the players' list as last sent (it goes only when it changes). */
+  /** The newest update, with the players' list and the round as last sent (they go only when they change). */
   const lastState = () => {
     const all = states();
-    return { ...all.at(-1)!, players: [...all].reverse().find((s) => s.players)!.players! };
+    const newest = [...all].reverse();
+    return { ...all.at(-1)!, players: newest.find((s) => s.players)!.players!, round: newest.find((s) => s.round)!.round! };
   };
   return { game, members, sent, broadcasts, logs, step, states, lastState };
 }
@@ -89,6 +90,28 @@ describe('River Game on the server', () => {
     expect(sent.length).toBeGreaterThanOrEqual(3);
     expect(sent.length).toBeLessThanOrEqual(5);
     for (const s of sent) expect(s.players![0].clockMs % 1000).toBe(0);
+  });
+
+  it('sends the round only when it changes (and every 5 seconds): the page counts its time down', () => {
+    const t = table(['Liz', 'Sam']);
+    t.step(60 * 4);
+    const first = t.states().filter((s) => s.round);
+    expect(first).toHaveLength(1);
+    expect(first[0].round).toMatchObject({ mode: 'round', over: false });
+    t.step(60);
+    // Every 5 seconds anyway, with its time left right at that update's tick.
+    const again = t.states().filter((s) => s.round);
+    expect(again).toHaveLength(2);
+    const ticks = again[1].tick - again[0].tick;
+    expect(again[0].round!.leftMs - again[1].round!.leftMs).toBeCloseTo((ticks * 1000) / RIVER.stepsPerSecond, -1);
+    // Its end goes out with the next update.
+    let before = 0;
+    while (!t.game.round().over) {
+      before = t.states().length;
+      t.step(1);
+    }
+    t.step(RIVER.stateEvery);
+    expect(t.states().slice(before).some((s) => s.round?.over)).toBe(true);
   });
 
   it('logs a round’s start once everyone has a boat', () => {

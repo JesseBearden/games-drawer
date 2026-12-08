@@ -64,6 +64,8 @@ export class RiverGame implements ServerGame {
   private readonly wanted: number;
   /** The players' list as last sent (`flush`): it goes out again only when it changes. */
   private playersSent = '';
+  /** The round as last sent, without its time left (`flush`): the page counts that down itself. */
+  private roundSent = '';
 
   constructor(
     private host: GameHost,
@@ -407,21 +409,28 @@ export class RiverGame implements ServerGame {
    * Where everything is, 20 times a second. The players' list goes along only when it has changed
    * (a score, someone arriving), with clocks to the second as they're shown, and every 5 seconds
    * anyway (for a page that missed one): sent every time, it was about half of every update.
+   * The round likewise, only when it changes (a new one, its end) and every 5 seconds: the page
+   * counts its time left down from the updates' ticks (sent every time, it was a ninth of each).
    */
   private flush() {
     const w = this.world;
     const seconds = (ms: number) => ms - (ms % 1000);
+    const again = w.tick % (RIVER.stepsPerSecond * 5) === 0;
     const players = this.players().map((p) => ({ ...p, clockMs: seconds(p.clockMs), bestClockMs: seconds(p.bestClockMs) }));
     const key = JSON.stringify(players);
-    const changed = key !== this.playersSent || w.tick % (RIVER.stepsPerSecond * 5) === 0;
+    const changed = key !== this.playersSent || again;
     this.playersSent = key;
+    const round = this.round();
+    const roundKey = `${round.mode} ${round.minutes} ${round.over} ${this.rounds}`;
+    const newRound = roundKey !== this.roundSent || again;
+    this.roundSent = roundKey;
     this.host.broadcast({
       t: 'rv-state',
       tick: w.tick,
       objs: w.objects.map(riverObjDyn),
       boats: [...w.boats.values()].map(riverBoatDyn),
       ...(changed && { players }),
-      round: this.round(),
+      ...(newRound && { round }),
       events: this.pending,
     });
     this.pending = [];

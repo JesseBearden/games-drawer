@@ -2,7 +2,8 @@ import type { Device, DeviceKind, GameId, GameInput, GameServerMessage, TablePho
 
 /** A client connection. `send` takes pre-serialised JSON so broadcasts serialise once. */
 export interface Conn {
-  send(data: string): void;
+  /** A message's JSON: as text, or already turned into bytes (a broadcast does that once for everyone). */
+  send(data: string | Buffer): void;
   /** The page asked for batches (see `hello`). */
   batches?: boolean;
   /** Which network they came from, scrambled (the relay counts slots by it). */

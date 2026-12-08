@@ -1507,7 +1507,9 @@ export class Room {
    * gets the same information inside its welcome (members, chat history, game, voice).
    */
   private broadcast(msg: ServerMessage) {
-    const data = JSON.stringify(msg);
+    // Turned into bytes once for the whole table: sent as text, it was encoded again for each
+    // person (River's 20 updates a second, mostly).
+    const data = Buffer.from(JSON.stringify(msg));
     for (const p of this.players.values()) if (p.conn && p.welcomed) p.conn.send(data);
   }
 

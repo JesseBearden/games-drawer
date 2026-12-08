@@ -106,6 +106,9 @@ export class RiverTable implements View {
    */
   private felts = new Map<number, PersonFelt>();
   private round: RiverRound | null = null;
+  /** The update the round came with, and the newest update: its time left counts down between them. */
+  private roundTick = 0;
+  private tick = 0;
   private time: HTMLElement;
   private results: HTMLElement;
   private timeShown = '';
@@ -319,20 +322,27 @@ export class RiverTable implements View {
       this.pushFrame(r.tick, r.objs, r.boats);
       this.setPlayers(r.players);
       this.round = r.round;
+      this.roundTick = this.tick = r.tick;
       this.renderHud();
       this.renderRound();
       return;
     }
     if (r.t === 'rv-state') {
       this.pushFrame(r.tick, r.objs, r.boats);
+      this.tick = Math.max(this.tick, r.tick);
       if (r.players) this.setPlayers(r.players);
+      // The round comes only when it changes (and every few seconds): in between, its time left
+      // counts down from the ticks (renderRound).
       const wasOver = this.round?.over;
-      this.round = r.round;
+      if (r.round) {
+        this.round = r.round;
+        this.roundTick = r.tick;
+      }
       for (const e of r.events) this.onEvent(e);
       this.renderHud();
       this.renderRound();
-      if (r.round.over && wasOver === false) this.shell.play('win');
-      if (!r.round.over && wasOver) this.myPickupAt = null;
+      if (r.round?.over && wasOver === false) this.shell.play('win');
+      if (r.round && !r.round.over && wasOver) this.myPickupAt = null;
     }
   }
 
@@ -497,7 +507,8 @@ export class RiverTable implements View {
   private renderRound() {
     const r = this.round;
     const timed = r?.mode === 'round';
-    const shown = !timed ? '' : r.over ? 'over' : clockText(r.leftMs).replace(/^0:0?/, '');
+    const leftMs = !r ? 0 : Math.max(0, r.leftMs - ((this.tick - this.roundTick) * 1000) / RIVER.stepsPerSecond);
+    const shown = !timed ? '' : r.over ? 'over' : clockText(leftMs).replace(/^0:0?/, '');
     if (shown !== this.timeShown) {
       this.timeShown = shown;
       // (Once it's over, the results say so.)

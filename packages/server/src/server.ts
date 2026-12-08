@@ -399,7 +399,8 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
           ws.terminate();
           return;
         }
-        ws.send(data);
+        // Bytes go as text too: every message is JSON (ws would send a Buffer as binary).
+        ws.send(data, { binary: false });
       },
       // Once the server closes a connection (a newer tab replaced it, the table closed), nothing
       // more from it counts: after "replaced", the old tab's messages would act as the new tab

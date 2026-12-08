@@ -308,7 +308,7 @@ describe('Tanks with more people than tanks (user, 2026-11-26: they watch)', () 
     const joinAs = (who: string) => {
       const box: { t: string; m?: { t: string; tankId?: number } }[] = [];
       sent.set(who, box);
-      const c: Conn = { send: (d) => void box.push(JSON.parse(d)), close() {} };
+      const c: Conn = { send: (d) => void box.push(JSON.parse(String(d))), close() {} };
       const r = t.room.join(c, who, who, 'phone');
       if (!r.ok) throw new Error(r.code);
       t.room.sendWelcome(who, r);

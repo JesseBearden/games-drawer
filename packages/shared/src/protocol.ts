@@ -400,8 +400,11 @@ export type RiverServerMessage =
   /**
    * Where everything is now (20 a second), and what just happened. `players`, everyone's
    * scoreboard (clocks to the second), only when it has changed, and every 5 seconds anyway.
+   * `round` the same way: its time left was right at this update's tick, and the page counts it
+   * down from the ticks that follow. (A page from before this, shown no round, hides its time
+   * left until it's sent again: reloading puts that right.)
    */
-  | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players?: RiverPlayerView[]; round: RiverRound; events: RiverEvent[] };
+  | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players?: RiverPlayerView[]; round?: RiverRound; events: RiverEvent[] };
 
 /**
  * At the table between games: the game picked to play next (null on Game Choice; Game Setup
