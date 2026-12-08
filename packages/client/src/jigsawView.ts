@@ -2077,8 +2077,8 @@ export class JigsawTable implements View {
       case 'loupe':
         this.magnifier = !this.magnifier;
         store(MAGNIFIER_KEY, this.magnifier ? '1' : '0');
+        // (No message: the button shows it's on, pressed, and How to play says what it does.)
         t.closest('[data-pz]')!.setAttribute('aria-pressed', String(this.magnifier));
-        this.shell.toast(this.magnifier ? 'Magnifier on: it shows the piece under your finger.' : 'Magnifier off.');
         this.clampCam();
         this.invalidate();
         return;
