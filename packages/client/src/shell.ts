@@ -1,4 +1,4 @@
-import { CHAT_FILTER_LABELS, cleanName, GAME_NAMES, gameInfo, MAX_CHAT_LENGTH, type ChatFilterMode, type ChatMessage, type GameId, type GameServerMessage, type MemberInfo, type ServerMessage, type TableSetup, type VoicePeer } from '@tank/shared';
+import { CHAT_FILTER_LABELS, cleanName, CONTACT_NOTE, GAME_NAMES, gameInfo, MAX_CHAT_LENGTH, type ChatFilterMode, type ChatMessage, type GameId, type GameServerMessage, type MemberInfo, type ServerMessage, type TableSetup, type VoicePeer } from '@tank/shared';
 import { SOUND_NAMES, type PlayOptions, type Sfx, type SoundName } from './audio';
 import { fetchGameView, gameViewNow } from './gameViews';
 import { inviteTagHtml, LobbyView, memberTagHtml } from './lobby';
@@ -104,6 +104,7 @@ export class RoomApp {
   chatFilter: ChatFilterMode;
   /** The filter itself, which downloads once the table is open. */
   private filter: typeof import('./chatCheck') | null = null;
+  private filterLoad: Promise<void> | null = null;
   private disposed = false;
   /** Chat is paused until then (ms, page clock) after too many caught messages. */
   private chatPausedUntil = 0;
@@ -147,7 +148,7 @@ export class RoomApp {
     this.renderMic();
     this.renderMenuPeople();
     this.showGame(welcome.game);
-    this.fetchFilter();
+    void this.fetchFilter();
     this.pingTimer = window.setInterval(() => this.net.send({ t: 'ping', at: performance.now() }), PING_MS);
     // "With mic on": the mic was asked for in that tap; join with it now.
     if (entry.mic && this.voice.available && this.voice.supported) void this.voice.join({ auto: true, stream: entry.micStream, ctx: entry.audioCtx, muted: entry.muted });
@@ -572,22 +573,30 @@ export class RoomApp {
 
   // ------------------------------------------------------------------ chat
 
-  private fetchFilter() {
-    if (this.filter) return;
-    import('./chatCheck').then(
+  /** Settles once the filter has arrived, or couldn't (then typing asks again). */
+  private fetchFilter(): Promise<void> {
+    this.filterLoad ??= import('./chatCheck').then(
       (m) => {
         this.filter = m;
         if (!this.disposed) this.updateChatInput();
       },
-      () => {}, // (typing asks again)
+      () => {
+        this.filterLoad = null;
+      },
     );
+    return this.filterLoad;
   }
 
-  /** Can this be sent, and if not, is that because the filter caught it? */
-  private checkMessage(text: string): { ok: boolean; caught: boolean } {
+  /**
+   * Can this be sent, and if not, is that because the filter caught it? `note`: why, when it's a
+   * link, email address or phone number (otherwise the reminder to keep chat family friendly).
+   */
+  private checkMessage(text: string): { ok: boolean; caught: boolean; note?: string } {
     if (this.filter) {
       const r = this.filter.checkChat(text, this.chatFilter);
-      return { ok: r.ok, caught: !r.ok && r.reason !== 'empty' && r.reason !== 'too-long' };
+      if (r.ok) return { ok: true, caught: false };
+      const note = r.reason === 'link' || r.reason === 'email' || r.reason === 'phone' ? CONTACT_NOTE[r.reason] : undefined;
+      return { ok: false, caught: r.reason !== 'empty' && r.reason !== 'too-long', note };
     }
     // Not here yet: the server has the final say anyway.
     const n = [...text.trim()].length;
@@ -610,18 +619,22 @@ export class RoomApp {
     }
     input.disabled = false;
     input.placeholder = 'Write a message';
-    const { ok, caught } = this.checkMessage(input.value);
+    const { ok, caught, note } = this.checkMessage(input.value);
     send.disabled = !ok;
-    this.showChatHint(caught);
+    this.showChatHint(caught, note);
     input.classList.toggle('caught', caught);
   }
 
   /**
    * The reminder over the message box. It takes room from the messages above it, so if they were
-   * showing the newest, they still do (the newest would be half under the box otherwise).
+   * showing the newest, they still do (the newest would be half under the box otherwise). `note`
+   * in place of its usual words (index.html), for a link, email address or phone number.
    */
-  private showChatHint(show: boolean) {
+  private showChatHint(show: boolean, note?: string) {
     const hint = $('chat-hint');
+    hint.dataset.usual ??= hint.textContent ?? '';
+    const words = note ?? hint.dataset.usual;
+    if (hint.textContent !== words) hint.textContent = words;
     if (hint.hidden === !show) return;
     const log = $('chat-log');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -1001,10 +1014,19 @@ export class RoomApp {
     });
 
     const form = $<HTMLFormElement>('chat-form');
-    const submit = (e: Event) => {
-      e.preventDefault();
+    const submit = (e: Event | null, waited = false) => {
+      e?.preventDefault();
       const input = $<HTMLInputElement>('chat-input');
       const text = input.value.trim();
+      // A message sent before the filter has arrived waits for it, so a phone number or email
+      // address doesn't leave the browser. (If it can't load, the server still stops it, and
+      // keeps none of it.)
+      if (text && !this.filter && !waited) {
+        void this.fetchFilter().then(() => {
+          if (!this.disposed) submit(null, true);
+        });
+        return;
+      }
       // Caught messages never leave the browser: Send stays greyed out with a reminder.
       if (!text || Date.now() < this.chatPausedUntil || !this.checkMessage(text).ok) {
         this.updateChatInput();
@@ -1018,7 +1040,7 @@ export class RoomApp {
     form.addEventListener('submit', submit);
     this.cleanups.push(() => form.removeEventListener('submit', submit));
     const typed = () => {
-      this.fetchFilter();
+      void this.fetchFilter();
       this.updateChatInput();
     };
     $('chat-input').addEventListener('input', typed);

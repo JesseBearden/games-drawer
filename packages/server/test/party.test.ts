@@ -1125,6 +1125,55 @@ describe('chat filter', () => {
     expect(a.conn.of('chatPaused')).toHaveLength(0);
   });
 
+  it('a link, email address or phone number isn’t sent: the sender is told why, and it’s no strike', () => {
+    const { a, b, room, clock } = twoInARoom();
+    room.handle('session-aaaa', { t: 'filter', mode: 'none' });
+    const before = chats(b.conn).length;
+    for (const [text, note] of [
+      ['come to example.com', 'Links can’t be sent in chat.'],
+      ['jo@gmail.com', 'Email addresses can’t be sent in chat.'],
+      ['555-123-4567', 'Phone numbers can’t be sent in chat.'],
+      ['www.example.org', 'Links can’t be sent in chat.'],
+    ]) {
+      clock.now += 3000;
+      room.handle('session-aaaa', { t: 'chat', text });
+      expect(chats(a.conn).at(-1)!.text).toBe(note);
+    }
+    expect(chats(b.conn).length).toBe(before);
+    expect(room.chatHistory.some((m) => /example|gmail|555/.test(m.text))).toBe(false);
+    // Four in a minute, and no pause: nobody was being rude.
+    expect(a.conn.of('chatPaused')).toHaveLength(0);
+    clock.now += 3000;
+    room.handle('session-aaaa', { t: 'chat', text: 'see you at 7:30' });
+    expect(chats(b.conn).at(-1)!.text).toBe('see you at 7:30');
+  });
+
+  it('nothing of a phone number or email address is kept: the log has only the reason, and the repeat check lets go of it', () => {
+    const { a, log, room, clock } = twoInARoom();
+    for (const text of ['555-123-4567', '555-123-4567', 'jo@gmail.com']) {
+      clock.now += 3000;
+      room.handle('session-aaaa', { t: 'chat', text });
+      // (Sent twice: told why both times, not "You just sent that", which would mean it was remembered.)
+      expect(chats(a.conn).at(-1)!.text).toMatch(/can’t be sent in chat/);
+    }
+    expect(log.chats.filter((c) => c.outcome === 'blocked').map((c) => c.reason)).toEqual(['phone', 'phone', 'email']);
+    const kept = JSON.stringify([log.chats, log.events, room.chatHistory, [...room.players.values()].map((p) => p.limiter)]);
+    expect(kept).not.toMatch(/555|gmail/);
+  });
+
+  it('a name can’t be a link, email address or phone number', () => {
+    const { a, room, clock } = twoInARoom();
+    for (const name of ['example.com', 'jo@gmail.com', '5551234567']) {
+      clock.now += 20_000;
+      room.handle('session-aaaa', { t: 'name', name });
+      expect(room.members().some((m) => m.name === name), name).toBe(false);
+      expect(chats(a.conn).at(-1)!.text).toBe("That name isn't allowed.");
+    }
+    clock.now += 20_000;
+    room.handle('session-aaaa', { t: 'name', name: 'Penny 2.0' });
+    expect(room.members().some((m) => m.name === 'Penny 2.0')).toBe(true);
+  });
+
   it('names are held to the strictest setting, even with the filter off', () => {
     const { room, clock } = twoInARoom();
     room.handle('session-aaaa', { t: 'filter', mode: 'none' });

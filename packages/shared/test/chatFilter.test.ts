@@ -1,6 +1,6 @@
 import { DataSet, englishDataset } from 'obscenity';
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_WORDS, checkChat, SLUR_WORDS } from '../src/index';
+import { ALLOWED_WORDS, checkChat, contactIn, SLUR_WORDS } from '../src/index';
 
 describe('chat filter', () => {
   it('None lets swearing through, Hide stars it out, Block stops the message', () => {
@@ -47,7 +47,7 @@ describe('chat filter', () => {
     const fine = [
       'push,it', 'this.hit', "who're they", "he'll be here", "she'll win", "don't do that", "it's 10:30",
       'class/assignment', 'pass-it to me', 'grape-fruit', 'as-salaam alaikum', 'as,shown above', 'wash-it', 'brush it,then go',
-      'semi-final', 'x-ray', "rock 'n' roll", 'gamesdrawer.com/r/BCDFGH', 'e.g. hearts', 'Cum laude'.replace('Cum', 'Magna'),
+      'semi-final', 'x-ray', "rock 'n' roll", 'room/r/BCDFGH', 'e.g. hearts', 'Cum laude'.replace('Cum', 'Magna'),
       'co-op', 'T-shirt', "o'clock", 'half-hour', 'ok...sure', 'yes,sir', 'piñata', 'café olé', 'Привет, как дела?', 'Καλημέρα σας',
     ];
     for (const text of fine) expect(checkChat(text, 'block').ok, text).toBe(true);
@@ -55,6 +55,56 @@ describe('chat filter', () => {
 
   it('extra blocked words apply in every room', () => {
     expect(checkChat('you are a wombat', 'none', ['wombat'])).toEqual({ ok: false, reason: 'blocked-word' });
+  });
+
+  it('links, email addresses and phone numbers aren’t sent, whatever the setting', () => {
+    const caught: [string, 'link' | 'email' | 'phone'][] = [
+      ['look at https://example.org/x', 'link'],
+      ['http:/ /x', 'link'],
+      ['go to www.somewhere.net', 'link'],
+      ['WWW.SOMEWHERE', 'link'],
+      ['it’s on example.com', 'link'],
+      ['example . com', 'link'],
+      ['join discord.gg/abc', 'link'],
+      ['gamesdrawer.com/r/BCDFGH', 'link'], // (even a table's own: Invite in the Menu is for that)
+      ['bit.ly/3xyz', 'link'],
+      ['funny-site.co.uk', 'link'],
+      ['ｅｘａｍｐｌｅ．ｃｏｍ', 'link'],
+      ['example。com', 'link'],
+      ['mail me jo@gmail.com', 'email'],
+      ['jo.smith+games@school.k12.us', 'email'],
+      ['call 555-123-4567', 'phone'],
+      ['(555) 123 4567', 'phone'],
+      ['+44 20 7946 0958', 'phone'],
+      ['5551234567', 'phone'],
+      ['555.123.4567', 'phone'],
+      ['１２３４５６７８', 'phone'],
+    ];
+    for (const [text, kind] of caught) {
+      expect(contactIn(text), text).toBe(kind);
+      for (const mode of ['none', 'hide', 'block'] as const) expect(checkChat(text, mode), `${text} (${mode})`).toEqual({ ok: false, reason: kind });
+    }
+  });
+
+  it('everyday messages with dots, @ and numbers still go', () => {
+    for (const text of [
+      'done.so what now',
+      'ok.me next',
+      'that took 3.5 points',
+      'e.g. the red one',
+      'i.e. yes',
+      'cards 3 4 5 6 7 8 9',
+      'see you at 7:30',
+      'on 12/07/2026',
+      '@Penny nice shot',
+      'Penny @ the river',
+      'scores 120 - 95 - 80',
+      'I have 1,000,000 points',
+      'version 2.0.1',
+      'Mr. Comet',
+      'a.k.a. Judy',
+      'call me later',
+    ]) expect(contactIn(text), text).toBeNull();
   });
 
   // (Names are always checked on Block, whatever the table's setting: the server's room.ts.)

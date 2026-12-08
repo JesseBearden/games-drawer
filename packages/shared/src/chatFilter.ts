@@ -14,7 +14,7 @@
  * 'block' doesn't send the message.
  */
 import { asteriskCensorStrategy, DataSet, englishDataset, englishRecommendedTransformers, RegExpMatcher, TextCensor } from 'obscenity';
-import { MAX_CHAT_LENGTH, type ChatFilterMode } from './chatModes';
+import { MAX_CHAT_LENGTH, type ChatFilterMode, type ContactKind } from './chatModes';
 import { asEnglishLetters, SHOWS_NOTHING } from './lookAlike';
 
 const rot13 = (s: string) => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 97 + 13) % 26) + 97));
@@ -44,6 +44,42 @@ export const ALLOWED_WORDS: string[] = [
   'pissarro',
   'fagin',
 ];
+
+/**
+ * Links, email addresses and phone numbers can't be sent, whatever the table's setting (user,
+ * 2026-12-07: "it's really not a tool for sharing that kind of info"). Chat never made links
+ * tappable, but one could still be copied: to a scam, an adult site, or a way to talk somewhere
+ * else. These catch the forms a person would copy:
+ * - links: "https://…", "www.…", "name.com", and "name . com" with spaces. Endings that are
+ *   everyday words (.me, .to, .so, .us, .be, .it) are left out, so a missing space ("done.so")
+ *   still sends;
+ * - email addresses: "name@mail.com", whatever the ending;
+ * - phone numbers: 7 or more digits in a row, give or take spaces, dashes, dots and brackets,
+ *   with at least 3 together somewhere, so a run of cards ("3 4 5 6 7 8 9") still sends.
+ * Someone set on it can spell one out, but then it's no quicker than saying it aloud.
+ */
+const LINK_ENDINGS = [
+  'com', 'net', 'org', 'edu', 'gov', 'info', 'biz', 'io', 'co', 'ly', 'gg', 'tv', 'fm', 'cc', 'ws',
+  'app', 'dev', 'xyz', 'ai', 'gl', 'link', 'site', 'online', 'live', 'club', 'top', 'shop', 'store',
+  'uk', 'ca', 'au', 'nz', 'ie', 'de', 'fr', 'es', 'nl', 'ru', 'cn', 'jp', 'br', 'mx',
+];
+const DOT = '[.。]'; // (a full stop or an ideographic one; NFKC has made full-width ones plain)
+const EMAIL = new RegExp(String.raw`[\p{L}\p{N}._%+-]@[\p{L}\p{N}-]+(?:${DOT}[\p{L}\p{N}-]+)*${DOT}\p{L}{2,}`, 'u');
+const LINK = new RegExp(
+  String.raw`https?:|www${DOT}|[\p{L}\p{N}_-]${DOT}(?:${LINK_ENDINGS.join('|')})(?![\p{L}\p{N}])|[\p{L}\p{N}]\s?${DOT}\s?(?:com|net|org)(?![\p{L}\p{N}])`,
+  'iu',
+);
+// (No lookbehind anywhere here: iPhones before 16.4 can't read one.)
+const DIGIT_RUN = /(?:\d[\s().-]{0,2}){6,}\d/g;
+
+/** A link, email address or phone number in this text, if there is one. */
+export function contactIn(text: string): ContactKind | null {
+  const t = text.normalize('NFKC');
+  if (EMAIL.test(t)) return 'email';
+  if (LINK.test(t)) return 'link';
+  for (const run of t.matchAll(DIGIT_RUN)) if (/\d{3}/.test(run[0])) return 'phone';
+  return null;
+}
 
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', $: 's', '!': 'i', '|': 'l' };
 
@@ -135,7 +171,7 @@ const censor = new TextCensor().setStrategy(asteriskCensorStrategy());
 
 export type ChatCheck =
   | { ok: true; text: string; censored: boolean }
-  | { ok: false; reason: 'empty' | 'too-long' | 'slur' | 'blocked-word' | 'swearing' };
+  | { ok: false; reason: 'empty' | 'too-long' | 'slur' | 'blocked-word' | 'swearing' | ContactKind };
 
 /**
  * Decide what happens to a message. `extraBlocked` adds words (the server's blocklist file).
@@ -156,6 +192,8 @@ export function checkChat(raw: string, mode: ChatFilterMode, extraBlocked: strin
     const norm = normalizeForFilter(text);
     if (extra.some((w) => norm.includes(w))) return { ok: false, reason: 'blocked-word' };
   }
+  const contact = contactIn(text);
+  if (contact) return { ok: false, reason: contact };
   if (mode === 'none') return { ok: true, text, censored: false };
   const matches = all.getAllMatches(text, true);
   if (mode === 'block') return matches.length || all.hasMatch(spaced) || disguised(all, plain) ? { ok: false, reason: 'swearing' } : { ok: true, text, censored: false };

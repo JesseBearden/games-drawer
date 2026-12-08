@@ -7,6 +7,7 @@ import {
   isReservedName,
   isOffered,
   CHAT_FILTER_LABELS,
+  CONTACT_NOTE,
   type ChatFilterMode,
   INVITE_TOKEN_ALPHABET,
   INVITE_TOKEN_LENGTH,
@@ -1353,6 +1354,13 @@ export class Room {
     if (!result.ok) {
       this.deps.log.chat({ ...base, outcome: 'blocked', reason: result.reason });
       if (result.reason === 'too-long') this.notice(p, `Messages are limited to ${MAX_CHAT_LENGTH} characters.`);
+      // A link, email address or phone number: said why, not counted towards a pause (nobody was
+      // being rude; the browser normally says so before it's sent), and not held onto even for
+      // the repeat check. The log above has only the reason.
+      else if (result.reason === 'link' || result.reason === 'email' || result.reason === 'phone') {
+        p.limiter.forgetText();
+        this.notice(p, CONTACT_NOTE[result.reason]);
+      }
       else if (result.reason !== 'empty') this.caught(p, msg, now);
       return;
     }

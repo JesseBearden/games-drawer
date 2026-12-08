@@ -53,4 +53,9 @@ export class RateLimiter {
     this.lastAt = now;
     return 'ok';
   }
+
+  /** Let go of the last message (one that wasn't sent: a phone number shouldn't stay in memory). */
+  forgetText() {
+    this.lastText = '';
+  }
 }

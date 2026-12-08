@@ -48,3 +48,48 @@ test('tables star out swearing by default, and anyone can switch the filter', as
   await expect(send).toBeEnabled();
   await friend.context().close();
 });
+
+test('links, email addresses and phone numbers never leave the browser, and the sender is told why', async ({ page: host, browser }) => {
+  // Hold the filter back, as on a slow connection, so the first message is sent before it arrives.
+  let release!: () => void;
+  const held = new Promise<void>((ok) => (release = ok));
+  await host.route(/chatCheck/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const sent: string[] = [];
+  host.on('websocket', (ws) => ws.on('framesent', (f) => sent.push(String(f.payload))));
+  const friend = await newPlayer(browser, host);
+  const code = await createRoom(host, 'Holly');
+  await joinByInvite(friend, code, 'Fern');
+
+  const input = host.locator('#chat-input');
+  const send = host.locator('#chat-send');
+  const hint = host.locator('#chat-hint');
+  await input.fill('call me 555-123-4567');
+  await input.press('Enter'); // (waits for the filter)
+  await host.waitForTimeout(500);
+  release();
+  await expect(hint).toHaveText('Phone numbers can’t be sent in chat.');
+  await expect(send).toBeDisabled();
+  await input.press('Enter');
+  await input.fill('jo@example.com');
+  await expect(hint).toHaveText('Email addresses can’t be sent in chat.');
+  await input.fill('look at example.com');
+  await expect(hint).toHaveText('Links can’t be sent in chat.');
+  await expect(send).toBeDisabled();
+
+  // Swearing on Block brings back the usual reminder; a clean message goes.
+  await host.locator('#chat-filter-btn').click();
+  await host.locator('#menu-filter [data-filter="block"]').click();
+  await expect(host.locator('#chat-log')).toContainText('set the chat filter to Block');
+  await input.fill('well shit');
+  await expect(hint).toContainText('family friendly');
+  await input.fill('see you at 7:30');
+  await expect(send).toBeEnabled();
+  await expect(hint).toBeHidden();
+  await send.click();
+  await expect(friend.locator('#chat-log')).toContainText('see you at 7:30');
+  expect(sent.join('\n')).not.toMatch(/555|example/);
+  await friend.context().close();
+});
