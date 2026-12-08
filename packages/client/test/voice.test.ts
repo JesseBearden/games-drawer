@@ -694,15 +694,23 @@ describe('the mic itself', () => {
     v.teardown();
   });
 
-  it('Turn on mic with the mic blocked shows how to allow it, every time', async () => {
-    const { v, helpShown } = make();
+  it('after a no, Turn on mic asks the browser again, and shows how to allow it only if it says no again', async () => {
+    const { v, toasts, helpShown } = make();
     refuse = true;
     v.turnOn();
     await wait(1);
-    expect([v.micProblem, helpShown()]).toEqual(['blocked', 0]);
+    expect([v.micProblem, helpShown(), toasts.at(-1)]).toEqual(['blocked', 0, 'Your mic is blocked. Tap Turn on mic to try again.']);
     v.turnOn();
+    await wait(1);
     v.turnOn();
-    expect(helpShown()).toBe(2);
+    await wait(1);
+    expect([helpShown(), toasts.length]).toEqual([2, 1]);
+    // The question closed by mistake, answered this time.
+    refuse = false;
+    v.turnOn();
+    await wait(1);
+    expect([v.inVoice, v.micProblem, asked.length, helpShown()]).toEqual([true, null, 1, 2]);
+    v.teardown();
   });
 
   it('someone turned part way down stays at that level if their sound arrives again', async () => {

@@ -187,3 +187,37 @@ test('a microphone the browser blocks explains how to allow it', async ({ page }
   await expect(help).toBeHidden();
   await expect(btn).toHaveText('Mute mic');
 });
+
+test('a mic question closed without an answer: the mic button asks again', async ({ page }) => {
+  // No the first time (the question closed by mistake), yes after that.
+  await page.addInitScript(() => {
+    let asked = 0;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => (asked++ === 0 ? Promise.reject(new DOMException('Permission dismissed', 'NotAllowedError')) : real(c));
+  });
+  await createRoom(page, 'Bea', 'jigsaw', 'on');
+  const btn = page.locator('#btn-mic');
+  await expect(btn).toHaveText('Turn on mic');
+  await btn.click();
+  await expect(btn).toHaveText('Mute mic');
+  await expect(page.locator('#mic-help')).toBeHidden();
+});
+
+test('the mic help shows this browser’s steps, and Reload the page comes back asking, with the mic on', async ({ page }) => {
+  // No on this page; yes on a fresh one (as on an iPhone, in Chrome).
+  await page.addInitScript(() => {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (nav?.type !== 'reload') navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+  await createRoom(page, 'Bea', 'jigsaw', 'on');
+  const btn = page.locator('#btn-mic');
+  await expect(btn).toHaveText('Turn on mic');
+  await btn.click();
+  const help = page.locator('#mic-help');
+  await expect(help).toBeVisible();
+  await expect(help.locator('[data-for]:visible')).toHaveCount(1);
+  await expect(help.locator('[data-for="computer"]')).toBeVisible();
+  await page.locator('#mic-help-reload').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
+  await expect(btn).toHaveText('Mute mic');
+});

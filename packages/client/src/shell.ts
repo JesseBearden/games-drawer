@@ -422,7 +422,7 @@ export class RoomApp {
     const v = new Voice(w.alias, w.voice, {
       send: (m) => this.net.send(m),
       toast: (t) => this.toast(t),
-      micHelp: () => this.openSheet('mic-help'),
+      micHelp: () => this.micHelp(),
       changed: () => {
         this.renderMic();
         this.keepForReload();
@@ -559,7 +559,7 @@ export class RoomApp {
     const action = el.dataset.v;
     if (action === 'join') v.turnOn();
     else if (action === 'leave') v.leave();
-    else if (action === 'help') this.openSheet('mic-help');
+    else if (action === 'help') this.micHelp();
     this.renderMic();
   };
 
@@ -927,7 +927,13 @@ export class RoomApp {
     on('leave-go', () => this.onLeave());
     on('mic-help-retry', () => {
       this.openSheet(null);
-      void this.voice.join();
+      this.voice.turnOn();
+    });
+    // What fixed it for a friend on an iPhone (user, 2026-12-07): a fresh page asks again. It comes
+    // back to this table with the mic on, so it asks straight away.
+    on('mic-help-reload', () => {
+      this.entry.keep({ mic: true, muted: false, mutedPeople: [...this.mutedPlayers] });
+      location.reload();
     });
     // Tapping the dimmed table around a sheet closes it.
     for (const id of SHEETS) {
@@ -1121,6 +1127,19 @@ export class RoomApp {
     } else {
       this.fullscreenHelp();
     }
+  }
+
+  /**
+   * How to allow the mic, in the browser you're in. Chrome and other apps on an iPhone or iPad
+   * have no aA button, and some of them won't ask again until the page reloads.
+   */
+  private micHelp() {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const safari = /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+    const here = ios ? (safari ? 'ios-safari' : 'ios-app') : /Android/.test(ua) ? 'android' : 'computer';
+    for (const li of document.querySelectorAll<HTMLElement>('#mic-help [data-for]')) li.hidden = li.dataset.for !== here;
+    this.openSheet('mic-help');
   }
 
   /** Steps for adding Games Drawer to the home screen (it opens full screen from there). */

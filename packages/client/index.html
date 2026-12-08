@@ -348,14 +348,16 @@
         <div id="mic-help" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="mic-help-title">
             <h2 id="mic-help-title" class="pc-h2">Your mic is blocked</h2>
-            <p>The browser was told not to let Games Drawer use the microphone. To allow it:</p>
+            <p>Your browser isn’t letting Games Drawer use the microphone. To allow it:</p>
+            <!-- Only the steps for the browser you're in show (shell.ts micHelp). -->
             <ul class="help-steps">
-              <li><b>iPhone or iPad:</b> tap <b>aA</b> at the left of the address bar, then <b>Website Settings</b>, then set <b>Microphone</b> to <b>Allow</b>.</li>
-              <li><b>Android (Chrome):</b> tap the icon at the left of the address bar, then <b>Permissions</b>, and turn on <b>Microphone</b>.</li>
-              <li><b>Computer:</b> click the icon at the left of the address bar and allow the <b>Microphone</b>.</li>
+              <li data-for="ios-safari"><b>iPhone or iPad:</b> tap <b>aA</b> at the left of the address bar, then <b>Website Settings</b>, then set <b>Microphone</b> to <b>Allow</b>. Then tap <b>Try again</b>.</li>
+              <li data-for="ios-app"><b>iPhone or iPad:</b> tap <b>Reload the page</b>, then <b>Allow</b> when it asks. If it doesn’t ask, open the <b>Settings</b> app, find <b>Chrome</b> (or the app you’re in) under <b>Apps</b>, and turn on <b>Microphone</b>.</li>
+              <li data-for="android"><b>Android:</b> tap the icon at the left of the address bar, then <b>Permissions</b>, and turn on <b>Microphone</b>. Then tap <b>Try again</b>.</li>
+              <li data-for="computer"><b>Computer:</b> click the icon at the left of the address bar and allow the <b>Microphone</b>. Then click <b>Try again</b>.</li>
             </ul>
-            <p>Then tap <b>Try again</b>.</p>
             <button id="mic-help-retry" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Try again</button>
+            <button id="mic-help-reload" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Reload the page</button>
             <button id="mic-help-close" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Not now</button>
           </div>
         </div>

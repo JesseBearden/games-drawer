@@ -93,16 +93,23 @@ const SEND_EVERY_MS = 10_000;
 /** A failure to send is written to the server's own log at most this often. */
 const ERROR_LOG_EVERY_MS = 60 * 60_000;
 
-/** Browser and version from a user agent: "Safari 17.4", "Chrome 131". Nothing else of it is kept. */
+/**
+ * Browser and version from a user agent: "Safari 17.4", "Chrome 131". Nothing else of it is kept.
+ * Chrome, Firefox and Edge on an iPhone or iPad are browsers of their own, built on Safari's
+ * insides, so they're named apart: "Chrome for iOS 131" (user, 2026-12-07: a mic report from an
+ * iPhone said only "Chrome").
+ */
 export function browserOf(ua: unknown): string | null {
   if (typeof ua !== 'string' || !ua) return null;
   const v = (re: RegExp) => re.exec(ua)?.[1];
   const tries: [string, RegExp][] = [
-    ['Edge', /\bEdg(?:e|A|iOS)?\/(\d+)/],
+    ['Edge for iOS', /\bEdgiOS\/(\d+)/],
+    ['Edge', /\bEdg(?:e|A)?\/(\d+)/],
     ['Samsung Internet', /\bSamsungBrowser\/(\d+)/],
     ['Opera', /\b(?:OPR|OPT)\/(\d+)/],
-    ['Firefox', /\b(?:Firefox|FxiOS)\/(\d+)/],
-    ['Chrome', /\bCriOS\/(\d+)/],
+    ['Firefox for iOS', /\bFxiOS\/(\d+)/],
+    ['Firefox', /\bFirefox\/(\d+)/],
+    ['Chrome for iOS', /\bCriOS\/(\d+)/],
     ['Chrome', /\bChrome\/(\d+)/],
   ];
   for (const [name, re] of tries) {

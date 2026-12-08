@@ -222,10 +222,13 @@ export class Voice {
     return this.inVoice || this.joining;
   }
 
-  /** Any "Turn on mic" button: turn it on or, if the browser is blocking it, show how to allow it. */
+  /**
+   * Any "Turn on mic" button: turn it on. After a no, the browser is asked again, from this tap:
+   * a no is often a question closed by mistake, and iPhones ask again only from a tap (user,
+   * 2026-12-07: a friend on an iPhone had to reload). If it says no again, how to allow it shows.
+   */
   turnOn() {
-    if (this.micProblem === 'blocked') this.hooks.micHelp();
-    else void this.join();
+    void this.join({ helpIfBlocked: this.micProblem === 'blocked' });
   }
 
   isPeerMuted(alias: string) {
@@ -272,7 +275,7 @@ export class Voice {
    * iPhones and iPads let it play. `auto` is for joining straight from that choice. `muted` is
    * for coming back after a reload, muted as you were; a tap on Turn on mic is never muted.
    */
-  async join(opts: { auto?: boolean; stream?: Promise<MediaStream> | null; ctx?: AudioContext | null; muted?: boolean } = {}) {
+  async join(opts: { auto?: boolean; stream?: Promise<MediaStream> | null; ctx?: AudioContext | null; muted?: boolean; helpIfBlocked?: boolean } = {}) {
     if (this.inVoice || this.joining || !this.available) return;
     if (!this.supported) {
       this.hooks.toast(micUnsupportedText());
@@ -291,10 +294,13 @@ export class Voice {
       }
       this.joining = false;
       const name = (err as { name?: string } | null)?.name;
+      const before = this.micProblem;
       this.micProblem = name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'blocked';
       // For the problem feed: what kind of no it was (the browser's name for it), nothing more.
-      problems.report(this.micProblem === 'missing' ? 'mic-missing' : 'mic-blocked', { detail: typeof name === 'string' ? name : undefined });
-      this.hooks.toast(this.micProblem === 'missing' ? 'No microphone found on this device.' : 'Your mic is blocked. Tap Turn on mic to see how to allow it.');
+      // Once, not again for each tap that asks again.
+      if (this.micProblem !== before) problems.report(this.micProblem === 'missing' ? 'mic-missing' : 'mic-blocked', { detail: typeof name === 'string' ? name : undefined });
+      if (this.micProblem === 'blocked' && opts.helpIfBlocked) this.hooks.micHelp();
+      else this.hooks.toast(this.micProblem === 'missing' ? 'No microphone found on this device.' : 'Your mic is blocked. Tap Turn on mic to try again.');
       opts.ctx?.close().catch(() => {});
       this.hooks.changed();
       return;
