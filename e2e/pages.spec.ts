@@ -167,6 +167,25 @@ test('an invite made for someone by name fills it in for them @smoke', async ({ 
   await friend.context().close();
 });
 
+test('on a Mac the invite is one piece of text with the link in it (Messages pastes a separate link twice)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nav = navigator as Navigator & { __shared?: ShareData };
+    Object.defineProperty(nav, 'userAgent', { get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' });
+    Object.defineProperty(nav, 'maxTouchPoints', { get: () => 0 });
+    nav.share = async (d?: ShareData) => {
+      nav.__shared = d;
+    };
+    nav.canShare = () => true;
+  });
+  const code = await createRoom(page, 'Holly');
+  await tapBar(page, '#btn-share');
+  await page.locator('#invite-send').click();
+  await expect(page.locator('#invite')).toBeHidden();
+  const shared = await page.evaluate(() => (navigator as Navigator & { __shared?: ShareData }).__shared!);
+  expect(shared.url).toBeUndefined();
+  expect(shared.text).toMatch(new RegExp(`^Come play a game with us! .*Tap the link to join: \\S+/r/${code}\\?i=[a-z2-9]{8}$`));
+});
+
 test('the bar: Help explains the game, Messages shows only while closed, and leaving goes home', async ({ page }) => {
   await createRoom(page, 'Fay', 'hearts');
   // The bar is the mic, Messages and the menu on every screen; Invite and Help are in the menu.

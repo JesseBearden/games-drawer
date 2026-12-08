@@ -1146,7 +1146,13 @@ export class RoomApp {
     const url = `${location.origin}/r/${this.room.code}${token ? `?i=${token}` : ''}`;
     const playing = this.gameId ? ` We're playing ${GAME_NAMES[this.gameId]}.` : '';
     const hi = forName ? `${forName}, come` : 'Come';
-    const data = { title: 'Games Drawer', text: `${hi} play a game with us!${playing} Tap the link to join:`, url };
+    const text = `${hi} play a game with us!${playing} Tap the link to join:`;
+    // A Mac's share window copies the link marked as a link, and Messages pastes that as two
+    // previews (user, 2026-12-07; the same link as plain text is one). So a Mac gets one piece of
+    // text with the link in it: its Copy is plain text, and sent straight to Messages it's the
+    // same note and link. (An iPad says it's a Mac too, but has touch: it keeps the link apart.)
+    const mac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1;
+    const data: ShareData = mac ? { title: 'Games Drawer', text: `${text} ${url}` } : { title: 'Games Drawer', text, url };
     const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
     if (nav.share && (!nav.canShare || nav.canShare(data))) {
       try {
