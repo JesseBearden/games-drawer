@@ -63,7 +63,8 @@ function battle(stateEvery = DEFAULT_CONFIG.stateEvery) {
     /** Frames at 60 a second until this tick's time; returns where the tank was drawn in each. */
     playTo(tick: number) {
       const xs: number[] = [];
-      while (now < tick * TICK_MS) {
+      // (Not a frame for a rounding error's worth of time: none passes in it, so nothing moves.)
+      while (now < tick * TICK_MS - 1e-6) {
         now = Math.min(now + TICK_MS, tick * TICK_MS);
         state.update(now);
         xs.push(state.me!.x);
@@ -85,6 +86,52 @@ describe('how far behind it draws', () => {
     const moves = xs.slice(80).map((x, i, all) => (i ? x - all[i - 1] : 2)).filter((_, i) => i > 0);
     // About 2 a frame all the way: no standing still between states.
     for (const d of moves) expect(d).toBeGreaterThan(0.5);
+  });
+});
+
+describe('a pause in the connection', () => {
+  /** States every 3 ticks for a moving tank, but those in each pause held back and then all sent at once. */
+  function withPauses(pauses: [number, number][]) {
+    now = 0;
+    const b = battle();
+    const xs: number[] = [];
+    const held: number[] = [];
+
+    for (let tick = 3; tick <= 900; tick += 3) {
+      held.push(tick);
+      if (!pauses.some(([from, ticks]) => tick > from && tick <= from + ticks)) for (const t of held.splice(0)) b.server(t, 100 + t * 2);
+      xs.push(...b.playTo(tick + 2));
+    }
+    // How far it moved in each frame (one a tick, from tick 1); it drives 2 a tick.
+    return xs.map((x, i) => (i ? x - xs[i - 1] : 0));
+  }
+
+  it('a second one like it, a few seconds after the first, passes without standing still or rushing', () => {
+    // 0.15 s with nothing, then everything at once (Wi-Fi), at 5 s and again at 10 s.
+    const moves = withPauses([
+      [300, 9],
+      [600, 9],
+    ]);
+    // The first one shows: it stands still, then catches up.
+    expect(moves.slice(300, 340).some((d) => d < 0.5)).toBe(true);
+    // The second doesn't, and it never runs more than 10% fast or slow.
+    for (const d of moves.slice(560, 720)) {
+      expect(d).toBeGreaterThan(2 * 0.89);
+      expect(d).toBeLessThan(2 * 1.11);
+    }
+  });
+
+  it('catching up after one runs at most 10% fast', () => {
+    const moves = withPauses([[300, 9]]);
+    for (const d of moves.slice(100)) expect(d).toBeLessThan(2 * 1.11);
+  });
+
+  it('without one, it never stands still or rushes', () => {
+    const moves = withPauses([]);
+    for (const d of moves.slice(30)) {
+      expect(d).toBeGreaterThan(2 * 0.89);
+      expect(d).toBeLessThan(2 * 1.11);
+    }
   });
 });
 

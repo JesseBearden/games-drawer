@@ -28,6 +28,20 @@ export type TankInit = Extract<TankServerMessage, { t: 'init' }>;
  */
 const interpDelay = (stateEvery: number) => 2 * stateEvery + 1;
 /**
+ * States that come late (Wi-Fi pausing for a moment) would make time stand still, then rush to
+ * catch up: a stutter. A late one adds to how far behind it draws, up to this many ticks (0.2 s),
+ * so the next pause like it passes unseen.
+ */
+const MAX_EXTRA_TICKS = 12;
+/** ...and the extra is given back slowly: a tick for each two seconds of play. */
+const EXTRA_SHRINK = 1 / 120;
+/**
+ * The most the drawn time runs fast or slow (10%) to reach where it should be, rather than
+ * jumping or rushing. Further off than SNAP_TICKS (a hidden tab, a long stall), it jumps.
+ */
+const CATCH_UP = 0.1;
+const SNAP_TICKS = 20;
+/**
  * Events this far behind the moment being drawn were missed (the tab was hidden, the connection
  * stalled): they change the battlefield, but don't explode, play or pop up all at once.
  */
@@ -116,6 +130,9 @@ export class GameState {
   private offset: number;
   private tickMs: number;
   private delay: number;
+  /** Ticks added to `delay` after states came late; see MAX_EXTRA_TICKS. */
+  private extra = 0;
+  private lastUpdate: number | null = null;
   private queue: GameEvent[] = [];
   /** While catching up on missed events: the ground they changed, painted once at the end. */
   private groundToPaint: { x0: number; x1: number; all: boolean } | null = null;
@@ -204,6 +221,10 @@ export class GameState {
     if (tick > this.serverTick) this.serverTick = tick;
     const sample = tick - performance.now() / this.tickMs;
     const diff = sample - this.offset;
+    // Later than the clock says a state should come: wait that much longer from now on.
+    // (Not for timing noise under half a tick; and half a tick more than it was late, as frames
+    // don't land exactly on ticks.)
+    if (diff < -0.5 && diff > -30) this.extra = Math.min(MAX_EXTRA_TICKS, Math.max(this.extra, 0.5 - diff));
     if (Math.abs(diff) > 30) this.offset = sample;
     else if (diff > 0) this.offset += diff * 0.25;
     else this.offset += diff * 0.02;
@@ -241,10 +262,14 @@ export class GameState {
   // ------------------------------------------------------------------ per-frame update
 
   update(now: number) {
-    const target = now / this.tickMs + this.offset - this.delay;
-    // Ease render time toward its target so clock corrections never jump.
-    const step = target - this.renderTick;
-    this.renderTick += Math.abs(step) > 20 ? step : step * 0.2 + 0;
+    const ticks = this.lastUpdate === null ? 0 : Math.max(0, now - this.lastUpdate) / this.tickMs;
+    this.lastUpdate = now;
+    this.extra = Math.max(0, this.extra - ticks * EXTRA_SHRINK);
+    const target = now / this.tickMs + this.offset - this.delay - this.extra;
+    // Time runs a little fast or slow toward its target, so clock corrections never jump or rush.
+    const err = target - this.renderTick;
+    if (Math.abs(err) > SNAP_TICKS || ticks > 6) this.renderTick = target;
+    else this.renderTick += ticks * (1 + Math.max(-CATCH_UP, Math.min(CATCH_UP, err / 10)));
     const quiet = this.still && !this.shells.size && !this.queue.length && this.match.state !== 'won';
     const newest = this.serverTick + (quiet ? STILL_STATE_TICKS : 0);
     if (this.renderTick > newest) this.renderTick = newest;

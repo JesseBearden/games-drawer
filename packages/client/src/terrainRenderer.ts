@@ -4,8 +4,9 @@ import { getGroundPapers, type PaperName, type PaperPixels } from './sprites';
 /**
  * Paints the destructible terrain into a world-sized canvas, as layers of felt (the default look)
  * or torn paper. A texture of strata (felt: olive grass on top, then tan, orange and rust over
- * charcoal) is built once per map from the real sheets; after each crater only the affected
- * columns are repainted.
+ * charcoal) is built once per map from the real sheets; after each crater only the rows that
+ * changed, in the columns it touched, are repainted (all of each column, top to bottom, took up to
+ * 15 ms on a fast computer: a dropped frame or two at every explosion).
  *
  * Edges are drawn per pixel so overhangs and crater walls look the same:
  *   - the untouched grass top catches the light (a slightly lighter edge)
@@ -20,6 +21,10 @@ export class TerrainRenderer {
   private texture: Uint8ClampedArray;
   private W: number;
   private H: number;
+  /** Each column as it was last painted, to find the rows a crater changed. */
+  private painted: number[][] = [];
+  private maskA: Uint8Array;
+  private maskB: Uint8Array;
 
   constructor(private terrain: Terrain) {
     this.W = terrain.width;
@@ -28,8 +33,10 @@ export class TerrainRenderer {
     this.canvas.width = this.W;
     this.canvas.height = this.H;
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: false })!;
+    this.maskA = new Uint8Array(this.H);
+    this.maskB = new Uint8Array(this.H);
     this.texture = buildTexture(terrain);
-    this.redraw(0, this.W - 1);
+    this.redraw(0, this.W - 1, true);
   }
 
   /** Give the canvas's memory back (the view is closing). */
@@ -42,14 +49,51 @@ export class TerrainRenderer {
   reset(terrain: Terrain) {
     this.terrain = terrain;
     this.texture = buildTexture(terrain);
-    this.redraw(0, this.W - 1);
+    this.redraw(0, this.W - 1, true);
   }
 
-  redraw(x0: number, x1: number) {
+  /**
+   * The rows of columns x0..x1 that differ from what was last painted, widened by what each
+   * pixel's shading looks at (from 1 row below to 4 above), or null if nothing changed.
+   */
+  private changedRows(x0: number, x1: number): [number, number] | null {
+    const H = this.H;
+    let lo = H;
+    let hi = -1;
+    const a = this.maskA;
+    const b = this.maskB;
+    for (let x = x0; x <= x1; x++) {
+      const was = this.painted[x];
+      const now = this.terrain.cols[x];
+      if (was && was.length === now.length && was.every((v, i) => v === now[i])) continue;
+      a.fill(0);
+      b.fill(0);
+      if (was) for (let i = 0; i < was.length; i += 2) a.fill(1, Math.max(0, was[i]), Math.min(H, was[i + 1]));
+      else a.fill(2);
+      for (let i = 0; i < now.length; i += 2) b.fill(1, Math.max(0, now[i]), Math.min(H, now[i + 1]));
+      let y = 0;
+      while (y < H && a[y] === b[y]) y++;
+      if (y === H) continue;
+      let z = H - 1;
+      while (a[z] === b[z]) z--;
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, z);
+    }
+    if (hi < 0) return null;
+    return [Math.max(0, lo - 2), Math.min(H - 1, hi + 5)];
+  }
+
+  /** Repaint columns x0..x1 (and 3 either side, for their edges): only the rows that changed, unless `all`. */
+  redraw(x0: number, x1: number, all = false) {
     const W = this.W;
     const H = this.H;
     x0 = Math.max(0, x0 - 3);
     x1 = Math.min(W - 1, x1 + 3);
+    const rows = all ? ([0, H - 1] as [number, number]) : this.changedRows(x0, x1);
+    for (let x = x0; x <= x1; x++) this.painted[x] = this.terrain.cols[x].slice();
+    if (!rows) return;
+    const [y0, y1] = rows;
+    const h = y1 - y0 + 1;
     const w = x1 - x0 + 1;
     // Solid masks for the columns plus a 3px margin for edge detection.
     const m0 = Math.max(0, x0 - 3);
@@ -62,7 +106,7 @@ export class TerrainRenderer {
       masks.push(mask);
     }
     const maskAt = (x: number) => (x < m0 || x > m1 ? null : masks[x - m0]);
-    const img = this.ctx.createImageData(w, H);
+    const img = this.ctx.createImageData(w, h);
     const out = img.data;
     const tex = this.texture;
     const surface = this.terrain.surface;
@@ -74,9 +118,9 @@ export class TerrainRenderer {
       const ml2 = maskAt(x - 2);
       const mr2 = maskAt(x + 2);
       const s = surface[x];
-      for (let y = 0; y < H; y++) {
+      for (let y = y0; y <= y1; y++) {
         if (!m[y]) continue;
-        const o = (y * w + (x - x0)) * 4;
+        const o = ((y - y0) * w + (x - x0)) * 4;
         const t = (y * W + x) * 4;
         let r = tex[t];
         let g = tex[t + 1];
@@ -112,7 +156,7 @@ export class TerrainRenderer {
         out[o + 3] = 255;
       }
     }
-    this.ctx.putImageData(img, x0, 0);
+    this.ctx.putImageData(img, x0, y0);
   }
 }
 
