@@ -676,7 +676,11 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
     const id = `m${n++}`;
     return new cw.MathExpression({ expression: `FILL(${id}, 0) / (PERIOD(${id}) / 60)`, usingMetrics: { [id]: metric(name, 'Sum', dims) }, label, period });
   };
-  /** The share of people in voice who go through the relay, in %. */
+  /**
+   * The share of voice time that goes through the relay, in %: each minute counts who's in voice
+   * and who of them is relayed, and a period adds those minutes up (one person relayed for one
+   * minute of 26 minutes in voice is 3.85%).
+   */
   const relayShare = (label: string, period: cdk.Duration) => {
     const [r, v] = [`r${n}`, `v${n++}`];
     return new cw.MathExpression({ expression: `100 * FILL(${r}, 0) / ${v}`, usingMetrics: { [r]: metric('OnRelay', 'Sum'), [v]: metric('InVoice', 'Sum') }, label, period });
@@ -742,12 +746,12 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
     recent('In voice (most at once, last 5 minutes)', 'InVoice', '-PT5M'),
     recent('Tables with someone at them (most, last 5 minutes)', 'Tables', '-PT5M'),
     new cw.SingleValueWidget({
-      title: 'Voice through the relay (last hour)',
+      title: 'Voice time through the relay (last hour)',
       width: 6,
       height: 4,
       start: '-PT1H',
       setPeriodToTimeRange: true,
-      metrics: [relayShare('% of people in voice', cdk.Duration.hours(1))],
+      metrics: [relayShare('% of time in voice', cdk.Duration.hours(1))],
     }),
   );
   dashboard.addWidgets(
