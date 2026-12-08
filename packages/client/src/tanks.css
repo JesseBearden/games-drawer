@@ -7,10 +7,10 @@
    colour and wash renderer.ts paints the sky with, lined up with the battlefield's top edge
    (which sits the bar's height down) so there's no seam. */
 #game[data-view='tanks'] {
-  --fc: var(--air);
+  --fc: var(--sky);
   background:
     linear-gradient(rgb(var(--light) / 0.12), rgb(var(--light) / 0.12)),
-    var(--air) var(--air-img) 0 calc(-48px - var(--safe-t)) / var(--paper-size);
+    var(--sky) var(--sky-img) 0 calc(-48px - var(--safe-t)) / var(--paper-size);
 }
 
 #canvas {

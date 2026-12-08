@@ -26,7 +26,7 @@ const NAMES: SpriteName[] = [
 ];
 
 /** The felt sheets Tanks is made of (public/art/felt). The sky and the mountains (renderer.ts): */
-const SKY_PAPERS = ['air', 'mist', 'slate'] as const;
+const SKY_PAPERS = ['sky', 'mist', 'slate'] as const;
 /** The felt ground's layers (terrainRenderer.ts GROUNDS.felt): */
 const GROUND_PAPERS = ['kraft', 'olive', 'orange', 'rust', 'charcoal'] as const;
 /**

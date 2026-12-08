@@ -22,7 +22,7 @@
   --sunflower: #fbb505;
   --tomato: #dc1218;
   --grass: #4d842c;
-  --sky: #76b1e6;
+  --sky: #8eb8e0;
   --mint: #a9dab3;
   --butter: #f6df8a;
   --lilac: #bba0d5;
@@ -51,14 +51,27 @@
   /* The lighter, calmer table under Jigsaw. */
   --dove: #b4b7bc;
   --dove-img: url('/art/felt/dove.webp');
-  /* River Game's water: the shallows, and the deep channel down the middle. */
-  --river: #4a8fc9;
-  --deep: #3d7db5;
-  /* Tanks' battlefield (renderer.ts): the sky, a muted blue (also the strip under the bar's tabs,
-     tanks.css), and the deepest ground, charcoal, which carries on below the map. */
-  --air: #a3bfd9;
-  --air-img: url('/art/felt/air.webp');
+  /* River Game's water: the shallows, and the deep channel down the middle (riverView.ts). */
+  --river: #4f8fca;
+  --river-img: url('/art/felt/river.webp');
+  --deep: #3f74ad;
+  --deep-img: url('/art/felt/deep.webp');
+  /* Tanks' battlefield (renderer.ts, terrainRenderer.ts; the canvas draws the sheets): its sky is
+     sky (also the strip under the bar's tabs, tanks.css); the mountains, mist and slate; the
+     ground's layers, olive grass, then kraft, orange, rust and charcoal, the deepest, which
+     carries on below the map. */
+  --mist: #a9bccf;
+  --mist-img: url('/art/felt/mist.webp');
+  --slate: #7f97b2;
+  --slate-img: url('/art/felt/slate.webp');
+  --olive: #748d3a;
+  --olive-img: url('/art/felt/olive.webp');
+  --orange: #d4873c;
+  --orange-img: url('/art/felt/orange.webp');
+  --rust: #b0462f;
+  --rust-img: url('/art/felt/rust.webp');
   --charcoal: #3e3d43;
+  --charcoal-img: url('/art/felt/charcoal.webp');
   /* Words written straight on a table, green or grey (DESIGN.md section 1): a near-white, 4.6:1 on
      the green, where --white (4.2:1) and --card (4.3:1) fall short. */
   --table-words: #fffdf7;

@@ -50,7 +50,7 @@ export class Renderer {
     // pattern next to the canvases drawn each frame (hills, terrain, tanks) makes Chrome draw the
     // whole battlefield on the CPU, which stuttered badly on big screens (2026-11-21: 21 fps at
     // 1440x900 @2x, 104 fps with the copy).
-    this.skyPattern = this.ctx.createPattern(canvasCopy(sprites.paper.air), 'repeat');
+    this.skyPattern = this.ctx.createPattern(canvasCopy(sprites.paper.sky), 'repeat');
     for (let i = 0; i < 7; i++) {
       this.clouds.push({ x: Math.random() * cfg.worldWidth, y: 60 + Math.random() * 220, s: 0.6 + Math.random() * 0.8, v: 0.6 + Math.random() * 0.6 });
     }
@@ -116,8 +116,8 @@ export class Renderer {
     const S = cam.scale;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // Sky: a sheet of muted blue felt (shown at half its pixels, like the page's felt), washed a touch lighter.
-    ctx.fillStyle = named('air');
+    // Sky: the sky felt (shown at half its pixels, like the page's felt), washed a touch lighter.
+    ctx.fillStyle = named('sky');
     ctx.fillRect(0, 0, vw, vh);
     if (this.skyPattern) {
       this.skyPattern.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));

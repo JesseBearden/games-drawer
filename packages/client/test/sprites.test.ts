@@ -4,7 +4,7 @@ import { tankPapers } from '../src/sprites';
 
 describe('the felt sheets Tanks fetches', () => {
   it('are the sky, the mountains and the felt ground’s, on the site', () => {
-    expect([...tankPapers(false)].sort()).toEqual(['air', 'charcoal', 'kraft', 'mist', 'olive', 'orange', 'rust', 'slate']);
+    expect([...tankPapers(false)].sort()).toEqual(['charcoal', 'kraft', 'mist', 'olive', 'orange', 'rust', 'sky', 'slate']);
   });
 
   it('add the other ground looks’ in development only (?ground=kraft|earth|clay)', () => {

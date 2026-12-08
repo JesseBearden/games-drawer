@@ -1096,7 +1096,7 @@ GROUPS.push(
         about: 'One strip of cream felt along the bottom on every device: move (from level 4), the turret with its angle, power, and Fire (tomato; sunflower while it says Drop, in the helicopter). The marks and Fire are Subheading, the readings Strong, their labels Note. On a phone held sideways the strip runs down the right edge instead. (Tanks is played with a phone on its side, so on a phone held upright this stage scrolls sideways.)',
         from: copiedFrom('index.html (#touch)'),
         copied: true,
-        stage: 'ds-air',
+        stage: 'ds-sky',
         wide: true,
         html: `<div class="ds-col ds-touch">
           <div class="touch">
@@ -1119,7 +1119,7 @@ GROUPS.push(
         about: 'Cream felt held up over the dimmed game, its words Subheading: Tanks on a computer window too narrow for its controls, and a game that needs the phone on its side (Tanks, River Game) on a phone held upright. Reconnecting… is the same card.',
         from: copiedFrom('index.html (#narrow, #rotate)'),
         copied: true,
-        stage: 'ds-air is-flush',
+        stage: 'ds-sky is-flush',
         wide: true,
         html: '<div class="ds-row is-top ds-overlays"><div class="overlay narrow"><div class="overlay-card">Make this window wider to play</div></div><div class="overlay rotate"><div class="overlay-card">Turn your screen sideways to play</div></div></div>',
         parts: [{ label: 'Card', sel: '.overlay-card', text: [['Words', '']], corner: '' }],
@@ -1222,7 +1222,10 @@ GROUPS.push(
 
 // ------------------------------------------------------------------ the page
 
-const COLOURS: { signal?: boolean; name: string; label: string; for: string }[] = [
+/** A game's own scenery (drawn on its canvas from the felt sheets) gets its own row on the page. */
+type ColourGroup = 'river' | 'tanks';
+
+const COLOURS: { signal?: boolean; group?: ColourGroup; name: string; label: string; for: string }[] = [
   { signal: true, name: 'cobalt', label: 'Cobalt', for: 'The main button (one per screen), the words on other buttons, links, something picked.' },
   { signal: true, name: 'sunflower', label: 'Sunflower', for: 'Whose turn it is.' },
   { signal: true, name: 'tomato', label: 'Tomato', for: 'Something is off: mic muted, unread messages, mic blocked, leaving.' },
@@ -1231,14 +1234,22 @@ const COLOURS: { signal?: boolean; name: string; label: string; for: string }[] 
   { name: 'mat', label: 'Mat (grey)', for: 'The grey table, under a game with no table of its own.' },
   { name: 'baize', label: 'Baize (green)', for: 'The card table: Hearts, Spades, Dominoes, Three Thirteen, Mahjong.' },
   { name: 'dove', label: 'Dove', for: 'The light grey Jigsaw table; a person’s felt; River Game’s tile.' },
-  { name: 'sky', label: 'Sky', for: 'Jigsaw’s tile; a person’s felt.' },
+  { name: 'sky', label: 'Sky', for: 'Jigsaw’s tile; a person’s felt; Tanks’ sky (and the strip under the bar’s tabs there); River Game’s ripples.' },
   { name: 'mint', label: 'Mint', for: 'Dominoes’ tile; a person’s felt.' },
   { name: 'butter', label: 'Butter', for: 'Hearts’ tile.' },
   { name: 'lilac', label: 'Lilac', for: 'Spades’ tile; a person’s felt.' },
   { name: 'peach', label: 'Peach', for: 'Tanks’ tile; a person’s felt.' },
   { name: 'blush', label: 'Blush', for: 'Three Thirteen’s tile; a person’s felt.' },
-  { name: 'kraft', label: 'Kraft', for: 'Mahjong’s tile, sheet headers and the strips between the menu’s parts; a person’s felt.' },
-  { name: 'grass', label: 'Grass', for: 'A player colour on the board (Tanks, Jigsaw) and Three Thirteen’s “All in melds”. Never a person’s felt: it vanishes into the green table.' },
+  { name: 'kraft', label: 'Kraft', for: 'Mahjong’s tile, sheet headers and the strips between the menu’s parts; a person’s felt; a layer of Tanks’ ground.' },
+  { name: 'grass', label: 'Grass', for: 'A player colour on the board (Tanks, Jigsaw), Three Thirteen’s “All in melds” and River Game’s banks. Never a person’s felt: it vanishes into the green table.' },
+  { group: 'river', name: 'river', label: 'River', for: 'River Game’s shallows, along both banks.' },
+  { group: 'river', name: 'deep', label: 'Deep', for: 'River Game’s channel, down the middle of the river.' },
+  { group: 'tanks', name: 'mist', label: 'Mist', for: 'Tanks’ far mountains.' },
+  { group: 'tanks', name: 'slate', label: 'Slate', for: 'Tanks’ near mountains.' },
+  { group: 'tanks', name: 'olive', label: 'Olive', for: 'The grass on top of Tanks’ ground.' },
+  { group: 'tanks', name: 'orange', label: 'Orange', for: 'A layer of Tanks’ ground, under kraft.' },
+  { group: 'tanks', name: 'rust', label: 'Rust', for: 'A layer of Tanks’ ground, under orange.' },
+  { group: 'tanks', name: 'charcoal', label: 'Charcoal', for: 'Tanks’ deepest ground, which carries on below the map.' },
 ];
 
 const HEIGHTS = [
@@ -1297,7 +1308,12 @@ function pageHtml() {
       <h3 class="ds-h3">Signal colours</h3>
       <div class="ds-swatches is-signals">${COLOURS.filter((c) => c.signal).map(swatchHtml).join('')}</div>
       <h3 class="ds-h3">The other felts</h3>
-      <div class="ds-swatches">${COLOURS.filter((c) => !c.signal).map(swatchHtml).join('')}</div>
+      <div class="ds-swatches">${COLOURS.filter((c) => !c.signal && !c.group).map(swatchHtml).join('')}</div>
+      <h3 class="ds-h3">River Game’s water</h3>
+      <div class="ds-swatches">${COLOURS.filter((c) => c.group === 'river').map(swatchHtml).join('')}</div>
+      <h3 class="ds-h3">Tanks’ battlefield</h3>
+      <p class="ds-p ds-small">Its sky is sky, and kraft is a layer of the ground too.</p>
+      <div class="ds-swatches">${COLOURS.filter((c) => c.group === 'tanks').map(swatchHtml).join('')}</div>
       <h3 class="ds-h3">Words and card stock</h3>
       <div class="ds-swatches">
         <div class="ds-swatch"><div class="ds-felt" style="${felt('paper')}; display:grid; place-items:center; color: var(--ink); font-size: var(--type-head); font-weight: 800">Aa</div><div class="ds-swatch-cap"><b>Ink</b><span class="ds-code">--ink · ${cssVar('--ink')}</span><span>Words. On a green or grey table, words are near-white instead.</span></div></div>

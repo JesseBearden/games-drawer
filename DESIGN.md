@@ -108,11 +108,19 @@ exactly one thing, so nobody has to guess.
 
 The rest: paper (cream, the page), white, mat (grey), the green card table (`--baize`), dove
 (the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass, River
-Game's two waters, river (the shallows) and deep (the channel), and Tanks' battlefield, air (its
-sky) and charcoal (the deepest ground). The exact
+Game's two waters, river (the shallows) and deep (the channel), and Tanks' battlefield: mist and
+slate (the mountains), olive, orange and rust (the ground's layers, with kraft) and charcoal (the
+deepest ground); its sky is sky. The exact
 colours are the user's swatch sheet, in `felt.css`; `/felt-swatches.html` on the dev server lays
 ours out like it. Add a colour when something needs it; each one needs its own felt sheet (see
 "Where things live").
+
+- **One colour for one job across games** (user, 2026-12-08: "we have a lot of shades of blue").
+  Sky is one blue halfway between the swatch sheet's sky and Tanks' old muted sky (air): Jigsaw's
+  tile, a person's felt, Tanks' sky and River Game's ripples. A colour stays apart only where the
+  difference does a job: Tanks' far mountains (mist) against the sky ("we lose the depth in
+  tanks" if they're one), and olive, Tanks' grass, which suits the ground under it better than
+  grass ("leave olive in for now").
 
 - **Each game has its own colour**, used for its tile: Jigsaw sky, Dominoes mint, Hearts butter,
   Spades lilac, Tanks peach, Three Thirteen blush, Mahjong kraft, River Game dove (user,

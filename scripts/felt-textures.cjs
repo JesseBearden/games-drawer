@@ -43,7 +43,11 @@ const FELTS = {
   sunflower: { colour: '#fbb505', grain: 2.1, skew: -0.5, clumps: 1.0, tint: [2.37, 1.31], paler: 0.44, heather: 0.1, curl: 0 },
   tomato: { colour: '#dc1218', grain: 2.5, skew: 0.44, clumps: 1.2, tint: [1.5, 1.54], paler: 0.16, heather: 0.15, curl: 0 },
   grass: { colour: '#4d842c', grain: 6.4, skew: 0.06, clumps: 2.3, tint: [1.03, 1.22], paler: 0.02, heather: 0.35, curl: 0 },
-  sky: { colour: '#76b1e6', grain: 4.7, skew: -0.25, clumps: 1.8, tint: [1.19, 2.02], paler: -0.25, heather: 0.3, curl: 0.4 },
+  // Sky is one blue halfway between the swatch sheet's sky and Tanks' old muted sky, air (user,
+  // 2026-12-08: too many blues), every setting the two's midpoint. It's Tanks' sky too now.
+  // (Before: sky #76b1e6, grain 4.7, skew -0.25, clumps 1.8, tint [1.19, 2.02], paler -0.25,
+  // heather 0.3, curl 0.4.)
+  sky: { colour: '#8eb8e0', grain: 3.55, skew: -0.225, clumps: 1.4, tint: [0.85, 1.31], paler: -0.175, heather: 0.225, curl: 0.2 },
   mint: { colour: '#a9dab3', grain: 3.0, skew: -0.33, clumps: 1.3, tint: [0.81, 0.6], paler: -0.14, heather: 0.2, curl: 0 },
   butter: { colour: '#f6df8a', grain: 2.0, skew: -0.31, clumps: 0.8, tint: [0.84, 2.24], paler: -0.62, heather: 0.1, curl: 0 },
   lilac: { colour: '#bba0d5', grain: 5.0, skew: -0.27, clumps: 1.9, tint: [0.82, 1.07], paler: -0.14, heather: 0.35, curl: 0.5 },
@@ -58,9 +62,10 @@ const FELTS = {
   dove: { colour: '#b4b7bc', grain: 2.1, skew: -0.2, clumps: 0.8, tint: [0.4, 0.45], paler: -0.05, heather: 0.15, curl: 0 },
   // sage was tried for Jigsaw and dropped (2026-12-06): its felt file is gone.
   // sage: { colour: '#8ea888', grain: 3.5, skew: 0, clumps: 1.4, tint: [0.55, 0.53], paler: -0.07, heather: 0.2, curl: 0 },
-  // Tanks' battlefield, from the user's felt Tanks mock (2026-11-20): a muted sky, slate-blue
-  // mountains, and ground in layers (olive grass, then tan (kraft), orange, rust and charcoal).
-  air: { colour: '#a3bfd9', grain: 2.4, skew: -0.2, clumps: 1.0, tint: [0.5, 0.6], paler: -0.1, heather: 0.15, curl: 0 },
+  // Tanks' battlefield, from the user's felt Tanks mock (2026-11-20): slate-blue mountains, and
+  // ground in layers (olive grass, then tan (kraft), orange, rust and charcoal). Its sky was its
+  // own muted blue, air, until it and sky became one (2026-12-08): its felt file is gone.
+  // air: { colour: '#a3bfd9', grain: 2.4, skew: -0.2, clumps: 1.0, tint: [0.5, 0.6], paler: -0.1, heather: 0.15, curl: 0 },
   mist: { colour: '#a9bccf', grain: 3.0, skew: -0.2, clumps: 1.2, tint: [0.5, 0.6], paler: -0.1, heather: 0.2, curl: 0 },
   slate: { colour: '#7f97b2', grain: 3.6, skew: 0, clumps: 1.4, tint: [0.6, 0.7], paler: -0.1, heather: 0.25, curl: 0 },
   olive: { colour: '#748d3a', grain: 5.0, skew: 0.05, clumps: 1.8, tint: [0.9, 1.0], paler: 0, heather: 0.3, curl: 0 },
