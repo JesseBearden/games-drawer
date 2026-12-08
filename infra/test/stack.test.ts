@@ -121,8 +121,9 @@ describe('Games Drawer AWS stack (the boxes)', () => {
       const tile = body.widgets.find((w) => w.properties.title === tiles[i])!.properties;
       expect(tile.setPeriodToTimeRange).toBeFalsy();
       const [expression, metric] = tile.metrics!;
-      // Each minute's Sum (two boxes' values for the same minute are added), then the most of those minutes.
-      expect(expression[0]).toMatchObject({ expression: expect.stringMatching(/^MAX\(FILL\(m\d+, 0\)\)$/) });
+      // Each minute's Sum (two boxes' values for the same minute are added), then the most of those
+      // minutes, as a series: MAX() alone is one number, which a widget refuses ("must be TimeSeries").
+      expect(expression[0]).toMatchObject({ expression: expect.stringMatching(/^FILL\((m\d+), 0\) \* 0 \+ MAX\(FILL\(\1, 0\)\)$/) });
       expect(metric).toEqual(expect.arrayContaining(['GamesDrawer2', name[0], expect.objectContaining({ stat: 'Sum', period: 60, visible: false })]));
     }
     // The graph: every minute of the whole site, not one box's busiest 5 minutes.

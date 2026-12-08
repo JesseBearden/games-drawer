@@ -694,7 +694,9 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
   /**
    * A number for the last few minutes: the most in any one minute then, or 0 if none was sent.
    * Each minute's Sum, not its Maximum: during a deploy both boxes send for the same minute, and
-   * the site is the two together.
+   * the site is the two together. MAX() of one series is a single number, and a widget's
+   * expression must give a series ("must be TimeSeries", 2026-12-07): adding it to the series
+   * times 0 makes every point that number, and the box shows the last.
    */
   const recent = (title: string, name: string, start: string) => {
     const id = `m${n++}`;
@@ -703,7 +705,7 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
       width: 6,
       height: 4,
       start,
-      metrics: [new cw.MathExpression({ expression: `MAX(FILL(${id}, 0))`, usingMetrics: { [id]: metric(name, 'Sum') }, label: title, period: minute })],
+      metrics: [new cw.MathExpression({ expression: `FILL(${id}, 0) * 0 + MAX(FILL(${id}, 0))`, usingMetrics: { [id]: metric(name, 'Sum') }, label: title, period: minute })],
     });
   };
   /** Every minute's number for the whole site (both boxes added together during a deploy), 0 when none was sent. */
