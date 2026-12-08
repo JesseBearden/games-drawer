@@ -46,6 +46,12 @@ const DRAW_BEHIND_MS = 100;
 type Pop = { x: number; y: number; text: string; mine: boolean; bad: boolean; born: number };
 /** A ring where you tapped the water. */
 type Ripple = { x: number; y: number; born: number; size?: number };
+/** How often the felt sheets repeat on screen, in pixels: 768-pixel sheets at half a pixel each (`felt`). */
+const FELT_REPEAT = 384;
+/** A band of the water drawn once a size, put at row `y` (device pixels). */
+type Band = { c: HTMLCanvasElement; y: number };
+/** The water drawn once a size, in device pixels: bands slid along each frame, and the banks over them. */
+type WaterLayers = { deep: Band; top: Band; bottom: Band; wave: number; banks: Band[] };
 
 const objState = ([id, kind, x, y, rise]: RiverObjDyn): ObjState => ({ id, kind, x, y, rise: rise / 100 });
 const boatState = ([id, x, y, heading, target]: RiverBoatDyn): BoatState => ({ id, x, y, heading: heading / 100, target });
@@ -130,8 +136,8 @@ export class RiverTable implements View {
   private view = { scale: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 };
   /** The screen or the scoreboard changed size: the next frame fits the river again. */
   private fitDue = true;
-  /** The water and banks, drawn once for this size: only the ripples and what floats move. */
-  private water: HTMLCanvasElement | null = null;
+  /** The water and banks, drawn once for this size, then slid along each frame (waterLayers). */
+  private water: WaterLayers | null = null;
   private waterKey = '';
   private feltsLoaded = 0;
   /** The felt sheets the river is made of (flat colours until they arrive). */
@@ -736,7 +742,7 @@ export class RiverTable implements View {
     const { scale, ox, oy, w, dpr } = this.view;
     const t = now / 1000;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.stillWater(), 0, 0);
+    this.drawWaterAt(g, t);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.save();
     g.translate(ox, oy);
@@ -776,25 +782,145 @@ export class RiverTable implements View {
   }
 
   /**
-   * The water and the banks at this size, drawn once and copied each frame: filling the whole
-   * screen with felt four or five times a frame was most of the river's work. Drawn again when
-   * the size changes or a felt sheet arrives.
+   * The water and the banks at this size, drawn once and slid along each frame: filling the
+   * whole screen with felt four or five times a frame was most of the river's work. Drawn again
+   * when the size changes or a felt sheet arrives.
+   *
+   * The water flows right under banks that stay put (user, 2026-12-07): the deep channel at the
+   * middle's current, the shallows along each side slower, at the bank's. Each layer is a screen
+   * wide and one repeat more, so sliding it back by a repeat looks the same: felt repeats every
+   * FELT_REPEAT pixels, and the shallows' wavy edges every few repeats.
    */
-  private stillWater(): HTMLCanvasElement {
+  private waterLayers(): WaterLayers {
     const { scale, ox, oy, w, h, dpr } = this.view;
     const key = `${this.canvas.width}x${this.canvas.height}|${scale}|${ox}|${oy}|${dpr}|${this.feltsLoaded}`;
     if (this.water && key === this.waterKey) return this.water;
-    const c = (this.water ??= document.createElement('canvas'));
-    c.width = this.canvas.width;
-    c.height = this.canvas.height;
-    const g = c.getContext('2d')!;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.translate(ox, oy);
-    g.scale(scale, scale);
-    // The water carries on past the river's ends on a wide screen, with grass banks above and below.
-    this.drawWater(g, -ox / scale, (w - ox) / scale, -oy / scale, (h - oy) / scale);
+    this.freeWater();
+    const H = RIVER.height;
+    const Y = (y: number) => oy + y * scale; // river units down to screen pixels
+    // The shallows' edges wave about every 1320 river units (as before the water moved), made a
+    // whole number of felt repeats so the strips loop without a seam.
+    const wave = Math.max(1, Math.round((2 * Math.PI * 210 * scale) / FELT_REPEAT)) * FELT_REPEAT;
+    const at = (x: number, y: number, phase: number) => Y(y + Math.sin((x / wave) * 2 * Math.PI + phase) * 26);
+    /**
+     * A band of the screen from `top` to `bottom` and `extra` pixels wider, drawn on in screen
+     * pixels: only the rows where it shows (four layers the whole screen's size were most of the
+     * cost, drawing in software: drawWaterAt), starting on a whole device pixel so it's copied,
+     * never smoothed. `solid`: it covers every pixel, so it's copied without blending.
+     */
+    const band = (extra: number, top: number, bottom: number, solid = false) => {
+      const y = Math.max(0, Math.floor(top * dpr));
+      const c = document.createElement('canvas');
+      c.width = Math.ceil((w + extra) * dpr);
+      c.height = Math.max(1, Math.min(this.canvas.height, Math.ceil(bottom * dpr)) - y);
+      const g = c.getContext('2d', { alpha: !solid })!;
+      g.setTransform(dpr, 0, 0, dpr, 0, -y);
+      return { c, g, y };
+    };
+    const bankTop = oy > 0; // grass above the river (on a screen taller than it)
+    const bankBottom = Y(H) < h; // ...and below it, under the scoreboard
+    const span = w + wave;
+    const edge = (g: CanvasRenderingContext2D, y: number, phase: number, back = false) => {
+      const steps = Math.ceil(span / 16);
+      for (let i = 0; i <= steps; i++) {
+        const x = back ? span - (i * span) / steps : (i * span) / steps;
+        g.lineTo(x, at(x, y, phase));
+      }
+    };
+
+    // The deep channel, between the shallows' edges at their furthest out (they cover the rest).
+    const deep = band(FELT_REPEAT, Y(H * 0.3 - 26) - 2, Y(H * 0.7 + 26) + 3, true);
+    deep.g.fillStyle = this.layerFelt(deep.g, 'deep');
+    deep.g.fillRect(0, 0, w + FELT_REPEAT, h);
+
+    // The shallows along the top (from under the grass), with their shadow on the channel below
+    // their edge (light from above).
+    const top = band(wave, bankTop ? Y(-6) - 2 : 0, Y(H * 0.3 + 26) + 8);
+    const shallowTop = (g: CanvasRenderingContext2D) => {
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(span, 0);
+      edge(g, H * 0.3, 1, true);
+      g.closePath();
+    };
+    top.g.save();
+    top.g.translate(0, 4);
+    top.g.fillStyle = shade(0.22);
+    shallowTop(top.g);
+    top.g.fill();
+    top.g.restore();
+    top.g.fillStyle = this.layerFelt(top.g, 'river');
+    shallowTop(top.g);
+    top.g.fill();
+
+    // ...and along the bottom (down under the grass), their upper edge catching the light.
+    const bottom = band(wave, Y(H * 0.7 - 26) - 2, bankBottom ? Y(H + 6) + 2 : h);
+    bottom.g.fillStyle = this.layerFelt(bottom.g, 'river');
+    bottom.g.beginPath();
+    bottom.g.moveTo(0, at(0, H * 0.7, 0));
+    edge(bottom.g, H * 0.7, 0);
+    bottom.g.lineTo(span, h);
+    bottom.g.lineTo(0, h);
+    bottom.g.closePath();
+    bottom.g.fill();
+    bottom.g.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    bottom.g.lineWidth = 1.5;
+    bottom.g.beginPath();
+    bottom.g.moveTo(0, at(0, H * 0.7, 0) + 1);
+    for (let x = 0; x <= span; x += 16) bottom.g.lineTo(x, at(x, H * 0.7, 0) + 1);
+    bottom.g.stroke();
+
+    // Grass banks past the river's edges, when the screen is taller than the river: they stay put.
+    // (Each down to its edge and shadow; drawBanks draws the top one when `y0` is above the river,
+    // the bottom one when `y1` is below it.)
+    const banks: Band[] = [];
+    const grass = (from: number, to: number, y0: number, y1: number) => {
+      const b = band(0, from, to);
+      b.g.translate(ox, oy);
+      b.g.scale(scale, scale);
+      this.drawBanks(b.g, -ox / scale, (w - ox) / scale, y0, y1);
+      banks.push(b);
+    };
+    if (bankTop) grass(0, Y(6) + 7, -oy / scale, H / 2);
+    if (bankBottom) grass(Y(H - 6) - 3, h, H / 2, (h - oy) / scale);
+
+    this.water = { deep, top, bottom, wave: wave * dpr, banks };
     this.waterKey = key;
-    return c;
+    return this.water;
+  }
+
+  /**
+   * The water layers slid along to `t` (seconds), then the banks over them. Slid by whole device
+   * pixels: a layer put part way between two is smoothed afresh every frame. The river hiccuped on
+   * an iPad (user, 2026-12-07); in Chrome drawing in software, at an iPad's 1180 x 820 at twice the
+   * sharpness, a frame took 27 ms against 7 before the water moved, and 8 now: whole pixels, and
+   * each layer only where it shows (`band`).
+   */
+  private drawWaterAt(g: CanvasRenderingContext2D, t: number) {
+    const L = this.waterLayers();
+    const { scale, dpr } = this.view;
+    const slide = (speed: number, every: number) => Math.floor(((t * speed * scale * dpr) % every) - every);
+    g.drawImage(L.deep.c, slide(RIVER.currentMid, FELT_REPEAT * dpr), L.deep.y);
+    const shallows = slide(RIVER.currentBank, L.wave);
+    g.drawImage(L.top.c, shallows, L.top.y);
+    g.drawImage(L.bottom.c, shallows, L.bottom.y);
+    for (const b of L.banks) g.drawImage(b.c, 0, b.y);
+  }
+
+  /** A felt sheet for the water's layers, drawn on in screen pixels (a sheet pixel is half of one). */
+  private layerFelt(g: CanvasRenderingContext2D, name: string): string | CanvasPattern {
+    const img = this.feltImgs.get(name)?.get();
+    const pattern = img && g.createPattern(img, 'repeat');
+    if (!pattern) return named(name);
+    pattern.setTransform(new DOMMatrix().scale(0.5));
+    return pattern;
+  }
+
+  private freeWater() {
+    const L = this.water;
+    if (!L) return;
+    for (const { c } of [L.deep, L.top, L.bottom, ...L.banks]) c.width = c.height = 0;
+    this.water = null;
   }
 
   /** Ripples: little strips of light felt drifting downstream, faster in the middle. */
@@ -820,7 +946,8 @@ export class RiverTable implements View {
     }
   }
 
-  private drawWater(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number) {
+  /** The grass banks above and below the river (in river units), with their edges. */
+  private drawBanks(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number) {
     const u = 1 / this.view.scale; // one screen pixel, in river units
     const from = Math.floor(x0 / 80) * 80 - 80;
     const to = Math.ceil(x1 / 80) * 80 + 80;
@@ -831,45 +958,6 @@ export class RiverTable implements View {
     const backEdge = (y: number, phase: number, amp: number) => {
       for (let x = to; x >= from; x -= 40) g.lineTo(x, y + Math.sin(x / 210 + phase) * amp);
     };
-    // The deep channel is the bottom layer; the shallows lie on it along each side.
-    g.fillStyle = this.felt('deep', named('deep'), true);
-    g.fillRect(from, y0, to - from, y1 - y0);
-    const shallowTop = () => {
-      g.beginPath();
-      g.moveTo(from, y0);
-      g.lineTo(to, y0);
-      backEdge(H * 0.3, 1, 26);
-      g.closePath();
-    };
-    const shallowBottom = () => {
-      g.beginPath();
-      g.moveTo(from, H * 0.7);
-      edge(H * 0.7, 0, 26);
-      g.lineTo(to, y1);
-      g.lineTo(from, y1);
-      g.closePath();
-    };
-    // The top shallows' shadow falls on the channel below its edge (light from above).
-    g.save();
-    g.translate(0, 4 * u);
-    g.fillStyle = shade(0.22);
-    shallowTop();
-    g.fill();
-    g.restore();
-    g.fillStyle = this.felt('river', named('river'), true);
-    shallowTop();
-    g.fill();
-    shallowBottom();
-    g.fill();
-    // The bottom shallows' upper edge catches the light.
-    g.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-    g.lineWidth = 1.5 * u;
-    g.beginPath();
-    g.moveTo(from, H * 0.7 + Math.sin(from / 210) * 26 + u);
-    edge(H * 0.7 + u, 0, 26);
-    g.stroke();
-
-    // Grass banks past the river's edges (seen when the screen is taller than the river).
     g.fillStyle = this.felt('grass', named('grass'), true);
     if (y0 < 0) {
       g.save();
@@ -1050,7 +1138,7 @@ export class RiverTable implements View {
     this.resizeObserver?.disconnect();
     // Give the canvases' memory back now (Safari is slow to).
     this.canvas.width = this.canvas.height = 0;
-    if (this.water) this.water.width = this.water.height = 0;
+    this.freeWater();
     for (const c of [...this.dressed.values(), ...this.shadows.values()]) c.width = c.height = 0;
     freeLitterArt();
     this.el.innerHTML = '';
