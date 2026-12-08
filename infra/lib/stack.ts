@@ -724,7 +724,10 @@ function siteDashboard(scope: Construct, problemLog: logs.ILogGroup, alarms: cw.
       leftAnnotations: o.annotation ? [o.annotation] : undefined,
     });
 
-  const dashboard = new cw.Dashboard(scope, 'SiteDashboard', { dashboardName: 'GamesDrawer', defaultInterval: day });
+  // Each graph keeps its own period. Left to the console ("auto"), a day's view widened "Each
+  // minute" to 5 minutes, and a Sum of 5 minutes drew two people as 10 (user, 2026-12-07). The
+  // other graphs are right at any period (atOnce divides by it), so this changes only that line.
+  const dashboard = new cw.Dashboard(scope, 'SiteDashboard', { dashboardName: 'GamesDrawer', defaultInterval: day, periodOverride: cw.PeriodOverride.INHERIT });
   dashboard.addWidgets(
     new cw.TextWidget({
       width: 24,

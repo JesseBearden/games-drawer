@@ -115,8 +115,10 @@ describe('Games Drawer AWS stack (the boxes)', () => {
       (Object.values(t.findResources('AWS::CloudWatch::Dashboard'))[0] as { Properties: { DashboardBody: { 'Fn::Join': [string, unknown[]] } } }).Properties.DashboardBody['Fn::Join'][1]
         .map((p) => (typeof p === 'string' ? p : 'x')) // (a token, inside a string: the region, the log group)
         .join(''),
-    ) as { widgets: { properties: { title?: string; metrics?: unknown[][]; period?: number; setPeriodToTimeRange?: boolean } }[] };
-    const tiles = ['At a table (most at once, last 5 minutes)', 'In voice (most at once, last 5 minutes)', 'Tables with someone at them (most, last 5 minutes)'];
+    ) as { periodOverride?: string; widgets: { properties: { title?: string; metrics?: unknown[][]; period?: number; setPeriodToTimeRange?: boolean } }[] };
+    // The console keeps each graph's period: on "auto", a day's view made "Each minute" a Sum of 5.
+    expect(body.periodOverride).toBe('inherit');
+    const tiles =['At a table (most at once, last 5 minutes)', 'In voice (most at once, last 5 minutes)', 'Tables with someone at them (most, last 5 minutes)'];
     for (const [i, name] of [['People'], ['InVoice'], ['Tables']].entries()) {
       const tile = body.widgets.find((w) => w.properties.title === tiles[i])!.properties;
       expect(tile.setPeriodToTimeRange).toBeFalsy();
