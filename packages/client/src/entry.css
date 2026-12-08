@@ -242,8 +242,11 @@
 #page-join .pc-h2 {
   font-size: clamp(var(--type-head), min(4.5vw, 5.5dvh), 2.5rem);
 }
+/* The line under the home page's title is Strong (18), on every device: at Text (16) it looked
+   out of place under the big title on a MacBook (user, 2026-12-07: "Lets go 18 everywhere"). */
 #page-home .entry-welcome .pc-lead {
   margin-top: clamp(4px, 1.4dvh, 14px);
+  font-size: var(--type-strong);
 }
 .entry-home-actions,
 .entry-form {

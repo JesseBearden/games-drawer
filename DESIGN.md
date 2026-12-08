@@ -242,8 +242,8 @@ Mahjong, River Game.
   | Size | Pixels | For |
   | --- | --- | --- |
   | Note, `--type-note` | 15 | a name tag's second line (points, Ready; on a seat, You), the name on a card table's tag on a phone (user, 2026-12-03), scores, counts, times, small notes |
-  | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
-  | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the label beside a box, Under construction on Game Choice (a group inside Games, so smaller than a section's heading: user, 2026-12-07, from pictures) |
+  | Text, `--type-text` | 16 | sentences (on the way in too: user 2026-11-27, kept 2026-12-06; but not the line under the home page's title, below), messages (the notes in Messages too, 2026-12-06), boxes you type into, buttons, the name on a name tag (on the card table: tablets and computers), the card table's "broken" mark |
+  | Strong, `--type-strong` | 18 | the big main button, a game's name on its tile, the line over a game, the line under the home page's title (on every device: at 16 it looked out of place under the big title on a MacBook; user, 2026-12-07, from pictures), the label beside a box, Under construction on Game Choice (a group inside Games, so smaller than a section's heading: user, 2026-12-07, from pictures) |
   | Subheading, `--type-sub` | 22 | a sheet's title, a section's heading, Games Drawer at the top of the way in, the table code in the invite |
   | Heading, `--type-head` | 28, and 40 on a large layout | a page's heading (Your table, Start a table) |
   | Headline, `--type-headline` | grows with the window's width and height | the home page's title only |
