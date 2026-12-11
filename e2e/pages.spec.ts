@@ -263,6 +263,37 @@ test('Back at a table asks first: staying keeps you there, Leave table goes home
   await expect(page.locator('#game')).toBeHidden();
 });
 
+test('on an iPad, Back leaves the table without asking, for the page Safari slid in', async ({ page, browser }) => {
+  // (User's iPad recording, 2026-12-08: Safari slides the last page in first, so asking made the
+  // table jump back over it.) An iPad says it's a Mac with a touch screen.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' });
+    Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });
+  });
+  const errors = watchErrors(page);
+  // Home, then Start a table from there (one page, so Back stays in it).
+  await page.goto(at('/'));
+  await page.locator('#home-start').click();
+  await enterName(page, 'start', 'Gus');
+  await page.getByRole('button', { name: 'Start with mic off' }).click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await expect(page).toHaveURL(/\/r\/[A-Z]{6}$/);
+  const code = new URL(page.url()).pathname.slice('/r/'.length);
+  const friend = await newPlayer(browser, page);
+  await joinByInvite(friend, code, 'Lou');
+  await expect(page).toHaveURL(new RegExp(`/r/${code}$`));
+  // Taps at the table add no steps: one Back is home.
+  await page.locator('#game').click({ position: { x: 5, y: 200 } });
+  await page.goBack();
+  await expect(page.locator('#page-home')).toBeVisible();
+  await expect(page.locator('#leave')).toBeHidden();
+  await expect(page.locator('#game')).toBeHidden();
+  await expect(page).toHaveURL(/\/(\?|$)/);
+  await expect(friend.locator('#menu-people li[data-alias]')).toHaveCount(1);
+  expect(errors).toEqual([]);
+  await friend.context().close();
+});
+
 test('on a phone that can’t go full screen, Full screen explains the home screen icon', async ({ page }) => {
   // Like an iPhone: web pages can't go full screen.
   await page.addInitScript(() => {

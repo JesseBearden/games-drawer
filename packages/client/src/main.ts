@@ -180,6 +180,13 @@ window.addEventListener('popstate', () => {
     history.replaceState(null, '', '/');
     return;
   }
+  if (app && backLeaves) {
+    // An iPhone or iPad: Back has already shown the page it went to, so that's where you are.
+    leaveTable();
+    cancelJoin();
+    showPage(false);
+    return;
+  }
   if (app) {
     // Back took the table's extra step: ask. (Forward onto it again: the question goes away.)
     if ((history.state as BackStep | null)?.gdTable) app.closeLeaveAsk();
@@ -197,14 +204,26 @@ window.addEventListener('popstate', () => {
  * address; Back uses it up, and "Leave the table?" opens (shell.ts askLeave). Staying puts the
  * step back. Called on the way in, and on the first tap after a reload put you straight back in:
  * Chrome skips a step a page added without being touched.
+ *
+ * Not on an iPhone or iPad (any browser there: they're all Safari underneath). Safari slides the
+ * page Back goes to into view before this page hears about it, so asking then made the table jump
+ * back over it (user's iPad recording, 2026-12-08). There Back just leaves the table, and the page
+ * it slid in is the one you're on (user, 2026-12-10).
  */
 interface BackStep {
   gdTable: true;
 }
+const backLeaves = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let tablePath: string | null = null;
 let leavingBack = false;
 function armBack() {
-  if (!app || !tablePath || (history.state as BackStep | null)?.gdTable) return;
+  if (!app || !tablePath) return;
+  if (backLeaves) {
+    // Just the table's address, with no extra step.
+    if (location.pathname !== tablePath) history.replaceState(null, '', tablePath);
+    return;
+  }
+  if ((history.state as BackStep | null)?.gdTable) return;
   // (After two Backs the address may have moved off the table: it comes back.)
   history.replaceState(null, '', tablePath);
   history.pushState({ gdTable: true } satisfies BackStep, '', tablePath);
@@ -772,6 +791,19 @@ function enterGame() {
 
 /** Leave the table and go home. */
 function leave() {
+  leaveTable();
+  const onBackStep = !!(history.state as BackStep | null)?.gdTable;
+  history.replaceState(null, '', '/');
+  showPage();
+  // Step off the table's extra step too, so Back from home doesn't land on the table's address.
+  if (onBackStep) {
+    leavingBack = true;
+    history.back();
+  }
+}
+
+/** Leave the table, with the way-in pages showing again (which one is up to the caller). */
+function leaveTable() {
   setActive(null);
   // Whatever is said next ("This table closed…") goes on the page being shown, not under the
   // button that got you in: that page is hidden now, and the reason would be hidden with it.
@@ -783,12 +815,4 @@ function leave() {
   $('game').hidden = true;
   $('landing').hidden = false;
   tablePath = null;
-  const onBackStep = !!(history.state as BackStep | null)?.gdTable;
-  history.replaceState(null, '', '/');
-  showPage();
-  // Step off the table's extra step too, so Back from home doesn't land on the table's address.
-  if (onBackStep) {
-    leavingBack = true;
-    history.back();
-  }
 }

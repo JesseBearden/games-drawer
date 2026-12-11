@@ -1231,8 +1231,8 @@ export class RoomApp {
   }
 
   /**
-   * Back was pressed at the table (Android's back swipe, an iPhone's edge swipe, the browser's
-   * button): ask before leaving, instead of leaving (main.ts armBack).
+   * Back was pressed at the table (Android's back swipe, the browser's button): ask before
+   * leaving, instead of leaving (main.ts armBack; on an iPhone or iPad Back just leaves).
    */
   askLeave() {
     if (this.disposed || this.asking()) return;
