@@ -435,6 +435,34 @@ describe('live server: abuse limits', () => {
     }
   });
 
+  it('a table’s link previews with the game it’s on, and made-up codes count as wrong tries', async () => {
+    // (User, 2026-12-10: invites in Messages always showed the general picture.)
+    const dist = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tank-preview-')), 'dist');
+    fs.mkdirSync(dist);
+    fs.writeFileSync(path.join(dist, 'index.html'), '<title>x</title><meta property="og:description" content="x" /><meta property="og:image" content="/art/og.jpg" />');
+    const s = await startGameServer(baseOptions({ production: true, clientDist: dist, limits: { failedJoinsPer5Min: 3 } }));
+    const page = async (p: string, headers: Record<string, string> = {}) => (await fetch(`http://127.0.0.1:${s.port}${p}`, { headers })).text();
+    try {
+      const host = await joined(s.port, { kind: 'create-private', game: 'jigsaw' });
+      const code = host.w.room.code;
+      let html = await page(`/r/${code}`);
+      expect(html).toContain(`content="http://127.0.0.1:${s.port}/art/og/jigsaw.jpg"`);
+      expect(html).toContain('Come play Jigsaw with us. Tap to join.');
+      // A picture another website loads gets the general one (and uses up no tries).
+      for (let i = 0; i < 5; i++) expect(await page('/r/BBBBBB', { 'sec-fetch-dest': 'image' })).toContain('/art/og.jpg"');
+      expect(await page(`/r/${code}`, { 'sec-fetch-dest': 'image' })).toContain('/art/og.jpg"');
+      expect(await page(`/r/${code}`, { 'sec-fetch-dest': 'document' })).toContain('/art/og/jigsaw.jpg"');
+      // Three made-up codes, and then even a real table's link gets the general picture.
+      for (const c of ['BBBBBB', 'CCCCCC', 'DDDDDD']) expect(await page(`/r/${c}`)).toContain('Come play a game with us.');
+      html = await page(`/r/${code}`);
+      expect(html).toContain('/art/og.jpg"');
+      expect(html).toContain('Come play a game with us.');
+      host.c.ws.close();
+    } finally {
+      await s.close();
+    }
+  });
+
   it('the join page, asked with your device’s number, knows a seat you left is yours', async () => {
     const s = await startWith();
     try {

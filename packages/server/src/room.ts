@@ -1197,6 +1197,11 @@ export class Room {
    * asking device's number, also whether it's coming back to a seat it left (as `returning` would
    * give it back), or is here already.
    */
+  /** The game being played, or picked on Game Setup; null on Game Choice. */
+  currentGame(): GameId | null {
+    return this.game?.id ?? this.setup.pick;
+  }
+
   tableInfo(token: string | null, deviceId: string | null = null): TableInfo {
     const invite = token ? this.invites.get(token) : undefined;
     // The sender's current name (they may have changed it); if they've gone, whoever started the table.

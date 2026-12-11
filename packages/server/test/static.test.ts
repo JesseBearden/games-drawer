@@ -40,6 +40,19 @@ describe('a game offered on staging only', () => {
     expect(withPageMeta(page, pageMeta('/r/BCDFG'))).toContain('content="/art/og.jpg"');
   });
 
+  it('a table’s link shows the game the table is on; on Game Choice, the general picture', () => {
+    const hearts = pageMeta('/r/BCDFGH', false, 'hearts')!;
+    expect(hearts).toEqual({
+      title: 'Join my table · Games Drawer',
+      description: 'Come play Hearts with us. Tap to join.',
+      image: '/art/og/hearts.jpg',
+      imageAlt: 'A game of Hearts on the felt, over the words Play Hearts together.',
+    });
+    expect(pageMeta('/r/BCDFGH', false, null)).toEqual({ title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' });
+    // Only a table's address: a game's page is still its own game.
+    expect(pageMeta('/spades', false, 'hearts')?.image).toBe('/art/og/spades.jpg');
+  });
+
   it('every game with a clip has its link-preview picture (npm run og)', () => {
     const og = path.join(__dirname, '..', '..', 'client', 'public', 'art', 'og');
     for (const g of GAMES.filter((g) => g.clip)) expect(fs.existsSync(path.join(og, `${g.id}.jpg`)), g.id).toBe(true);

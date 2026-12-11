@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { gameForPath, isStagingHost } from '@tank/shared';
+import { gameForPath, gameInfo, isStagingHost, type GameId, type GameInfo } from '@tank/shared';
 import { originHostname } from './guard';
 
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -23,25 +23,35 @@ export interface PageMeta {
  * a game's page, or an invite to someone's room. Null keeps the home page's. `onStaging`: the
  * page was asked for on the staging site, where games offered on staging only have pages too.
  * A game's page also gets its own picture (user, 2026-12-07: "A per game picture would be
- * great"): its clip on its felt, over "Play Hearts together.". A table's link keeps the general
- * one, since a table can switch games.
+ * great"): its clip on its felt, over "Play Hearts together.". A table's link shows the game the
+ * table is on when the link is looked at (`tableGame`; user, 2026-12-10), as Messages makes its
+ * preview when the link is sent. On Game Choice, or for a table that isn't there, the general one.
  */
-export function pageMeta(pathname: string, onStaging = false): PageMeta | null {
+export function pageMeta(pathname: string, onStaging = false, tableGame: GameId | null = null): PageMeta | null {
   const game = gameForPath(pathname, onStaging);
-  if (game) {
-    const meta: PageMeta = { title: `${game.title} · Games Drawer`, description: game.tagline };
-    if (game.clip) {
-      meta.image = `/art/og/${game.id}.jpg`;
-      meta.imageAlt = `A game of ${game.name} on the felt, over the words Play ${game.name} together.`;
-    }
-    return meta;
+  if (game) return { title: `${game.title} · Games Drawer`, description: game.tagline, ...gamePicture(game) };
+  if (isTablePath(pathname)) {
+    const at = tableGame ? gameInfo(tableGame) : null;
+    if (!at) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
+    return { title: 'Join my table · Games Drawer', description: `Come play ${at.name} with us. Tap to join.`, ...gamePicture(at) };
   }
-  if (/^\/r\/[A-Za-z]+\/?$/.test(pathname)) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
   if (pathname === '/privacy') return { title: 'Privacy · Games Drawer', description: 'What Games Drawer keeps, and for how long.' };
   if (pathname === '/rules') return { title: 'House rules · Games Drawer', description: 'A few rules that keep every table friendly.' };
   if (pathname === '/faq') return { title: 'FAQ · Games Drawer', description: 'Questions people ask about Games Drawer.' };
   return null;
 }
+
+/** A game's own preview picture, when it has one (scripts/og makes them from the clips). */
+function gamePicture(game: GameInfo): Pick<PageMeta, 'image' | 'imageAlt'> {
+  if (!game.clip) return {};
+  return { image: `/art/og/${game.id}.jpg`, imageAlt: `A game of ${game.name} on the felt, over the words Play ${game.name} together.` };
+}
+
+/** A table's own address (an invite link): /r/BCDFGH. Its code, or null. */
+export function tableCodeOf(pathname: string): string | null {
+  return /^\/r\/([A-Za-z]+)\/?$/.exec(pathname)?.[1] ?? null;
+}
+const isTablePath = (pathname: string) => tableCodeOf(pathname) !== null;
 
 /** Put a page's title, description and picture into the HTML (the <title> and the link-preview tags). */
 export function withPageMeta(html: string, meta: PageMeta | null): string {
@@ -198,7 +208,7 @@ function statOrNull(file: string): fs.Stats | null {
 }
 
 /** Serve the built client. Unknown paths (like /r/ABCDE invite links) get index.html. */
-export function serveStatic(dir: string, pathname: string, req: IncomingMessage, res: ServerResponse) {
+export function serveStatic(dir: string, pathname: string, req: IncomingMessage, res: ServerResponse, tableGame: GameId | null = null) {
   const root = path.resolve(dir);
   let decoded: string;
   try {
@@ -232,7 +242,7 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
     // Link previews (Facebook, Messages and friends) need an absolute image URL; fill in our
     // address, so staging's links show staging's pictures.
     const host = req.headers.host && /^[A-Za-z0-9.:[\]-]{1,255}$/.test(req.headers.host) ? req.headers.host : null;
-    let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host))));
+    let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host)), tableGame));
     if (host) {
       const local = /^(localhost|127\.|\[::1\])/.test(host);
       html = html.replace(/content="(\/art\/og(?:\/[a-z]+)?\.jpg)"/g, `content="${local ? 'http' : 'https'}://${host}$1"`);

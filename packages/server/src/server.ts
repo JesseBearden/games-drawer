@@ -13,6 +13,7 @@ import {
   PROTOCOL_VERSION,
   randomName,
   type ErrorCode,
+  type GameId,
   type GameConfig,
   type RoomRequest,
   type VoiceSettings,
@@ -28,7 +29,7 @@ import type { Conn, Room, TurnSettings } from './room';
 import { PuzzleStore } from './puzzleStore';
 import type { PhotoChecker } from './photoCheck';
 import { photoRoutes } from './photos';
-import { serveStatic } from './static';
+import { serveStatic, tableCodeOf } from './static';
 import { createAdmin } from './admin';
 import { startGameClock, type GameClock } from './gameClock';
 import { DayDevices, devicesInLogs, LOBBY, startMinuteMetrics, type MetricsPublisher } from './metrics';
@@ -275,7 +276,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         return;
       }
       if (o.production) {
-        serveStatic(o.clientDist, url.pathname, req, res);
+        serveStatic(o.clientDist, url.pathname, req, res, previewGame(url.pathname, req));
         return;
       }
       res.writeHead(200, { 'content-type': 'text/plain' }).end('Game server running. In development, open the Vite URL (http://localhost:5173).');
@@ -307,6 +308,30 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
     }
     const token = url.searchParams.get('i');
     return room.tableInfo(isInviteToken(token) ? token : null, deviceId);
+  }
+
+  /**
+   * The game for a table link's preview (pageMeta). A link to a table that's there would look
+   * different from a made-up one, so a made-up one counts as a wrong code, as at join, and past
+   * the limit every table link gets the general preview: this can't be used to hunt for open
+   * tables either. A picture or frame another website loads (Sec-Fetch-Dest) gets the general
+   * one and counts nothing, so it can't use up a household's wrong tries.
+   */
+  function previewGame(pathname: string, req: http.IncomingMessage): GameId | null {
+    const asked = tableCodeOf(pathname);
+    if (asked === null) return null;
+    const dest = req.headers['sec-fetch-dest'];
+    if (dest !== undefined && dest !== 'document') return null;
+    const ip = clientIp(req, o.trustProxy);
+    const now = Date.now();
+    if (failedJoins.count(ip, now) >= limits.failedJoinsPer5Min) return null;
+    const code = normalizeRoomCode(asked);
+    const room = isRoomCode(code) ? manager.rooms.get(code) : undefined;
+    if (!room || room.closed) {
+      failedJoins.add(ip, now);
+      return null;
+    }
+    return room.currentGame();
   }
 
   /** The game at the table a hello asked for (for the problem feed). */
