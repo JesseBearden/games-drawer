@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseClientMessage, type ClientMessage, type VoiceSettings } from '@tank/shared';
 import { micUnsupportedText, speechBitrate, Voice } from '../src/voice';
+import { problems } from '../src/problems';
 import { answerWaitMs, enoughStep, readAttempt, relayEnds, RETRY_MS, serversFor, STEP_WAIT_MS, withAttempt } from '../src/voiceRelay';
 
 // The real Voice, over a pretend network and relay: who can reach whom, and how many relay slots
@@ -201,6 +202,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('voice asks for relay slots only when a link needs one', () => {
@@ -784,6 +786,51 @@ describe('the mic itself', () => {
     // Back to normal: the element plays it, and nothing throws on the way.
     expect(() => v.setPeerLevel('zz', 1)).not.toThrow();
     expect(route()).toEqual({ gains: 0, level: undefined, playing: 0 });
+    v.teardown();
+  });
+
+  it('tells the problem feed when audio stops partway through a call, and when it comes back', async () => {
+    // User, 2026-12-12: voice died on an iPad mid-call and nothing said why.
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    const reported: [string, unknown][] = [];
+    vi.spyOn(problems, 'report').mockImplementation((what, o) => void reported.push([what, o?.detail]));
+    vi.stubGlobal('MediaStream', class {});
+    const { v } = make();
+    await v.join();
+    device = { udp: true, hard: false, relayOnly: false };
+    v.onPeers([{ id: 'me', name: 'ME' }, { id: 'zz', name: 'ZZ' }]);
+    const pcs = [...world.pcs.values()];
+    const pc = pcs[pcs.length - 1];
+    // A call sends all the time, silence too: packets both ways, 50 a second.
+    const flow = { in: true, out: true, received: 0, sent: 0 };
+    const pump = setInterval(() => {
+      if (flow.in) flow.received += 50;
+      if (flow.out) flow.sent += 50;
+    }, 1000);
+    pc.getStats = async () =>
+      new Map<string, object>([
+        ['i', { type: 'inbound-rtp', kind: 'audio', packetsReceived: flow.received }],
+        ['o', { type: 'outbound-rtp', kind: 'audio', packetsSent: flow.sent }],
+      ]);
+    pc.setState('connected');
+    await wait(15_000);
+    expect(reported).toEqual([]);
+    // While the page is hidden nothing is judged.
+    flow.in = false;
+    doc.visibilityState = 'hidden';
+    await wait(15_000);
+    expect(reported).toEqual([]);
+    doc.visibilityState = 'visible';
+    await wait(8000);
+    expect(reported).toEqual([]);
+    await wait(12_000);
+    expect(reported.map(([what]) => what)).toEqual(['voice-stuck']);
+    expect(reported[0][1]).toContain('in 0/1 out 1/1');
+    flow.in = true;
+    await wait(7000);
+    expect(reported.map(([what]) => what)).toEqual(['voice-stuck', 'voice-back']);
+    expect(reported[1][1]).toMatch(/^after \d+s · sound running/);
+    clearInterval(pump);
     v.teardown();
   });
 

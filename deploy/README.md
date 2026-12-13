@@ -374,8 +374,10 @@ Problems go to the `games-drawer-problems` log group (kept 30 days), one stream 
 ([packages/server/src/problems.ts](../packages/server/src/problems.ts)): the server's own
 (`server-error`, `crash`, `table-crash`, `site-full`, `table-full`, `voice-failed`,
 `photo-failed`, `puzzle-save-failed`, `dropped`) and the browsers' (`page-error`,
-`connect-failed`, `reconnecting`, `game-load`, `mic-blocked`, `mic-missing`, sent over the game
-connection; [packages/client/src/problems.ts](../packages/client/src/problems.ts)). Each line says
+`connect-failed`, `reconnecting`, `game-load`, `mic-blocked`, `mic-missing`, and `voice-stuck` and
+`voice-back` from [packages/client/src/voiceWatch.ts](../packages/client/src/voiceWatch.ts), when voice
+stops working partway through a call and which part went quiet, sent over the game connection;
+[packages/client/src/problems.ts](../packages/client/src/problems.ts)). Each line says
 what, which game, phone/tablet/computer, the browser and its version, the release and the box;
 never a name, chat text, a device number or an internet address. A browser sends at most 10 a day,
 and the server checks that again (by device and by connection), and takes at most 20 an hour from

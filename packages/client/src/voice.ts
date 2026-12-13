@@ -16,6 +16,7 @@ import {
   type RelayStep,
 } from './voiceRelay';
 import { problems } from './problems';
+import { VoiceWatch } from './voiceWatch';
 
 /**
  * Peer-to-peer voice chat at the table.
@@ -133,6 +134,8 @@ const SPEAKING_HOLD_MS = 400;
 const RESUME_WAIT_MS = 1000;
 /** A mic that stops again this soon after being opened again isn't opened a third time. */
 const MIC_STOPS_AGAIN_MS = 3000;
+/** How often the call is looked at for the problem feed (voiceWatch.ts). */
+const LOOK_MS = 3000;
 
 export function voiceSupported(): boolean {
   return typeof RTCPeerConnection !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
@@ -199,6 +202,15 @@ export class Voice {
   /** The mic is being opened again after it stopped. */
   private reopening: Promise<void> | null = null;
   private reopenedAt = -Infinity;
+  /** This call's watch for the problem feed (voiceWatch.ts), and what it goes by (performance.now times). */
+  private watch: VoiceWatch | null = null;
+  private joinedAt = 0;
+  private shownAt: number | null = null;
+  private rejoinedAt: number | null = null;
+  private lookedAt = -Infinity;
+  private looking = false;
+  /** Each connection's audio packet counts at the last look. */
+  private packets = new WeakMap<RTCPeerConnection, PacketCounts>();
 
   readonly relayOnly = forceRelay();
 
@@ -253,6 +265,7 @@ export class Voice {
    */
   rejoin(settings: VoiceSettings, alias = this.alias) {
     this.settings = settings;
+    this.rejoinedAt = performance.now();
     if (alias !== this.alias) {
       this.alias = alias;
       this.loudAt.clear();
@@ -330,6 +343,10 @@ export class Voice {
     this.sendTrack.enabled = !this.selfMuted;
     this.inVoice = true;
     this.joining = false;
+    this.watch = new VoiceWatch((what, detail) => problems.report(what, { detail }));
+    this.joinedAt = performance.now();
+    this.shownAt = null;
+    this.rejoinedAt = null;
     this.timer = window.setInterval(() => this.tick(), 60);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.hooks.send({ t: 'voice', join: true });
@@ -352,7 +369,10 @@ export class Voice {
   private onVisibility = () => {
     if (!this.inVoice || !this.mic) return;
     if (document.visibilityState === 'hidden') this.sendRawMic(true);
-    else void this.backInFront();
+    else {
+      this.shownAt = performance.now();
+      void this.backInFront();
+    }
   };
 
   /** Which track the peers get: the plain mic (page hidden) or the gated one. */
@@ -476,6 +496,7 @@ export class Voice {
     this.sendTrack = null;
     this.ctx?.close().catch(() => {});
     this.ctx = null;
+    this.watch = null;
     this.hooks.speaking(new Set());
     this.lastSpeaking = '';
     this.loudAt.clear();
@@ -844,6 +865,68 @@ export class Voice {
     this.links.delete(alias);
   }
 
+  // ---------------------------------------------------------------- the problem feed
+
+  /**
+   * One look at the call for the problem feed (voiceWatch.ts): the page's sound, the mic, each
+   * voice playing or not, and whether audio came in and went out on each connected link since the
+   * last look. Only while the page is showing and someone else is in voice.
+   */
+  private async look(now: number) {
+    const watch = this.watch;
+    if (!watch || this.looking) return;
+    if (!this.inVoice || document.visibilityState === 'hidden' || this.links.size === 0) {
+      // Counts from before the time away say nothing about now: start again.
+      this.packets = new WeakMap();
+      return watch.away();
+    }
+    this.looking = true;
+    try {
+      const links = [...this.links.values()];
+      const connected = links.filter((l) => l.pc.connectionState === 'connected');
+      let known = 0;
+      let arriving = 0;
+      let leaving = 0;
+      await Promise.all(
+        connected.map(async ({ pc }) => {
+          const counts = await packetCounts(pc).catch(() => null);
+          if (!counts) return;
+          const before = this.packets.get(pc);
+          this.packets.set(pc, counts);
+          if (!before) return;
+          known++;
+          if (counts.received > before.received) arriving++;
+          if (counts.sent > before.sent) leaving++;
+        }),
+      );
+      if (this.watch !== watch || !this.inVoice) return;
+      const track = this.mic?.getAudioTracks()[0];
+      const withSound = links.filter((l) => l.audio.srcObject);
+      watch.seen(
+        {
+          sound: this.ctx?.state ?? 'none',
+          mic: !track ? 'none' : track.readyState === 'ended' ? 'ended' : track.muted ? 'silenced' : 'live',
+          muted: this.selfMuted,
+          links: links.length,
+          connected: connected.length,
+          withSound: withSound.length,
+          playing: withSound.filter((l) => !l.audio.paused).length,
+          arriving: known ? arriving : null,
+          leaving: known ? leaving : null,
+          known,
+          inCallMs: now - this.joinedAt,
+          shownAgoMs: this.shownAt === null ? null : now - this.shownAt,
+          reconnectedAgoMs: this.rejoinedAt === null ? null : now - this.rejoinedAt,
+        },
+        now,
+      );
+    } catch {
+      /* a look must never be what breaks the call */
+    } finally {
+      this.looking = false;
+    }
+  }
+
   // ---------------------------------------------------------------- levels
 
   private samples: Float32Array<ArrayBuffer> | null = null;
@@ -863,6 +946,10 @@ export class Voice {
   private tick() {
     if (!this.ctx || !this.gate) return;
     const now = performance.now();
+    if (now - this.lookedAt >= LOOK_MS) {
+      this.lookedAt = now;
+      void this.look(now);
+    }
     const mine = this.level(this.micAnalyser);
     if (mine > GATE_OPEN) this.gateOpenUntil = now + GATE_HOLD_MS;
     const open = now < this.gateOpenUntil && !this.selfMuted;
@@ -886,4 +973,28 @@ export class Voice {
       this.hooks.speaking(talking);
     }
   }
+}
+
+interface PacketCounts {
+  received: number;
+  sent: number;
+}
+
+/** The audio packets a connection has received and sent so far; null if the browser won't say. */
+async function packetCounts(pc: RTCPeerConnection): Promise<PacketCounts | null> {
+  const stats = await pc.getStats();
+  let received = 0;
+  let sent = 0;
+  let any = false;
+  stats.forEach((r: { type?: string; kind?: string; mediaType?: string; packetsReceived?: number; packetsSent?: number }) => {
+    if ((r.kind ?? r.mediaType) !== 'audio') return;
+    if (r.type === 'inbound-rtp') {
+      received += r.packetsReceived ?? 0;
+      any = true;
+    } else if (r.type === 'outbound-rtp') {
+      sent += r.packetsSent ?? 0;
+      any = true;
+    }
+  });
+  return any ? { received, sent } : null;
 }

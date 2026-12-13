@@ -19,6 +19,9 @@ export const BROWSER_PROBLEMS = [
   /** The mic was blocked, or there was none. */
   'mic-blocked',
   'mic-missing',
+  /** Voice stopped working partway through a call, and which part went quiet; and that it came back (client voiceWatch.ts). */
+  'voice-stuck',
+  'voice-back',
 ] as const;
 export type BrowserProblem = (typeof BROWSER_PROBLEMS)[number];
 export const isBrowserProblem = (v: unknown): v is BrowserProblem => (BROWSER_PROBLEMS as readonly unknown[]).includes(v);
