@@ -1189,7 +1189,8 @@ describe('chat filter', () => {
     }
     expect(log.chats.filter((c) => c.outcome === 'blocked').map((c) => c.reason)).toEqual(['phone', 'phone', 'email']);
     const kept = JSON.stringify([log.chats, log.events, room.chatHistory, [...room.players.values()].map((p) => p.limiter)]);
-    expect(kept).not.toMatch(/555|gmail/);
+    // The number as typed: a random seat id can hold "555" (one did, 2026-12-13).
+    expect(kept).not.toMatch(/555-123|gmail/);
   });
 
   it('a name can’t be a link, email address or phone number', () => {
