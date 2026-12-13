@@ -123,7 +123,7 @@ export const GAME_RULES: Record<GameId, string> = {
   jigsaw: sheet(
     part(null, p('Drag pieces around the table. When two fit together they snap and move as one. A group dropped where it belongs locks into the frame.')),
     part('Looking around', p('Scroll or pinch to zoom, and drag the empty table to look around. On a touch screen, a magnifier above your finger shows the piece you’re dragging; the magnifier button turns it off.')),
-    part('Buttons', list('<b>Edges</b> hides the middle pieces, just for you.', '<b>Tidy</b> spreads loose pieces back around the edges.')),
+    part('Buttons', list('<b>Edges</b> hides the middle pieces, just for you.', '<b>Tidy</b> gathers loose pieces close around the picture, near the gaps still to fill.')),
     part('Saving', p('The puzzle saves as you go: pick it again under “Continue a puzzle”. A puzzle nobody plays for 30 days is cleared away.')),
     part('Your photo', p('Make a puzzle of your own picture. Only the people at this table see it, and it’s deleted when the table closes, so that puzzle isn’t saved.')),
   ),

@@ -7,11 +7,14 @@ import {
   MIN_PIECE_PX,
   parseGameInput,
   PIECE_COUNTS,
+  pieceOutline,
+  pieceRoom,
   piecesFit,
   puzzleImage,
   puzzleProgress,
   puzzleUntouched,
   PUZZLE_IMAGES,
+  TAB_REACH,
   tabCurve,
 } from '../src';
 
@@ -100,6 +103,49 @@ describe('jigsaw piece shapes', () => {
       // Each curve ends where the next begins, and the curves stay within the tab's reach.
       for (const seg of segs) for (const [, y] of seg) expect(Math.abs(y)).toBeLessThan(0.4);
       for (let i = 1; i < segs.length; i++) expect(segs[i - 1].at(-1)![0]).toBeLessThan(1);
+    }
+  });
+
+  it('go round each piece from its top-left corner and back, and every bit of it is inside the room it takes', () => {
+    // Square pieces, and wide ones (the short side sets how far tabs reach).
+    for (const [cols, rows, seed, pw, ph] of [
+      [6, 5, 3, 100, 100],
+      [12, 8, 9, 130, 90],
+      [25, 20, 77, 60, 75],
+    ]) {
+      const cut = cutPuzzle(cols, rows, seed);
+      const outside: string[] = [];
+      let tabs = 0;
+      for (let i = 0; i < cols * rows; i++) {
+        const x0 = (i % cols) * pw;
+        const y0 = Math.floor(i / cols) * ph;
+        const segs = pieceOutline(cut, i, pw, ph);
+        expect(segs.at(-1)![2]).toEqual([x0, y0]);
+        const room = pieceRoom(cut, i, pw, ph);
+        // The body, a hair (a hundredth of a piece) bigger; and nothing reaches further than a tab can.
+        const hair = 0.01 * Math.min(pw, ph);
+        expect(room[0]).toEqual({ x0: -hair, y0: -hair, x1: pw + hair, y1: ph + hair });
+        const reach = TAB_REACH * Math.min(pw, ph) + hair;
+        for (const r of room) expect(r.x0 >= -reach && r.y0 >= -reach && r.x1 <= pw + reach && r.y1 <= ph + reach, `${i}`).toBe(true);
+        tabs += room.length - 1;
+        // Far finer than the room was measured at.
+        let from: [number, number] = [x0, y0];
+        for (const [c1, c2, end] of segs) {
+          for (let k = 0; k <= 400; k++) {
+            const t = k / 400;
+            const u = 1 - t;
+            const x = u ** 3 * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t ** 3 * end[0] - x0;
+            const y = u ** 3 * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * end[1] - y0;
+            // (A millionth of a piece for rounding.)
+            const e = 1e-6 * Math.min(pw, ph);
+            if (!room.some((r) => x >= r.x0 - e && x <= r.x1 + e && y >= r.y0 - e && y <= r.y1 + e)) outside.push(`${i} at ${x.toFixed(2)},${y.toFixed(2)}`);
+          }
+          from = end;
+        }
+      }
+      expect(outside).toEqual([]);
+      // A room for every tabbed side (in or out: one going in still swells a little beside it).
+      expect(tabs).toBe(2 * ((cols - 1) * rows + (rows - 1) * cols));
     }
   });
 });

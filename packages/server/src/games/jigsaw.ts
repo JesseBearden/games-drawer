@@ -1,15 +1,20 @@
 import {
+  cutPuzzle,
   gridFor,
   keepGroupOnTable,
   maxPeople,
   maxPieces,
   photoIdOf,
   PIECE_COUNTS,
+  pieceRoom,
   puzzleImage,
   puzzleProgress,
   puzzleUntouched,
   r1,
+  Rng,
+  TAB_REACH,
   tableBounds,
+  type Box,
   type GameInput,
   type PieceSpot,
   type PuzzlePhase,
@@ -44,6 +49,21 @@ const LOAD_MAX_MS = 10_000;
  */
 const TIDY_GAP_MS = 3000;
 /**
+ * Tidy leaves at least this much air between two pieces, tabs and all (a part of a piece's short
+ * side): no piece ever touches another. When the room by the frame runs out, they go further out.
+ */
+const TIDY_AIR = 0.2;
+/** ...and at least this much between a piece and the frame. */
+const TIDY_FRAME_AIR = 0.3;
+/**
+ * Tidy tries spots about this far apart (a part of a piece), each moved a random bit, and a spot
+ * further out can win by up to TIDY_LOOSE: so pieces lie about rather than in rows.
+ */
+const TIDY_STEP = 0.3;
+const TIDY_LOOSE = 0.6;
+/** Tidy on a table too full for that: less air, more spots tried, best spots first. */
+const TIDY_PACKED = { air: 0.05, frameAir: 0.1, step: 0.15, loose: 0 };
+/**
  * "That's a lot of puzzles for one hour" is said at most this often at a table. It goes to
  * everyone there, and asking again straight away wouldn't change the answer.
  */
@@ -65,6 +85,40 @@ function slotLines(lo: number, hi: number, size: number, min: number, max: numbe
   const start = (lo + hi - n * size) / 2;
   const across = Array.from({ length: n }, (_, i) => start + i * size);
   return { outside, across };
+}
+
+/** Boxes on the table, filed by area so a look around one spot only checks what's nearby. */
+class Taken {
+  private cells = new Map<number, Box[]>();
+  constructor(private size: number) {}
+
+  add(b: Box) {
+    const { size } = this;
+    for (let cx = Math.floor(b.x0 / size); cx <= Math.floor(b.x1 / size); cx++) {
+      for (let cy = Math.floor(b.y0 / size); cy <= Math.floor(b.y1 / size); cy++) {
+        const list = this.cells.get(cx * 65536 + cy);
+        if (list) list.push(b);
+        else this.cells.set(cx * 65536 + cy, [b]);
+      }
+    }
+  }
+
+  /** Whether `b` comes within `air` of any box here. */
+  near(b: Box, air: number) {
+    const { size } = this;
+    const x0 = b.x0 - air;
+    const y0 = b.y0 - air;
+    const x1 = b.x1 + air;
+    const y1 = b.y1 + air;
+    for (let cx = Math.floor(x0 / size); cx <= Math.floor(x1 / size); cx++) {
+      for (let cy = Math.floor(y0 / size); cy <= Math.floor(y1 / size); cy++) {
+        const list = this.cells.get(cx * 65536 + cy);
+        if (!list) continue;
+        for (const o of list) if (o.x0 < x1 && o.x1 > x0 && o.y0 < y1 && o.y1 > y0) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /**
@@ -159,34 +213,248 @@ export class JigsawGame implements ServerGame {
   }
 
   /**
-   * Lay pieces out around the frame in a grid of slots (a little jitter each), starting right
-   * next to the frame and going out to the table's edge, so they don't pile up. `which`
-   * defaults to every piece.
+   * The table off the frame as a grid of slots, each a little bigger than a piece: from right
+   * next to the frame out to the table's edge. `x`, `y` is a slot's top-left corner. Slots are
+   * 1.3 pieces apart, a little closer if that leaves fewer than one for every piece (some
+   * 20-piece pictures dealt two pieces onto others), but never closer than 1.1.
    */
-  private scatter(which?: number[]) {
+  private slots() {
     const s = this.state!;
     const { pw, ph } = this;
     const b = tableBounds(s.width, s.height, s.cols, s.rows);
-    const cellW = pw * 1.3;
-    const cellH = ph * 1.3;
     const pad = Math.min(pw, ph) * 0.6;
-    const xs = slotLines(-pad, s.width + pad, cellW, b.minX, b.maxX);
-    const ys = slotLines(-pad, s.height + pad, cellH, b.minY, b.maxY);
-    // Beside the frame (any row), or above and below it.
-    const slots: { x: number; y: number }[] = [];
-    for (const x of xs.outside) for (const y of [...ys.outside, ...ys.across]) slots.push({ x, y });
-    for (const x of xs.across) for (const y of ys.outside) slots.push({ x, y });
-    for (let i = slots.length - 1; i > 0; i--) {
-      const j = this.host.randomInt(i + 1);
-      [slots[i], slots[j]] = [slots[j], slots[i]];
+    for (let apart = 1.3; ; apart -= 0.05) {
+      const cellW = pw * apart;
+      const cellH = ph * apart;
+      const xs = slotLines(-pad, s.width + pad, cellW, b.minX, b.maxX);
+      const ys = slotLines(-pad, s.height + pad, cellH, b.minY, b.maxY);
+      // Beside the frame (any row), or above and below it.
+      const slots: { x: number; y: number }[] = [];
+      for (const x of xs.outside) for (const y of [...ys.outside, ...ys.across]) slots.push({ x, y });
+      for (const x of xs.across) for (const y of ys.outside) slots.push({ x, y });
+      if (slots.length >= s.pieces.length || apart <= 1.1 + 1e-9) return { slots, cellW, cellH, b };
     }
-    const pieces = which ?? s.pieces.map((_, i) => i);
-    pieces.forEach((idx, k) => {
-      const slot = slots[k % Math.max(1, slots.length)] ?? { x: b.minX, y: b.minY };
-      const jitter = (n: number) => (this.host.randomInt(1000) / 1000 - 0.5) * n;
-      s.pieces[idx].x = slot.x + (cellW - pw) / 2 + jitter(pw * 0.2);
-      s.pieces[idx].y = slot.y + (cellH - ph) / 2 + jitter(ph * 0.2);
+  }
+
+  private shuffle<T>(list: T[]) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = this.host.randomInt(i + 1);
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
+  /**
+   * Put `pieces` in `slots`, in order, one each, nudged off the middle of its slot by up to
+   * `spread` of a piece each way so they don't line up in rows. More pieces than slots go round
+   * again. Every piece starts in the middle of its slot, where none touch; then each in turn
+   * tries a few nudges (smaller each time) and takes the first that keeps it off every other
+   * piece, clear of the frame and on the table, or stays in the middle.
+   */
+  private lay(
+    pieces: number[],
+    slots: { x: number; y: number }[],
+    cellW: number,
+    cellH: number,
+    fallback: { x: number; y: number },
+    spread: number,
+  ) {
+    const s = this.state!;
+    const { pw, ph } = this;
+    const b = tableBounds(s.width, s.height, s.cols, s.rows);
+    const short = Math.min(pw, ph);
+    const reach = TAB_REACH * short;
+    // Air between two laid pieces, and from the frame past a tab's reach.
+    const gap = 0.1 * short - 1e-9;
+    const jitter = (n: number) => (this.host.randomInt(1000) / 1000 - 0.5) * 2 * n;
+    const mid = pieces.map((_, k) => {
+      const slot = slots[k % Math.max(1, slots.length)] ?? fallback;
+      return { x: slot.x + (cellW - pw) / 2, y: slot.y + (cellH - ph) / 2 };
     });
+    const at = mid.map((p) => ({ ...p }));
+    // Only pieces whose slots are close enough to touch need checking against each other.
+    const near = mid.map((p, k) =>
+      mid.flatMap((q, j) => (j !== k && Math.abs(p.x - q.x) < pw * (1 + 2 * spread) + gap && Math.abs(p.y - q.y) < ph * (1 + 2 * spread) + gap ? [j] : [])),
+    );
+    const clear = (k: number, p: { x: number; y: number }) => {
+      if (p.x < b.minX || p.x + pw > b.maxX || p.y < b.minY || p.y + ph > b.maxY) return false;
+      if (p.x < s.width + reach + gap && p.x + pw > -reach - gap && p.y < s.height + reach + gap && p.y + ph > -reach - gap) return false;
+      for (const j of near[k]) if (Math.abs(p.x - at[j].x) < pw + gap && Math.abs(p.y - at[j].y) < ph + gap) return false;
+      return true;
+    };
+    const TRIES = 6;
+    pieces.forEach((_, k) => {
+      for (let t = 0; t < TRIES; t++) {
+        const n = spread * (1 - t / TRIES);
+        const p = { x: mid[k].x + jitter(pw * n), y: mid[k].y + jitter(ph * n) };
+        if (clear(k, p)) {
+          at[k] = p;
+          return;
+        }
+      }
+    });
+    pieces.forEach((idx, k) => Object.assign(s.pieces[idx], at[k]));
+  }
+
+  /**
+   * Deal: every piece in a slot picked at random, anywhere off the frame out to the table's
+   * edge, so they don't pile up.
+   */
+  private scatter() {
+    const s = this.state!;
+    const { slots, cellW, cellH, b } = this.slots();
+    this.lay(
+      s.pieces.map((_, i) => i),
+      this.shuffle(slots),
+      cellW,
+      cellH,
+      { x: b.minX, y: b.minY },
+      0.1,
+    );
+  }
+
+  /**
+   * Tidy: `loose` go as near the frame's holes (the places not yet filled in) as they'll fit,
+   * close in to the frame before further out. Early on the holes are the whole frame, so they
+   * ring it; near the end, with only the top right left, they gather by the top right. No piece
+   * touches another, tabs and all, or a group, or a piece someone's holding: when the room near
+   * the holes runs out, the rest go further out. The pieces take their turns in a shuffled
+   * order, so where one lands says nothing about where it goes.
+   */
+  private gather(loose: number[]) {
+    const s = this.state!;
+    const order = this.shuffle([...loose]);
+    const toHole = this.toHoles(new Set(s.locked));
+    const cut = cutPuzzle(s.cols, s.rows, s.seed);
+    const rooms: Box[][] = [];
+    const roomOf = (i: number) => (rooms[i] ??= pieceRoom(cut, i, this.pw, this.ph));
+    let laid = this.arrange(order, toHole, roomOf, { air: TIDY_AIR, frameAir: TIDY_FRAME_AIR, step: TIDY_STEP, loose: TIDY_LOOSE });
+    // A table too full for that (a few big pieces of an upright picture, all loose) is laid again
+    // packed closer and neater, still with none touching. One that finds no room at all, even
+    // then, stays where it is.
+    if (laid.stuck) {
+      const packed = this.arrange(order, toHole, roomOf, TIDY_PACKED);
+      if (packed.stuck < laid.stuck) laid = packed;
+    }
+    for (const [i, at] of laid.at) Object.assign(s.pieces[i], at);
+  }
+
+  /**
+   * Where Tidy would put `order`, each in turn taking the best spot it fits in: near a hole, and
+   * close in to the frame (counted on top, so the pieces hug the frame rather than stacking
+   * straight out from the holes). `how` is in parts of a piece's short side: the air kept round
+   * every piece and the frame, how far apart the spots tried are, and how much further out a
+   * spot can be and still win. `roomOf` is pieceRoom. Says how many found no spot.
+   */
+  private arrange(
+    order: number[],
+    toHole: (x: number, y: number) => number,
+    roomOf: (i: number) => Box[],
+    how: { air: number; frameAir: number; step: number; loose: number },
+  ) {
+    const s = this.state!;
+    const { pw, ph } = this;
+    const short = Math.min(pw, ph);
+    const b = tableBounds(s.width, s.height, s.cols, s.rows);
+    const locked = new Set(s.locked);
+    const moving = new Set(order);
+    const placed = (box: Box, x: number, y: number): Box => ({ x0: x + box.x0, y0: y + box.y0, x1: x + box.x1, y1: y + box.y1 });
+    // Whatever stays where it is on the table is kept clear of, tabs and all.
+    const taken = new Taken(2 * Math.max(pw, ph));
+    s.pieces.forEach((p, i) => {
+      if (!moving.has(i) && !locked.has(p.g)) for (const box of roomOf(i)) taken.add(placed(box, p.x, p.y));
+    });
+    const air = how.air * short;
+    const frameAir = how.frameAir * short;
+    const offFrame = (box: Box) => box.x0 >= s.width + frameAir || box.x1 <= -frameAir || box.y0 >= s.height + frameAir || box.y1 <= -frameAir;
+    // Spots to try, each moved a random bit off a grid, best first. (Tens of thousands of random
+    // numbers: from one seed, not one call to the server's slower, unguessable kind each.)
+    const step = how.step * short;
+    const rng = new Rng(this.host.randomInt(2 ** 31));
+    const random = () => rng.next();
+    const spots: { x: number; y: number; score: number }[] = [];
+    for (let gy = b.minY; gy + ph <= b.maxY; gy += step) {
+      for (let gx = b.minX; gx + pw <= b.maxX; gx += step) {
+        const x = Math.min(b.maxX - pw, gx + random() * step);
+        const y = Math.min(b.maxY - ph, gy + random() * step);
+        if (!offFrame({ x0: x, y0: y, x1: x + pw, y1: y + ph })) continue;
+        const cx = x + pw / 2;
+        const cy = y + ph / 2;
+        const frame = Math.hypot(Math.max(0, -cx, cx - s.width), Math.max(0, -cy, cy - s.height));
+        spots.push({ x, y, score: toHole(cx, cy) + frame + random() * how.loose * short });
+      }
+    }
+    spots.sort((p, q) => p.score - q.score);
+    // A spot not even a piece's body fits in is gone for good (the table only fills up), so
+    // later pieces start looking past it.
+    const gone = new Uint8Array(spots.length);
+    let first = 0;
+    const at = new Map<number, { x: number; y: number }>();
+    let stuck = 0;
+    for (const i of order) {
+      const room = roomOf(i);
+      let k = first;
+      for (; k < spots.length; k++) {
+        if (gone[k]) continue;
+        const { x, y } = spots[k];
+        if (taken.near({ x0: x, y0: y, x1: x + pw, y1: y + ph }, air)) {
+          gone[k] = 1;
+          continue;
+        }
+        if (room.every((box) => offFrame(placed(box, x, y)) && !taken.near(placed(box, x, y), air))) break;
+      }
+      while (first < spots.length && gone[first]) first++;
+      if (k === spots.length) {
+        stuck++;
+        continue;
+      }
+      gone[k] = 1;
+      const { x, y } = spots[k];
+      at.set(i, { x, y });
+      for (const box of room) taken.add(placed(box, x, y));
+    }
+    return { at, stuck };
+  }
+
+  /**
+   * How far a point is from the middle of the nearest hole in the frame (a spot not yet filled
+   * in), as a function: worked out once on a grid a piece apart over the whole table, and read
+   * between its points (close enough to rank spots, and Tidy asks it thousands of times).
+   */
+  private toHoles(locked: Set<number>) {
+    const s = this.state!;
+    const { pw, ph } = this;
+    const b = tableBounds(s.width, s.height, s.cols, s.rows);
+    const holes: number[] = [];
+    s.pieces.forEach((p, i) => {
+      if (!locked.has(p.g)) holes.push(((i % s.cols) + 0.5) * pw, (Math.floor(i / s.cols) + 0.5) * ph);
+    });
+    const step = Math.min(pw, ph);
+    const nx = Math.ceil((b.maxX - b.minX) / step) + 1;
+    const ny = Math.ceil((b.maxY - b.minY) / step) + 1;
+    const grid = new Float64Array(nx * ny);
+    for (let gy = 0; gy < ny; gy++) {
+      for (let gx = 0; gx < nx; gx++) {
+        const x = b.minX + gx * step;
+        const y = b.minY + gy * step;
+        let best = Infinity;
+        for (let h = 0; h < holes.length; h += 2) {
+          const d = (holes[h] - x) ** 2 + (holes[h + 1] - y) ** 2;
+          if (d < best) best = d;
+        }
+        grid[gy * nx + gx] = Math.sqrt(best);
+      }
+    }
+    return (x: number, y: number) => {
+      const fx = Math.min(nx - 1.000001, Math.max(0, (x - b.minX) / step));
+      const fy = Math.min(ny - 1.000001, Math.max(0, (y - b.minY) / step));
+      const gx = Math.floor(fx);
+      const gy = Math.floor(fy);
+      const tx = fx - gx;
+      const ty = fy - gy;
+      const at = (ix: number, iy: number) => grid[iy * nx + ix];
+      return (at(gx, gy) * (1 - tx) + at(gx + 1, gy) * tx) * (1 - ty) + (at(gx, gy + 1) * (1 - tx) + at(gx + 1, gy + 1) * tx) * ty;
+    };
   }
 
   // ------------------------------------------------------------------ messages out
@@ -603,11 +871,11 @@ export class JigsawGame implements ServerGame {
     if (now - this.tidiedAt < TIDY_GAP_MS) return;
     const sizes = new Map<number, number>();
     for (const p of s.pieces) sizes.set(p.g, (sizes.get(p.g) ?? 0) + 1);
-    // Loose single pieces nobody is holding go back around the edges.
+    // Loose single pieces nobody is holding gather around the frame, by the holes left in it.
     const loose = s.pieces.flatMap((p, i) => (sizes.get(p.g) === 1 && !this.held.has(p.g) && !s.locked.includes(p.g) ? [i] : []));
     if (!loose.length) return;
     this.tidiedAt = now;
-    this.scatter(loose);
+    this.gather(loose);
     s.moved = true;
     this.changed();
     this.host.broadcast({ t: 'pz-moved', pieces: loose.map((i) => [i, s.pieces[i].x, s.pieces[i].y, s.pieces[i].g]), locked: [...s.locked], by: m.alias, snapped: false });

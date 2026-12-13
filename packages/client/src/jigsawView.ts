@@ -8,21 +8,21 @@ import {
   PHOTO_MAX_SIDE,
   PHOTO_MIN_SIDE,
   PIECE_COUNTS,
+  pieceOutline,
   puzzleProgress,
   puzzleUntouched,
   PUZZLE_IMAGES,
   puzzleImage,
   TAB_REACH,
-  tabCurve,
   keepGroupOnTable,
   tableBounds,
   type GameServerMessage,
+  type Pt,
   type PuzzlePhase,
   type PuzzleState,
   type PuzzleImage,
   type PuzzleSummary,
   type TablePhotoInfo,
-  type TabShape,
 } from '@tank/shared';
 import { loupeZoom } from './loupe';
 import { getSession } from './net';
@@ -58,6 +58,17 @@ const EDGE_SPEED = 460;
  *   but after a drop it isn't under your finger any more. Kept in case it becomes a setting.)
  */
 const TOUCH_AID = 'loupe' as 'loupe' | 'lift';
+/**
+ * A touch that just misses every piece still picks one up if it's within NEAR_MISS_PX pixels of
+ * it and clearly the nearest: no other piece within NEAR_MISS_TIE pixels as close (then it moves
+ * the table, as before). Only while pieces are smaller on screen than a fingertip
+ * (FINGERTIP_PX), which on a phone is most of the time (user, 2026-12-12: people struggled to
+ * pick pieces up on small phones, but shouldn't start getting the wrong one). A touch on a piece
+ * is never changed by it, and the mouse is always exact.
+ */
+const NEAR_MISS_PX = 10;
+const NEAR_MISS_TIE = 4;
+const FINGERTIP_PX = 44;
 /** The magnifier's gap above the finger. (When it shows, and how much it enlarges: loupe.ts.) */
 const LOUPE_GAP = 46;
 /** Remembered per browser: '0' once you turn the magnifier off. */
@@ -83,28 +94,6 @@ const NO_CANVAS = new Error('no canvas');
  * and you carry on where you were rather than being zoomed out to the whole table.
  */
 let lastLook: { id: string; x: number; y: number; s: number } | null = null;
-
-type Pt = [number, number];
-type Seg = [Pt, Pt, Pt];
-
-/** One tabbed (or straight) edge from A to B in board coordinates, as cubic Béziers. */
-function edge(tab: TabShape | null, a: Pt, b: Pt, scale: number): Seg[] {
-  if (!tab) return [[a, b, b]];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy);
-  // Out from the edge: to the left of walking from A to B (up, for a left-to-right edge).
-  const nx = dy / len;
-  const ny = -dx / len;
-  const at = ([u, v]: Pt): Pt => [a[0] + u * dx + v * scale * nx, a[1] + u * dy + v * scale * ny];
-  return tabCurve(tab).map((seg) => seg.map((p) => at(p as Pt)) as Seg);
-}
-
-/** The same curve walked the other way (the neighbouring piece's side of a shared edge). */
-function reverse(segs: Seg[], start: Pt): Seg[] {
-  const points = [start, ...segs.map((s) => s[2])];
-  return segs.map((s, i) => [s[1], s[0], points[i]] as Seg).reverse();
-}
 
 interface PieceArt {
   canvas: HTMLCanvasElement;
@@ -973,21 +962,11 @@ export class JigsawTable implements View {
     const c = i % s.cols;
     const x0 = c * pw;
     const y0 = r * ph;
-    const tl: Pt = [x0, y0];
-    const tr: Pt = [x0 + pw, y0];
-    const br: Pt = [x0 + pw, y0 + ph];
-    const bl: Pt = [x0, y0 + ph];
-    const segs: Seg[] = [
-      ...edge(r > 0 ? cut.horizontal[(r - 1) * s.cols + c] : null, tl, tr, short),
-      ...edge(c < s.cols - 1 ? cut.vertical[r * (s.cols - 1) + c] : null, tr, br, short),
-      ...(r < s.rows - 1 ? reverse(edge(cut.horizontal[r * s.cols + c], bl, br, short), bl) : edge(null, br, bl, short)),
-      ...(c > 0 ? reverse(edge(cut.vertical[r * (s.cols - 1) + (c - 1)], tl, bl, short), tl) : edge(null, bl, tl, short)),
-    ];
     const ox = x0 - this.pad;
     const oy = y0 - this.pad;
     const path = new Path2D();
-    path.moveTo(tl[0] - ox, tl[1] - oy);
-    for (const [c1, c2, e] of segs) path.bezierCurveTo(c1[0] - ox, c1[1] - oy, c2[0] - ox, c2[1] - oy, e[0] - ox, e[1] - oy);
+    path.moveTo(x0 - ox, y0 - oy);
+    for (const [c1, c2, e] of pieceOutline(cut, i, pw, ph)) path.bezierCurveTo(c1[0] - ox, c1[1] - oy, c2[0] - ox, c2[1] - oy, e[0] - ox, e[1] - oy);
     path.closePath();
     // Big pieces (a 6-piece puzzle) don't need every pixel of the photo: cap the bitmap size.
     const k = Math.min(1, 400 / short);
@@ -1629,6 +1608,34 @@ export class JigsawTable implements View {
     return null;
   }
 
+  /**
+   * A touch at board point x, y that missed every piece: the piece it nearly touched, if pieces
+   * are smaller on screen than a fingertip and one is clearly the nearest (see NEAR_MISS_PX).
+   * Looks round the touch in rings 2 px apart; pieces of one group count as one, and every piece
+   * counts as a rival, even one that can't be picked up.
+   */
+  private nearMiss(x: number, y: number): number | null {
+    const s = this.state!;
+    if (Math.min(s.width / s.cols, s.height / s.rows) * this.cam.s >= FINGERTIP_PX) return null;
+    const per = 1 / this.cam.s;
+    const nearest = new Map<number, { piece: number; r: number }>();
+    let first = Infinity;
+    // Past the first ring that finds a piece, only rings close enough to tie with it matter.
+    for (let r = 2; r <= NEAR_MISS_PX && r < first + NEAR_MISS_TIE; r += 2) {
+      const n = 16;
+      for (let k = 0; k < n; k++) {
+        const a = ((k + (r % 4 ? 0 : 0.5)) / n) * Math.PI * 2;
+        const i = this.pieceAt(x + Math.cos(a) * r * per, y + Math.sin(a) * r * per);
+        if (i === null || nearest.has(s.pieces[i].g)) continue;
+        nearest.set(s.pieces[i].g, { piece: i, r });
+        first = Math.min(first, r);
+      }
+    }
+    const found = [...nearest.values()].sort((a, b) => a.r - b.r);
+    if (!found.length || (found.length > 1 && found[1].r - found[0].r < NEAR_MISS_TIE)) return null;
+    return found[0].piece;
+  }
+
   private onDown = (e: PointerEvent) => {
     if (!this.state || this.phase === 'setup') return;
     // Only the mouse's main button picks up or looks around. (On a Mac the right button's menu
@@ -1662,7 +1669,7 @@ export class JigsawTable implements View {
     }
     if (this.pointers.size > 1) return;
     const [bx, by] = this.toBoard(e);
-    const i = this.phase === 'playing' ? this.pieceAt(bx, by) : null;
+    const i = this.phase !== 'playing' ? null : (this.pieceAt(bx, by) ?? (e.pointerType === 'touch' ? this.nearMiss(bx, by) : null));
     const s = this.state;
     if (i !== null) {
       const g = s.pieces[i].g;

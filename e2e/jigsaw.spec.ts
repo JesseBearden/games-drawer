@@ -473,6 +473,90 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   await expect.poll(() => seen.state!.pieces[a].x).toBeCloseTo(pair.x + 40 / scale, -1);
 });
 
+test('on a phone, a touch just off a piece picks it up; a wider miss, or one between two, moves the table', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'touch only');
+  const seen = watchPuzzle(page);
+  await createRoom(page, 'Thumb', 'jigsaw');
+  const view = page.locator('#jigsaw-view');
+  await view.locator('[data-image="dog"]').click();
+  await view.locator('[data-count="50"]').click();
+  await view.locator('.pz-start').click();
+  await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
+  const st = seen.state!;
+  const pw = st.width / st.cols;
+  const ph = st.height / st.rows;
+  const canvas = view.locator('.pz-canvas');
+  const scale = Number((await canvas.getAttribute('data-cam'))!.split(',')[2]);
+  // At Fit on a phone a piece is much smaller than a fingertip.
+  expect(Math.min(pw, ph) * scale).toBeLessThan(30);
+  const screen = (await canvas.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  /** Touch, slide 30 pixels down, let go. */
+  const slide = async (x: number, y: number) => {
+    await touch('touchStart', x, y);
+    for (let i = 1; i <= 5; i++) await touch('touchMove', x, y + i * 6);
+    await touch('touchEnd', x, y + 30);
+    await page.waitForTimeout(400);
+  };
+  // The deal leaves no piece sure to have room round it, so lay one (with the mouse) in the
+  // middle of the empty frame: the top-left corner, far from where it goes.
+  const ps = st.pieces;
+  const a = 0;
+  const middle = { x: st.width / 2 - pw / 2, y: st.height / 2 - ph };
+  await drag(page, await onScreen(page, ps[a].x + pw / 2, ps[a].y + ph / 2), await onScreen(page, middle.x + pw / 2, middle.y + ph / 2));
+  await expect.poll(() => seen.state!.pieces[a].x).toBeCloseTo(middle.x, -2);
+  // Nothing else within 3 pieces of it.
+  for (const [j, q] of seen.state!.pieces.entries()) if (j !== a) expect(Math.hypot(q.x - ps[a].x, q.y - ps[a].y), `${j}`).toBeGreaterThan(3 * pw);
+  // (The pixel checks take a spot on the canvas; these take one on the page, as touches do.)
+  const solidAt = (x: number, y: number) => opaqueAt(page, x - screen.x, y - screen.y);
+  const solidNear = (x: number, y: number, r: number) => opaqueNear(page, x - screen.x, y - screen.y, r);
+  /** Where piece i's drawn edge is, going right from inside its top-right corner. */
+  const rightEdge = async (i: number) => {
+    const from = await onScreen(page, seen.state!.pieces[i].x + 0.8 * pw, seen.state!.pieces[i].y + 0.2 * ph);
+    expect(await solidAt(from.x, from.y)).toBe(true);
+    let x = from.x;
+    while (await solidAt(x + 1, from.y)) x += 1;
+    return { x: x + 1, y: from.y };
+  };
+  const home = { ...ps[a] };
+
+  // 20 pixels off: too far. The piece stays put.
+  let edge = await rightEdge(a);
+  expect(await solidNear(edge.x + 20, edge.y, 9)).toBe(false);
+  await slide(edge.x + 20, edge.y);
+  expect(seen.state!.pieces[a]).toMatchObject({ x: home.x, y: home.y });
+
+  // 5 pixels off (not touching it at all): it's picked up and moves with the finger.
+  edge = await rightEdge(a);
+  expect(await solidNear(edge.x + 5, edge.y, 2)).toBe(false);
+  await slide(edge.x + 5, edge.y);
+  await expect.poll(() => seen.state!.pieces[a].y).toBeCloseTo(home.y + 30 / scale, -1);
+  expect(seen.state!.pieces[a].x).toBeCloseTo(home.x, -1);
+  await page.screenshot({ path: info.outputPath('near-miss.png') });
+
+  // Put it back (with the mouse), and lay another piece 6 pixels to its right: the bottom-right
+  // corner, which doesn't join it and goes far from here.
+  await drag(page, await onScreen(page, seen.state!.pieces[a].x + pw / 2, seen.state!.pieces[a].y + ph / 2), await onScreen(page, home.x + pw / 2, home.y + ph / 2));
+  await expect.poll(() => seen.state!.pieces[a].y).toBeCloseTo(home.y, -1);
+  const b = ps.length - 1;
+  const target = { x: seen.state!.pieces[a].x + pw + 6 / scale, y: seen.state!.pieces[a].y };
+  await drag(page, await onScreen(page, ps[b].x + pw / 2, ps[b].y + ph / 2), await onScreen(page, target.x + pw / 2, target.y + ph / 2));
+  await expect.poll(() => seen.state!.pieces[b].x).toBeCloseTo(target.x, -2);
+  const atA = { ...seen.state!.pieces[a] };
+  const atB = { ...seen.state!.pieces[b] };
+  // Midway between them, as near one as the other: neither is picked up.
+  edge = await rightEdge(a);
+  let other = edge.x;
+  while (!(await solidAt(other, edge.y)) && other < edge.x + 20) other += 1;
+  expect(other - edge.x, 'the gap between them').toBeLessThan(10);
+  await page.screenshot({ path: info.outputPath('near-miss-between.png') });
+  await slide((edge.x + other) / 2, edge.y);
+  expect(seen.state!.pieces[a]).toMatchObject({ x: atA.x, y: atA.y });
+  expect(seen.state!.pieces[b]).toMatchObject({ x: atB.x, y: atB.y });
+});
+
 test('your own photo: checked, shared with the table, puzzled together, never saved', async ({ page, browser }) => {
   const errors = watchErrors(page);
   const code = await createRoom(page, 'Pip', 'jigsaw');

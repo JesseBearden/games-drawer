@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { PIECE_COUNTS, PUZZLE_IMAGES, Rng, tableBounds, type ServerMessage, type GameId } from '@tank/shared';
+import { cutPuzzle, pieceRoom, PIECE_COUNTS, PUZZLE_IMAGES, Rng, TAB_REACH, tableBounds, type Box, type ServerMessage, type GameId } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { JigsawGame } from '../src/games/jigsaw';
@@ -95,6 +95,64 @@ async function withDir(fn: (dir: string) => Promise<void>) {
   }
 }
 
+/**
+ * Every loose piece on the table, its tabs clear of the frame, and no two lying on each other
+ * (their boxes don't overlap at all).
+ */
+function expectLaidNeatly(s: { width: number; height: number; cols: number; rows: number; pieces: { x: number; y: number }[] }, what: string) {
+  const pw = s.width / s.cols;
+  const ph = s.height / s.rows;
+  const reach = TAB_REACH * Math.min(pw, ph);
+  const b = tableBounds(s.width, s.height, s.cols, s.rows);
+  const wrong: string[] = [];
+  s.pieces.forEach((p, i) => {
+    if (!(p.x + pw + reach <= 0 || p.x - reach >= s.width || p.y + ph + reach <= 0 || p.y - reach >= s.height)) wrong.push(`${i} by the frame`);
+    if (!(p.x >= b.minX && p.x + pw <= b.maxX && p.y >= b.minY && p.y + ph <= b.maxY)) wrong.push(`${i} off the table`);
+    for (let j = 0; j < i; j++) {
+      const q = s.pieces[j];
+      if (Math.abs(p.x - q.x) < pw && Math.abs(p.y - q.y) < ph) wrong.push(`${i} on ${j}`);
+    }
+  });
+  expect(wrong, what).toEqual([]);
+}
+
+type Laid = { width: number; height: number; cols: number; rows: number; seed: number; pieces: { x: number; y: number }[] };
+
+/** Where every bit of each piece is, lying where it lies (see pieceRoom). */
+function roomsOf(s: Laid) {
+  const pw = s.width / s.cols;
+  const ph = s.height / s.rows;
+  const cut = cutPuzzle(s.cols, s.rows, s.seed);
+  return s.pieces.map((p, i) => pieceRoom(cut, i, pw, ph).map((r) => ({ x0: p.x + r.x0, y0: p.y + r.y0, x1: p.x + r.x1, y1: p.y + r.y1 })));
+}
+
+const meet = (a: Box[], b: Box[]) => a.some((r) => b.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0));
+
+/**
+ * `which` pieces on the table, clear of the frame, and touching no other piece at all, tabs and
+ * all (the boxes round every bit of them don't meet).
+ */
+function expectNoneTouch(s: Laid, what: string, which = s.pieces.map((_, i) => i)) {
+  const pw = s.width / s.cols;
+  const ph = s.height / s.rows;
+  const b = tableBounds(s.width, s.height, s.cols, s.rows);
+  const rooms = roomsOf(s);
+  const frame = [{ x0: 0, y0: 0, x1: s.width, y1: s.height }];
+  const checked = new Set(which);
+  const wrong: string[] = [];
+  for (const i of which) {
+    const p = s.pieces[i];
+    if (meet(rooms[i], frame)) wrong.push(`${i} on the frame`);
+    if (!(p.x >= b.minX && p.x + pw <= b.maxX && p.y >= b.minY && p.y + ph <= b.maxY)) wrong.push(`${i} off the table`);
+    s.pieces.forEach((q, j) => {
+      // Tabs reach well under a piece: further apart than two, they can't touch.
+      if (Math.abs(p.x - q.x) > 2 * pw || Math.abs(p.y - q.y) > 2 * ph || j === i || (j > i && checked.has(j))) return;
+      if (meet(rooms[i], rooms[j])) wrong.push(`${i} touches ${j}`);
+    });
+  }
+  expect(wrong, what).toEqual([]);
+}
+
 /** The table's answer to "which saves are left?" comes once the disk has been read. */
 const savesAnswers = (c: FakeConn, n: number) => vi.waitFor(() => expect(pz(c, 'pz-saves')).toHaveLength(n));
 
@@ -120,20 +178,13 @@ describe('jigsaw in a room', () => {
 
   it('deals every picture at every size neatly: on the table, off the frame, no two in one spot', () => {
     for (const img of PUZZLE_IMAGES) {
-      for (const n of [PIECE_COUNTS[0], PIECE_COUNTS.at(-1)!]) {
+      for (const n of PIECE_COUNTS) {
         const { send, game } = jigsawRoom();
         send('a', { t: 'pz-new', image: img.id, pieces: n });
         const s = game.state!;
         const pw = s.width / s.cols;
         const ph = s.height / s.rows;
-        const b = tableBounds(s.width, s.height, s.cols, s.rows);
-        const spots = new Set<string>();
-        for (const p of s.pieces) {
-          expect(p.x + pw <= 0 || p.x >= s.width || p.y + ph <= 0 || p.y >= s.height, `${img.id} ${n}`).toBe(true);
-          expect(p.x >= b.minX && p.x + pw <= b.maxX && p.y >= b.minY && p.y + ph <= b.maxY, `${img.id} ${n}`).toBe(true);
-          spots.add(`${Math.round(p.x / pw)},${Math.round(p.y / ph)}`);
-        }
-        expect(spots.size, `${img.id} ${n}`).toBe(s.pieces.length);
+        expectLaidNeatly(s, `${img.id} ${n}`);
       }
     }
   });
@@ -474,6 +525,103 @@ describe('jigsaw in a room', () => {
     expect(p.x + pw <= 0 || p.x >= s.width || p.y + ph <= 0 || p.y >= s.height).toBe(true);
     expect([s.pieces[0], s.pieces[1]]).toEqual(pair);
     expect(lastChat(b.conn)).toContain('tidied');
+  });
+
+  it('Tidy leaves no piece touching another, tabs and all, even with every piece loose, for every picture and size', { timeout: 30_000 }, () => {
+    let slowest = 0;
+    for (const img of PUZZLE_IMAGES) {
+      for (const n of PIECE_COUNTS) {
+        const { send, game } = jigsawRoom();
+        send('a', { t: 'pz-new', image: img.id, pieces: n });
+        const t0 = performance.now();
+        send('a', { t: 'pz-tidy' });
+        slowest = Math.max(slowest, performance.now() - t0);
+        expectNoneTouch(game.state!, `${img.id} ${n}`);
+      }
+    }
+    // The whole server waits while a table tidies.
+    expect(slowest).toBeLessThan(150);
+  });
+
+  it('Tidy lays pieces about, not in straight rows', () => {
+    const { send, s, pw, ph } = started();
+    send('a', { t: 'pz-tidy' });
+    // Side by side above or below the frame: how far up or down from each other.
+    const offRow: number[] = [];
+    // One above another beside the frame: how far left or right.
+    const offColumn: number[] = [];
+    for (const p of s.pieces)
+      for (const q of s.pieces) {
+        const dx = Math.abs(p.x - q.x);
+        const dy = Math.abs(p.y - q.y);
+        if (dx > 0.9 * pw && dx < 1.7 * pw && dy < 0.8 * ph) offRow.push(dy / ph);
+        if (dy > 0.9 * ph && dy < 1.7 * ph && dx < 0.8 * pw) offColumn.push(dx / pw);
+      }
+    // Laid in neat rows, these were never more than a fifth of a piece.
+    expect(Math.max(...offRow)).toBeGreaterThan(0.3);
+    expect(Math.max(...offColumn)).toBeGreaterThan(0.3);
+    const mean = (l: number[]) => l.reduce((a, v) => a + v, 0) / l.length;
+    expect(mean(offRow)).toBeGreaterThan(0.1);
+    expect(mean(offColumn)).toBeGreaterThan(0.1);
+  });
+
+  it('Tidy brings the pieces in close around the frame, not out to the table’s edge', () => {
+    const { send, s, pw, ph } = started();
+    const gap = (p: { x: number; y: number }) => Math.max(0, -(p.x + pw), p.x - s.width, -(p.y + ph), p.y - s.height) / Math.min(pw, ph);
+    const dealt = Math.max(...s.pieces.map(gap));
+    send('a', { t: 'pz-tidy' });
+    const tidied = Math.max(...s.pieces.map(gap));
+    // 54 pieces, none touching: about three rings round the frame hold them all.
+    expect(tidied).toBeLessThan(3.5);
+    expect(tidied).toBeLessThan(dealt);
+  });
+
+  /** Everything but `left` set into the frame as one group, as if the rest were done. */
+  function onlyLeft(s: { pieces: { x: number; y: number; g: number }[]; locked: number[]; cols: number }, pw: number, ph: number, left: number[]) {
+    const home = s.pieces.findIndex((_, i) => !left.includes(i));
+    s.pieces.forEach((p, i) => {
+      if (left.includes(i)) return;
+      Object.assign(p, { x: (i % s.cols) * pw, y: Math.floor(i / s.cols) * ph, g: home });
+    });
+    s.locked = [home];
+  }
+
+  it('Tidy near the end gathers the last pieces by the holes they leave', () => {
+    const { send, s, pw, ph } = started();
+    // The top-right corner is all that's left (the puzzle is 9 x 6).
+    const left = [7, 8, 16, 17];
+    onlyLeft(s, pw, ph, left);
+    send('a', { t: 'pz-tidy' });
+    for (const i of left) {
+      const p = s.pieces[i];
+      expect(p.x + pw <= 0 || p.x >= s.width || p.y + ph <= 0 || p.y >= s.height).toBe(true);
+      // Its middle is within about three pieces of the frame's top-right corner.
+      expect(Math.hypot(p.x + pw / 2 - s.width, p.y + ph / 2) / pw, `${i}`).toBeLessThan(3.5);
+    }
+    // And the bottom left: the other way round.
+    const r2 = started();
+    const low = [36, 37, 45, 46];
+    onlyLeft(r2.s, r2.pw, r2.ph, low);
+    r2.send('a', { t: 'pz-tidy' });
+    for (const i of low) {
+      const p = r2.s.pieces[i];
+      expect(Math.hypot(p.x + r2.pw / 2, p.y + r2.ph / 2 - r2.s.height) / r2.pw, `${i}`).toBeLessThan(3.5);
+    }
+  });
+
+  it('Tidy never lays a piece on a group lying by the frame, or on one someone is holding', () => {
+    const { send, s, pw, ph } = started();
+    onlyLeft(s, pw, ph, [7, 8, 16, 17, 25, 26]);
+    // 7 and 8 are joined and lying just above the top-right corner, where Tidy would like to go.
+    Object.assign(s.pieces[7], { x: s.width - 2 * pw, y: -1.5 * ph, g: 7 });
+    Object.assign(s.pieces[8], { x: s.width - pw, y: -1.5 * ph, g: 7 });
+    // b holds 25, just right of the frame.
+    Object.assign(s.pieces[25], { x: s.width + 0.7 * pw, y: ph });
+    send('b', { t: 'pz-grab', piece: 25 });
+    send('a', { t: 'pz-tidy' });
+    // Not even a tab on them.
+    expectNoneTouch(s, 'tidied', [16, 17, 26]);
+    expect(s.pieces[25]).toMatchObject({ x: s.width + 0.7 * pw, y: ph });
   });
 
   it('saves to disk as you go, and anyone can bring it back later', () =>

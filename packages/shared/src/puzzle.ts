@@ -6,6 +6,7 @@
  * Everyone in the room works on one puzzle together (no bots). Pieces that fit together snap
  * into a group and move as one; a group dropped where it belongs in the frame locks in place.
  */
+import type { Box } from './physics';
 import { Rng } from './rng';
 
 /**
@@ -230,6 +231,113 @@ export function tabCurve(t: TabShape): [number, number][][] {
 
 /** How far a tab can reach past its piece's edge, as a fraction of the short side. */
 export const TAB_REACH = 0.4;
+
+export type Pt = [number, number];
+/** One cubic Bézier: its two control points and where it ends (it starts where the last ended). */
+export type CurveSeg = [Pt, Pt, Pt];
+
+/** One edge from A to B in board units, straight or with its tab, as cubic Béziers. */
+function cutEdge(tab: TabShape | null, a: Pt, b: Pt, short: number): CurveSeg[] {
+  if (!tab) return [[a, b, b]];
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  // Out from the edge: to the left of walking from A to B (up, for a left-to-right edge).
+  const nx = dy / len;
+  const ny = -dx / len;
+  const at = ([u, v]: Pt): Pt => [a[0] + u * dx + v * short * nx, a[1] + u * dy + v * short * ny];
+  return tabCurve(tab).map((seg) => seg.map((p) => at(p)) as CurveSeg);
+}
+
+/** The same curve walked the other way (the neighbouring piece's side of a shared edge). */
+function walkedBack(segs: CurveSeg[], start: Pt): CurveSeg[] {
+  const points = [start, ...segs.map((s) => s[2])];
+  return segs.map((s, i) => [s[1], s[0], points[i]] as CurveSeg).reverse();
+}
+
+/**
+ * Piece i's outline in board units, with the piece in its spot in the frame: from its top-left
+ * corner, clockwise, as cubic Béziers. (The page draws it; Tidy keeps pieces' outlines apart.)
+ */
+export function pieceOutline(cut: PuzzleCut, i: number, pw: number, ph: number): CurveSeg[] {
+  const { cols, rows } = cut;
+  const r = Math.floor(i / cols);
+  const c = i % cols;
+  const short = Math.min(pw, ph);
+  const x0 = c * pw;
+  const y0 = r * ph;
+  const tl: Pt = [x0, y0];
+  const tr: Pt = [x0 + pw, y0];
+  const br: Pt = [x0 + pw, y0 + ph];
+  const bl: Pt = [x0, y0 + ph];
+  return [
+    ...cutEdge(r > 0 ? cut.horizontal[(r - 1) * cols + c] : null, tl, tr, short),
+    ...cutEdge(c < cols - 1 ? cut.vertical[r * (cols - 1) + c] : null, tr, br, short),
+    ...(r < rows - 1 ? walkedBack(cutEdge(cut.horizontal[r * cols + c], bl, br, short), bl) : cutEdge(null, br, bl, short)),
+    ...(c > 0 ? walkedBack(cutEdge(cut.vertical[r * (cols - 1) + (c - 1)], tl, bl, short), tl) : cutEdge(null, bl, tl, short)),
+  ];
+}
+
+/**
+ * The room piece i takes on the table, as boxes measured from its top-left corner: its body, and
+ * one more on each side its outline goes past the body (a tab sticking out, or the slight swell
+ * beside a tab going in). Every bit of the piece is inside them, so two pieces whose boxes don't
+ * meet don't touch.
+ */
+export function pieceRoom(cut: PuzzleCut, i: number, pw: number, ph: number): Box[] {
+  const short = Math.min(pw, ph);
+  const x0 = (i % cut.cols) * pw;
+  const y0 = Math.floor(i / cut.cols) * ph;
+  // Points along each curve. Between two, a curve strays from the straight line by well under a
+  // hair (a thousandth or two of a piece), and every box is a hair bigger.
+  const STEPS = 16;
+  const hair = 0.01 * short;
+  const past = 1e-6 * short;
+  // Per side (top, right, bottom, left): from where to where along it the outline is out past
+  // it, and how far out.
+  const lo = [Infinity, Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity, -Infinity];
+  const out = [0, 0, 0, 0];
+  // Out past a side at this point or the last: the outline crossed it somewhere between them, so
+  // both count (the box starts where the outline leaves the side).
+  const look = (side: number, along: number, by: number, alongBefore: number, byBefore: number) => {
+    if (by <= past && byBefore <= past) return;
+    lo[side] = Math.min(lo[side], along, alongBefore);
+    hi[side] = Math.max(hi[side], along, alongBefore);
+    out[side] = Math.max(out[side], by, byBefore);
+  };
+  let from: Pt = [x0, y0];
+  let px = 0;
+  let py = 0;
+  for (const [c1, c2, end] of pieceOutline(cut, i, pw, ph)) {
+    for (let k = 1; k <= STEPS; k++) {
+      const t = k / STEPS;
+      const u = 1 - t;
+      const x = u * u * u * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * end[0] - x0;
+      const y = u * u * u * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * end[1] - y0;
+      look(0, x, -y, px, -py);
+      look(1, y, x - pw, py, px - pw);
+      look(2, x, y - ph, px, py - ph);
+      look(3, y, -x, py, -px);
+      px = x;
+      py = y;
+    }
+    from = end;
+  }
+  // The body a hair bigger too: an edge can stray a little past it right by a corner.
+  const boxes: Box[] = [{ x0: -hair, y0: -hair, x1: pw + hair, y1: ph + hair }];
+  for (let side = 0; side < 4; side++) {
+    if (!out[side]) continue;
+    const a = lo[side] - hair;
+    const b = hi[side] + hair;
+    const o = out[side] + hair;
+    if (side === 0) boxes.push({ x0: a, y0: -o, x1: b, y1: 0 });
+    if (side === 1) boxes.push({ x0: pw, y0: a, x1: pw + o, y1: b });
+    if (side === 2) boxes.push({ x0: a, y0: ph, x1: b, y1: ph + o });
+    if (side === 3) boxes.push({ x0: -o, y0: a, x1: 0, y1: b });
+  }
+  return boxes;
+}
 
 // ------------------------------------------------------------------ the shared table
 
