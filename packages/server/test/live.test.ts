@@ -613,8 +613,15 @@ describe('live server: HTTP in production mode', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
     const text = await res.text();
-    for (const p of ['/r/', '/api/', '/admin']) expect(text).toContain(`Disallow: ${p}`);
+    const groups = text.split(/\n\s*\n/).filter((g) => /^User-agent:/m.test(g));
+    const everyone = groups.find((g) => /^User-agent: \*$/m.test(g))!;
+    for (const p of ['/r/', '/api/', '/admin']) expect(everyone).toContain(`Disallow: ${p}`);
     expect(text).not.toMatch(/^Disallow: \/$/m);
+    // Link previewers may read a table's link for its card, and are kept out of the rest.
+    const previewers = groups.find((g) => /^User-agent: facebookexternalhit$/m.test(g))!;
+    expect(previewers).toContain('Allow: /r/');
+    for (const p of ['/api/', '/admin']) expect(previewers).toContain(`Disallow: ${p}`);
+    for (const g of groups.filter((g) => g !== previewers)) expect(g).not.toContain('Allow: /r/');
   });
 
   it('serves sounds as audio, cached for a day', async () => {

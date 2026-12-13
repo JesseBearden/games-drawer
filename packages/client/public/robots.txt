@@ -5,3 +5,17 @@ Disallow: /r/
 Disallow: /api/
 Disallow: /admin
 Disallow: /ws
+
+# The robots that draw a link's preview card when someone shares an invite (Facebook and
+# Messenger, X, LinkedIn, Slack, Discord) may read a table's link, so the card shows the game
+# (user, 2026-12-12). The card never names anyone. A robot follows only its own group, so the
+# rest is kept out here again.
+User-agent: facebookexternalhit
+User-agent: Twitterbot
+User-agent: LinkedInBot
+User-agent: Slackbot-LinkExpanding
+User-agent: Discordbot
+Allow: /r/
+Disallow: /api/
+Disallow: /admin
+Disallow: /ws
