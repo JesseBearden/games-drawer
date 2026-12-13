@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, newPlayer, test } from './fixtures';
 import { createRoom, joinByInvite, watchErrors, tapBar } from './helpers';
 import sharp from 'sharp';
-import { PUZZLE_IMAGES } from '../packages/shared/src/puzzle';
+import { PUZZLE_IMAGES, cutPuzzle, pieceRoom } from '../packages/shared/src/puzzle';
 
 /**
  * Screen spots well inside a piece (pieces are the only fully opaque pixels on the table; the
@@ -53,7 +53,7 @@ async function opaqueNear(page: Page, x: number, y: number, r = 6) {
 }
 
 interface Seen {
-  state: { width: number; height: number; cols: number; rows: number; pieces: { x: number; y: number; g: number }[] } | null;
+  state: { width: number; height: number; cols: number; rows: number; seed: number; pieces: { x: number; y: number; g: number }[] } | null;
 }
 
 /** Follow the puzzle as the server sends it (call before joining a room). */
@@ -505,16 +505,29 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   const ps = st.pieces;
   const a = 0;
   const middle = { x: st.width / 2 - pw / 2, y: st.height / 2 - ph };
+  /** How far piece i is from a spot. (Wait on both: a piece dealt right above or below the spot already has its x.) */
+  const off = (i: number, spot: { x: number; y: number }) => Math.hypot(seen.state!.pieces[i].x - spot.x, seen.state!.pieces[i].y - spot.y);
   await drag(page, await onScreen(page, ps[a].x + pw / 2, ps[a].y + ph / 2), await onScreen(page, middle.x + pw / 2, middle.y + ph / 2));
-  await expect.poll(() => seen.state!.pieces[a].x).toBeCloseTo(middle.x, -2);
+  await expect.poll(() => off(a, middle)).toBeLessThan(50);
   // Nothing else within 3 pieces of it.
   for (const [j, q] of seen.state!.pieces.entries()) if (j !== a) expect(Math.hypot(q.x - ps[a].x, q.y - ps[a].y), `${j}`).toBeGreaterThan(3 * pw);
   // (The pixel checks take a spot on the canvas; these take one on the page, as touches do.)
   const solidAt = (x: number, y: number) => opaqueAt(page, x - screen.x, y - screen.y);
   const solidNear = (x: number, y: number, r: number) => opaqueNear(page, x - screen.x, y - screen.y, r);
-  /** Where piece i's drawn edge is, going right from inside its top-right corner. */
+  // The row the edge checks look along, down from the pieces' tops: clear of where piece a's
+  // right side, or piece b's left side (b goes just right of a, level with it), sticks out past the
+  // piece, a tab or the swell beside one. The cut is new each game, so a row a fifth of the way
+  // down sometimes had a's tab within the pixels just off its edge.
+  const cut = cutPuzzle(st.cols, st.rows, st.seed);
+  const bulges = [
+    ...pieceRoom(cut, a, pw, ph).filter((box) => box.x0 >= pw),
+    ...pieceRoom(cut, ps.length - 1, pw, ph).filter((box) => box.x1 <= 0),
+  ];
+  const clearance = (y: number) => Math.min(...bulges.map((box) => Math.max(box.y0 - y, y - box.y1)));
+  const row = [0.2, 0.15, 0.1, 0.8, 0.85, 0.9].map((f) => f * ph).reduce((best, y) => (clearance(best) >= 5 / scale ? best : clearance(y) > clearance(best) ? y : best));
+  /** Where piece i's drawn edge is, going right from inside its top-right corner, along that row. */
   const rightEdge = async (i: number) => {
-    const from = await onScreen(page, seen.state!.pieces[i].x + 0.8 * pw, seen.state!.pieces[i].y + 0.2 * ph);
+    const from = await onScreen(page, seen.state!.pieces[i].x + 0.8 * pw, seen.state!.pieces[i].y + row);
     expect(await solidAt(from.x, from.y)).toBe(true);
     let x = from.x;
     while (await solidAt(x + 1, from.y)) x += 1;
@@ -543,7 +556,7 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   const b = ps.length - 1;
   const target = { x: seen.state!.pieces[a].x + pw + 6 / scale, y: seen.state!.pieces[a].y };
   await drag(page, await onScreen(page, ps[b].x + pw / 2, ps[b].y + ph / 2), await onScreen(page, target.x + pw / 2, target.y + ph / 2));
-  await expect.poll(() => seen.state!.pieces[b].x).toBeCloseTo(target.x, -2);
+  await expect.poll(() => off(b, target)).toBeLessThan(50);
   const atA = { ...seen.state!.pieces[a] };
   const atB = { ...seen.state!.pieces[b] };
   // Midway between them, as near one as the other: neither is picked up.
