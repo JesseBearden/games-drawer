@@ -18,6 +18,13 @@ test('two people who join with their mics on can hear each other', async ({ page
   await expect(host.locator('#menu-people li', { hasText: 'Vera' }).locator('.pc-mic.is-on')).toBeVisible();
   // Connected: no "Connecting…" or "Couldn't connect" under their name.
   await expect(peer).not.toContainText('onnect', { timeout: 20_000 });
+  // When they mute, their tag shows it here too (user, 2026-12-13), and unmuting puts it back.
+  await tapBar(friend, '#btn-mic');
+  await expect(friend.locator('#btn-mic')).toHaveText('Unmute mic');
+  await expect(peer.locator('.pc-mic.is-muted')).toBeVisible();
+  await expect(peer.locator('.pc-mic')).toHaveAttribute('aria-label', 'Mic muted');
+  await tapBar(friend, '#btn-mic');
+  await expect(peer.locator('.pc-mic.is-on')).toBeVisible();
   await friend.context().close();
 });
 

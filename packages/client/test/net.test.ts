@@ -232,10 +232,51 @@ describe('Net (the connection to a table)', () => {
     }
     latest().open();
     latest().receive(welcome);
-    expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([{ t: 'problem', what: 'reconnecting', n: 4 }]);
+    expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([{ t: 'problem', what: 'reconnecting', n: 4, detail: 'back after 24s' }]);
     // A quick drop and back isn't worth a report.
     latest().drop();
     vi.advanceTimersByTime(400);
+    latest().open();
+    latest().receive(welcome);
+    expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([]);
+    net.close();
+  });
+
+  it('out a long while, it says so then and there, sent once back in (a reload would send it too), and how long it took', async () => {
+    // User, 2026-12-13: "Reconnecting…" that never cleared said nothing to the feed.
+    // (A fresh page: the one reporter says each thing once a page, and other tests here were out a while too.)
+    vi.resetModules();
+    const { net } = await makeNet();
+    latest().drop();
+    // Nothing gets through for 40 seconds: each try gives up, and the next one starts.
+    vi.advanceTimersByTime(40_000);
+    expect(FakeSocket.all.length).toBeGreaterThan(3);
+    const s = latest();
+    s.open();
+    s.receive(welcome);
+    expect(s.sent.filter((m) => m.t === 'problem')).toEqual([
+      expect.objectContaining({ what: 'reconnecting', detail: 'still out after 30s' }),
+      expect.objectContaining({ what: 'reconnecting', detail: 'back after 40s' }),
+    ]);
+    // Made while out, it waited on this device: what a reload would send.
+    net.close();
+  });
+
+  it('time with the page hidden doesn’t count as out (a phone reconnects at every unlock)', async () => {
+    const on: { shown?: (e: Event) => void } = {};
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (type: string, f: (e: Event) => void) => void (type === 'visibilitychange' && (on.shown = f)),
+      removeEventListener: () => {},
+    };
+    vi.stubGlobal('document', doc);
+    const { net } = await makeNet();
+    doc.visibilityState = 'hidden';
+    latest().drop();
+    vi.advanceTimersByTime(60_000);
+    doc.visibilityState = 'visible';
+    on.shown!({ type: 'visibilitychange' } as Event);
+    vi.advanceTimersByTime(3000);
     latest().open();
     latest().receive(welcome);
     expect(latest().sent.filter((m) => m.t === 'problem')).toEqual([]);

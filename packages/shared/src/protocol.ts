@@ -179,8 +179,12 @@ export type ClientMessage =
   | { t: 'leave' }
   /** Report a chat message (by id) to moderators. */
   | { t: 'report'; msgId: string }
-  /** Join or leave the table's voice chat. */
-  | { t: 'voice'; join: boolean }
+  /**
+   * Join or leave the table's voice chat. `muted`: you've muted yourself, shown on your name tag
+   * to everyone (user, 2026-12-13); sent with joining, and again (join still true) each time you
+   * mute or unmute. (Pages from before it never send it.)
+   */
+  | { t: 'voice'; join: boolean; muted?: boolean }
   /** WebRTC set-up for one other voice member, relayed by the server. */
   | { t: 'rtc'; to: string; data: RtcSignal }
   /**
@@ -265,6 +269,8 @@ export interface VoicePeer {
   /** Player alias in this room. */
   id: string;
   name: string;
+  /** They've muted themselves (present only then). */
+  muted?: true;
 }
 
 export interface VoiceSettings {
@@ -619,7 +625,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case 'report':
       return str(o.msgId, 64) ? { t: 'report', msgId: o.msgId } : null;
     case 'voice':
-      return typeof o.join === 'boolean' ? { t: 'voice', join: o.join } : null;
+      if (typeof o.join !== 'boolean' || (o.muted !== undefined && typeof o.muted !== 'boolean')) return null;
+      return { t: 'voice', join: o.join, ...(typeof o.muted === 'boolean' && { muted: o.muted }) };
     case 'rtc': {
       const data = parseRtcSignal(o.data);
       return str(o.to, 32) && data ? { t: 'rtc', to: o.to, data } : null;

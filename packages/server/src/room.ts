@@ -169,6 +169,8 @@ interface Player extends Member {
   /** When they last changed something at the table (a pick, a seat, ready, the mic…): see TABLE_ACTS. */
   tableActs: number[];
   inVoice: boolean;
+  /** In voice and muted themselves: shown on their name tag to everyone. */
+  voiceMuted: boolean;
   reportTimes: number[];
   /** Voice set-up passed on for them, in characters (see 'rtc'). */
   rtcBudget: TokenBucket;
@@ -508,6 +510,7 @@ export class Room {
       if (existing.inVoice) {
         // A new connection starts outside voice; the old peer connections are gone.
         existing.inVoice = false;
+        existing.voiceMuted = false;
         this.broadcastVoice();
       }
       existing.conn = conn;
@@ -570,6 +573,7 @@ export class Room {
       tableActs: [],
       alias: this.newAlias(),
       inVoice: false,
+      voiceMuted: false,
       reportTimes: [],
       rtcBudget: new TokenBucket(RTC_CHARS_PER_SECOND, RTC_CHARS_BURST, now),
       welcomed: false,
@@ -678,6 +682,7 @@ export class Room {
     p.awaySince = now;
     if (p.inVoice) {
       p.inVoice = false;
+      p.voiceMuted = false;
       this.broadcastVoice();
     }
     this.log('disconnect', { pid: p.pid, reason, sessionMs: now - p.connectedAt, device: p.device });
@@ -1068,7 +1073,11 @@ export class Room {
     // Anything a person does keeps the table open (not the background heartbeat, voice set-up, or
     // the page reporting a problem by itself).
     if (msg.t !== 'ping' && msg.t !== 'rtc' && msg.t !== 'voice-route' && msg.t !== 'problem') this.markActive(p);
-    if (TABLE_ACT_TYPES.has(msg.t) && !this.mayActAtTable(p)) return;
+    // Muting or unmuting (already in voice) writes no log line or chat line, and a tag left showing
+    // the wrong mic after someone taps mute again and again would mislead: only the connection's
+    // own message limit holds it.
+    const muteOnly = msg.t === 'voice' && msg.join && p.inVoice;
+    if (TABLE_ACT_TYPES.has(msg.t) && !muteOnly && !this.mayActAtTable(p)) return;
     switch (msg.t) {
       case 'active':
         return;
@@ -1094,7 +1103,7 @@ export class Room {
         this.report(p, msg.msgId);
         return;
       case 'voice':
-        this.setVoice(p, msg.join);
+        this.setVoice(p, msg.join, msg.muted);
         return;
       case 'rtc': {
         // Relay WebRTC set-up only between voice members of this room.
@@ -1249,16 +1258,26 @@ export class Room {
   }
 
   voicePeers(): VoicePeer[] {
-    return [...this.players.values()].filter((p) => p.inVoice && p.conn).map((p) => ({ id: p.alias, name: p.name }));
+    return [...this.players.values()]
+      .filter((p) => p.inVoice && p.conn)
+      .map((p) => ({ id: p.alias, name: p.name, ...(p.voiceMuted && { muted: true as const }) }));
   }
 
   private broadcastVoice() {
     this.broadcast({ t: 'voice', peers: this.voicePeers() });
   }
 
-  private setVoice(p: Player, join: boolean) {
-    if (p.inVoice === join) return;
+  /** Join or leave voice, or (already in) mute or unmute: everyone's name tags show it. */
+  private setVoice(p: Player, join: boolean, muted?: boolean) {
+    if (p.inVoice === join) {
+      if (join && muted !== undefined && muted !== p.voiceMuted) {
+        p.voiceMuted = muted;
+        this.broadcastVoice();
+      }
+      return;
+    }
     p.inVoice = join;
+    p.voiceMuted = join && muted === true;
     if (!join) p.voiceVia.clear();
     this.log(join ? 'voice_join' : 'voice_leave', { pid: p.pid, inVoice: this.voicePeers().length });
     this.broadcastVoice();

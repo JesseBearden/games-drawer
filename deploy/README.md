@@ -376,7 +376,10 @@ Problems go to the `games-drawer-problems` log group (kept 30 days), one stream 
 `photo-failed`, `puzzle-save-failed`, `dropped`) and the browsers' (`page-error`,
 `connect-failed`, `reconnecting`, `game-load`, `mic-blocked`, `mic-missing`, and `voice-stuck` and
 `voice-back` from [packages/client/src/voiceWatch.ts](../packages/client/src/voiceWatch.ts), when voice
-stops working partway through a call and which part went quiet, sent over the game connection;
+stops working partway through a call and which part went quiet: the sound, the mic (or a mic that
+hears nothing), audio in or out, someone in voice whose link won't connect, sound still going out
+while muted, or sound still arriving from someone whose tag says muted; up to 3 a call. `reconnecting` says how long the page was out, and one still out after
+30 seconds is said then and there, sent once a page is back at a table. All are sent over the game connection;
 [packages/client/src/problems.ts](../packages/client/src/problems.ts)). Each line says
 what, which game, phone/tablet/computer, the browser and its version, the release and the box;
 never a name, chat text, a device number or an internet address. A browser sends at most 10 a day,

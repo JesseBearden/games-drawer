@@ -645,6 +645,37 @@ describe('private rooms are parties', () => {
     expect(last).toMatchObject({ game: 'jigsaw', endedBy: 'room_closed', activeMs: 10_000, groupMs: 0, peak: 1, players: 1 });
   });
 
+  it('who’s muted shows to everyone: joining muted, muting and unmuting, and not after dropping out', () => {
+    // User, 2026-12-13: "That will help me diagnose on the fly a little better."
+    const { mgr } = setup();
+    const a = joinPrivate(mgr, 'session-aaaa');
+    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
+    const mutedNow = () => Object.fromEntries(b.conn.of('voice').at(-1)!.peers.map((p) => [p.name, !!p.muted]));
+    a.room.handle('session-aaaa', { t: 'voice', join: true, muted: true });
+    b.room.handle('session-bbbb', { t: 'voice', join: true, muted: false });
+    expect(mutedNow()).toEqual({ aaaa: true, bbbb: false });
+    a.room.handle('session-aaaa', { t: 'voice', join: true, muted: false });
+    expect(mutedNow()).toEqual({ aaaa: false, bbbb: false });
+    const sent = b.conn.of('voice').length;
+    // The same again changes nothing, and tells nobody.
+    a.room.handle('session-aaaa', { t: 'voice', join: true, muted: false });
+    a.room.handle('session-aaaa', { t: 'voice', join: true });
+    expect(b.conn.of('voice')).toHaveLength(sent);
+    b.room.handle('session-bbbb', { t: 'voice', join: true, muted: true });
+    expect(mutedNow()).toEqual({ aaaa: false, bbbb: true });
+    // Leaving voice and coming back (a page from before mute was shared says nothing): not muted.
+    b.room.handle('session-bbbb', { t: 'voice', join: false });
+    b.room.handle('session-bbbb', { t: 'voice', join: true });
+    expect(mutedNow()).toEqual({ aaaa: false, bbbb: false });
+    // Tapping mute again and again never leaves the tag behind (or says "a lot of changes").
+    for (let i = 0; i < 30; i++) a.room.handle('session-aaaa', { t: 'voice', join: true, muted: i % 2 === 0 });
+    expect(mutedNow()).toEqual({ aaaa: false, bbbb: false });
+    expect(a.conn.sent.some((m) => JSON.stringify(m).includes('a lot of changes'))).toBe(false);
+    // Only a message's own field goes out: a muted peer is { id, name, muted: true }, nothing more.
+    a.room.handle('session-aaaa', { t: 'voice', join: true, muted: true });
+    expect(b.conn.of('voice').at(-1)!.peers.find((p) => p.name === 'aaaa')).toEqual({ id: expect.any(String), name: 'aaaa', muted: true });
+  });
+
   it('voice carries on across game switches', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');

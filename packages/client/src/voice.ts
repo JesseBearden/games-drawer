@@ -16,7 +16,7 @@ import {
   type RelayStep,
 } from './voiceRelay';
 import { problems } from './problems';
-import { VoiceWatch } from './voiceWatch';
+import { LEAK_LEVEL, LINK_WAIT_MS, VoiceWatch } from './voiceWatch';
 
 /**
  * Peer-to-peer voice chat at the table.
@@ -88,6 +88,8 @@ interface PeerLink {
   /** They've been told it can't connect (said once, until it does). */
   told: boolean;
   timer: number | undefined;
+  /** When it last stopped working, or was made (performance.now); null while connected. */
+  downSince: number | null;
 }
 
 /** A link is made again to give back unused slots at most this often (each time is a blink of silence). */
@@ -211,6 +213,14 @@ export class Voice {
   private looking = false;
   /** Each connection's audio packet counts at the last look. */
   private packets = new WeakMap<RTCPeerConnection, PacketCounts>();
+  /** The loudest the mic's meter read since the last look (null: not measured since). */
+  private micPeak: number | null = null;
+  /** The loudest each person's voice arrived since the last look, by alias. */
+  private heardPeak = new Map<string, number>();
+  /** When you last muted or unmuted, in this call. */
+  private muteChangedAt: number | null = null;
+  /** Since when each other person in voice has had no link at all (there's always one, normally). */
+  private noLinkSince = new Map<string, number>();
 
   readonly relayOnly = forceRelay();
 
@@ -277,7 +287,7 @@ export class Voice {
     if (!this.inVoice) return;
     for (const alias of [...this.links.keys()]) this.dropLink(alias);
     this.peers = [];
-    this.hooks.send({ t: 'voice', join: true });
+    this.hooks.send({ t: 'voice', join: true, muted: this.selfMuted });
     this.hooks.changed();
   }
 
@@ -347,9 +357,12 @@ export class Voice {
     this.joinedAt = performance.now();
     this.shownAt = null;
     this.rejoinedAt = null;
+    this.muteChangedAt = null;
+    this.micPeak = null;
+    this.noLinkSince.clear();
     this.timer = window.setInterval(() => this.tick(), 60);
     document.addEventListener('visibilitychange', this.onVisibility);
-    this.hooks.send({ t: 'voice', join: true });
+    this.hooks.send({ t: 'voice', join: true, muted: this.selfMuted });
     this.hooks.toast(this.selfMuted ? 'Your mic is muted, as you left it.' : 'Your mic is on.');
     this.hooks.changed();
     this.connectPeers();
@@ -503,7 +516,11 @@ export class Voice {
   }
 
   setSelfMuted(muted: boolean) {
+    const changed = muted !== this.selfMuted;
+    if (changed) this.muteChangedAt = performance.now();
     this.selfMuted = muted;
+    // Everyone's tag for you shows it (user, 2026-12-13: to see on the fly who's muted).
+    if (changed && this.inVoice) this.hooks.send({ t: 'voice', join: true, muted });
     if (this.sendTrack) this.sendTrack.enabled = !muted;
     // Unmuting a mic that has stopped opens it again (this is the tap browsers want for that).
     if (!muted && this.inVoice && this.micEnded()) {
@@ -642,6 +659,7 @@ export class Voice {
       trims: 0,
       told: false,
       timer: undefined,
+      downSince: performance.now(),
     };
     this.links.set(alias, link);
     this.applyLevel(alias, link);
@@ -708,6 +726,7 @@ export class Voice {
     link.connected = false;
     link.gathered = false;
     link.sawPublic = false;
+    link.downSince ??= performance.now();
     const servers = serversFor(this.settings.iceServers, { step, offers: link.offers, udp: link.udp, relayOnly: this.relayOnly });
     const pc = this.newConnection(servers);
     link.pc = pc;
@@ -768,6 +787,8 @@ export class Voice {
   private onState(alias: string, link: PeerLink, pc: RTCPeerConnection) {
     if (link.pc !== pc || this.links.get(alias) !== link) return;
     const state = pc.connectionState;
+    if (state === 'connected') link.downSince = null;
+    else link.downSince ??= performance.now();
     if (state === 'connected') {
       link.connected = true;
       link.told = false;
@@ -868,27 +889,47 @@ export class Voice {
   // ---------------------------------------------------------------- the problem feed
 
   /**
-   * One look at the call for the problem feed (voiceWatch.ts): the page's sound, the mic, each
-   * voice playing or not, and whether audio came in and went out on each connected link since the
-   * last look. Only while the page is showing and someone else is in voice.
+   * One look at the call for the problem feed (voiceWatch.ts): the page's sound, the mic (and
+   * whether its meter moved), each voice playing or not, whether audio came in and went out on
+   * each connected link since the last look, anyone in voice there's no working link to, what the
+   * links are sending, and, while muted, whether sound still goes out. Only while the page is
+   * showing and someone else is in voice.
    */
   private async look(now: number) {
     const watch = this.watch;
     if (!watch || this.looking) return;
-    if (!this.inVoice || document.visibilityState === 'hidden' || this.links.size === 0) {
+    const others = this.peers.filter((p) => p.id !== this.alias);
+    if (!this.inVoice || document.visibilityState === 'hidden' || (this.links.size === 0 && others.length === 0)) {
       // Counts from before the time away say nothing about now: start again.
       this.packets = new WeakMap();
+      this.micPeak = null;
+      this.heardPeak.clear();
       return watch.away();
     }
+    const micHeard = this.micPeak === null ? null : this.micPeak > 0;
+    this.micPeak = null;
+    // Sound still arriving from someone whose tag says muted (their mute isn't holding).
+    let mutedHeard = 0;
+    for (const p of others) {
+      const link = this.links.get(p.id);
+      if (p.muted && link?.pc.connectionState === 'connected' && (this.heardPeak.get(p.id) ?? 0) > LEAK_LEVEL) mutedHeard++;
+    }
+    this.heardPeak.clear();
     this.looking = true;
     try {
       const links = [...this.links.values()];
       const connected = links.filter((l) => l.pc.connectionState === 'connected');
+      const muted = this.selfMuted;
+      const micTrack = this.mic?.getAudioTracks()[0] ?? null;
       let known = 0;
       let arriving = 0;
       let leaving = 0;
+      let openWhileMuted = 0;
+      const out: { level: number | null } = { level: null };
       await Promise.all(
         connected.map(async ({ pc }) => {
+          const sending = audioSender(pc)?.track;
+          if (muted && sending?.enabled && sending.readyState === 'live') openWhileMuted++;
           const counts = await packetCounts(pc).catch(() => null);
           if (!counts) return;
           const before = this.packets.get(pc);
@@ -897,23 +938,64 @@ export class Voice {
           known++;
           if (counts.received > before.received) arriving++;
           if (counts.sent > before.sent) leaving++;
+          const took = counts.duration - before.duration;
+          if (counts.energy !== null && before.energy !== null && took > 0) {
+            out.level = Math.max(out.level ?? 0, Math.sqrt(Math.max(0, counts.energy - before.energy) / took));
+          }
         }),
       );
       if (this.watch !== watch || !this.inVoice) return;
-      const track = this.mic?.getAudioTracks()[0];
+      // What each connected link sends, where it isn't the gated mic. (One still waiting for an
+      // offer sends nothing yet: the offer brings the connection that does.)
+      const odd = new Set<string>();
+      for (const l of connected) {
+        const t = audioSender(l.pc)?.track ?? null;
+        if (t !== this.sendTrack) odd.add(!t ? 'none' : t === micTrack ? 'plain' : 'old');
+      }
+      // Anyone in voice with no working link for a while ("Connecting…" under their name).
+      let waiting = 0;
+      let waitingMs = 0;
+      let waitingHow: string | null = null;
+      for (const p of others) {
+        const l = this.links.get(p.id);
+        let since: number | null;
+        if (l) {
+          this.noLinkSince.delete(p.id);
+          since = l.pc.connectionState === 'connected' ? null : l.downSince;
+        } else {
+          since = this.noLinkSince.get(p.id) ?? now;
+          this.noLinkSince.set(p.id, since);
+        }
+        if (since === null || now - since < LINK_WAIT_MS) continue;
+        waiting++;
+        if (now - since >= waitingMs) {
+          waitingMs = now - since;
+          waitingHow = l ? linkHow(l) : 'no link';
+        }
+      }
+      for (const id of [...this.noLinkSince.keys()]) if (!others.some((p) => p.id === id)) this.noLinkSince.delete(id);
       const withSound = links.filter((l) => l.audio.srcObject);
       watch.seen(
         {
           sound: this.ctx?.state ?? 'none',
-          mic: !track ? 'none' : track.readyState === 'ended' ? 'ended' : track.muted ? 'silenced' : 'live',
-          muted: this.selfMuted,
+          mic: !micTrack ? 'none' : micTrack.readyState === 'ended' ? 'ended' : micTrack.muted ? 'silenced' : 'live',
+          micHeard,
+          muted,
+          muteChangedAgoMs: this.muteChangedAt === null ? null : now - this.muteChangedAt,
           links: links.length,
           connected: connected.length,
+          waiting,
+          waitingMs,
+          waitingHow,
           withSound: withSound.length,
           playing: withSound.filter((l) => !l.audio.paused).length,
           arriving: known ? arriving : null,
           leaving: known ? leaving : null,
           known,
+          sendingOdd: [...odd].sort(),
+          mutedHeard,
+          openWhileMuted,
+          outLevel: out.level,
           inCallMs: now - this.joinedAt,
           shownAgoMs: this.shownAt === null ? null : now - this.shownAt,
           reconnectedAgoMs: this.rejoinedAt === null ? null : now - this.rejoinedAt,
@@ -951,6 +1033,7 @@ export class Voice {
       void this.look(now);
     }
     const mine = this.level(this.micAnalyser);
+    this.micPeak = Math.max(this.micPeak ?? 0, mine);
     if (mine > GATE_OPEN) this.gateOpenUntil = now + GATE_HOLD_MS;
     const open = now < this.gateOpenUntil && !this.selfMuted;
     this.gate.gain.setTargetAtTime(open ? 1 : 0, this.ctx.currentTime, open ? 0.01 : 0.08);
@@ -964,8 +1047,10 @@ export class Voice {
     // (Muting yourself, or muting someone for you, stops their rings at once.)
     if (open) heard(this.alias, mine > SPEAKING_LEVEL);
     for (const [alias, link] of this.links) {
+      const level = this.level(link.analyser);
+      this.heardPeak.set(alias, Math.max(this.heardPeak.get(alias) ?? 0, level));
       if (this.muted.has(alias)) continue;
-      heard(alias, this.level(link.analyser) > SPEAKING_LEVEL);
+      heard(alias, level > SPEAKING_LEVEL);
     }
     const key = [...talking].sort().join(',');
     if (key !== this.lastSpeaking) {
@@ -978,23 +1063,47 @@ export class Voice {
 interface PacketCounts {
   received: number;
   sent: number;
+  /** What's been sent, as the browser measured it going in (media-source): its total energy (null: the browser won't say) and seconds. */
+  energy: number | null;
+  duration: number;
 }
 
-/** The audio packets a connection has received and sent so far; null if the browser won't say. */
+/** The audio packets a connection has received and sent so far, and the sound it sent; null if the browser won't say. */
 async function packetCounts(pc: RTCPeerConnection): Promise<PacketCounts | null> {
   const stats = await pc.getStats();
   let received = 0;
   let sent = 0;
+  let energy: number | null = null;
+  let duration = 0;
   let any = false;
-  stats.forEach((r: { type?: string; kind?: string; mediaType?: string; packetsReceived?: number; packetsSent?: number }) => {
-    if ((r.kind ?? r.mediaType) !== 'audio') return;
-    if (r.type === 'inbound-rtp') {
-      received += r.packetsReceived ?? 0;
-      any = true;
-    } else if (r.type === 'outbound-rtp') {
-      sent += r.packetsSent ?? 0;
-      any = true;
-    }
-  });
-  return any ? { received, sent } : null;
+  stats.forEach(
+    (r: { type?: string; kind?: string; mediaType?: string; packetsReceived?: number; packetsSent?: number; totalAudioEnergy?: number; totalSamplesDuration?: number }) => {
+      if ((r.kind ?? r.mediaType) !== 'audio') return;
+      if (r.type === 'inbound-rtp') {
+        received += r.packetsReceived ?? 0;
+        any = true;
+      } else if (r.type === 'outbound-rtp') {
+        sent += r.packetsSent ?? 0;
+        any = true;
+      } else if (r.type === 'media-source' && typeof r.totalAudioEnergy === 'number') {
+        energy = (energy ?? 0) + r.totalAudioEnergy;
+        duration = Math.max(duration, r.totalSamplesDuration ?? 0);
+      }
+    },
+  );
+  return any ? { received, sent, energy, duration } : null;
+}
+
+/** A connection's sender for the mic. */
+function audioSender(pc: RTCPeerConnection): RTCRtpSender | null {
+  return pc.getSenders().find((s) => (s.track?.kind ?? 'audio') === 'audio') ?? null;
+}
+
+const SIGNALING: Record<string, string> = { stable: 'stable', 'have-local-offer': 'sent offer', 'have-remote-offer': 'got offer', closed: 'closed' };
+
+/** Where a link that isn't working stands, in a few words for the feed: "answers, relay, got offer, checking". */
+function linkHow(l: PeerLink): string {
+  if (l.route === 'failed') return 'gave up';
+  const signaling = SIGNALING[l.pc.signalingState] ?? l.pc.signalingState;
+  return `${l.offers ? 'offers' : 'answers'}, ${l.attempt?.step ?? 'no try'}, ${signaling}, ${l.pc.iceConnectionState ?? '?'}`;
 }

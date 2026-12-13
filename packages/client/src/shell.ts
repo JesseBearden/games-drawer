@@ -487,12 +487,16 @@ export class RoomApp {
     }
   }
 
-  /** Someone's mic for their name tag; null where there's no voice at all. */
+  /**
+   * Someone's mic for their name tag; null where there's no voice at all. Muted shows for everyone,
+   * not just you (user, 2026-12-13: to see on the fly who's muted).
+   */
   private micOf(alias: string): MicMark | null {
     const v = this.voice;
     if (!v?.available || !v.supported) return null;
     if (alias === this.alias) return !v.inVoice ? 'off' : v.selfMuted ? 'muted' : 'on';
-    return v.peers.some((p) => p.id === alias) ? 'on' : 'off';
+    const peer = v.peers.find((p) => p.id === alias);
+    return !peer ? 'off' : peer.muted ? 'muted' : 'on';
   }
 
   /** Your tag in the menu, tapped: the box to change your name opens under the tags. */

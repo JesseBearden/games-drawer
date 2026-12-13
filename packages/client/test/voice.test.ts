@@ -51,9 +51,17 @@ class FakePc {
     this.relayPolicy = config.iceTransportPolicy === 'relay';
     world.pcs.set(this.id, this);
   }
-  addTrack() {}
+  iceConnectionState = 'new';
+  senders: { track: unknown; replaceTrack(t: unknown): Promise<void> }[] = [];
+  addTrack(track: unknown) {
+    const sender = {
+      track,
+      replaceTrack: async (t: unknown) => void (sender.track = t),
+    };
+    this.senders.push(sender);
+  }
   getSenders() {
-    return [];
+    return this.senders;
   }
   async createOffer() {
     return { type: 'offer', sdp: `v=0\r\na=pc:${this.id}\r\n` };
@@ -530,7 +538,9 @@ describe('the mic itself', () => {
       return [this.track];
     }
   }
-  const node = () => ({ connect: (x: unknown) => x, disconnect() {}, fftSize: 512, getFloatTimeDomainData() {}, gain: { value: 0, setTargetAtTime() {} } });
+  // What every meter reads: a room's little noise, well under talking, unless a test says otherwise.
+  let noise = 0.002;
+  const node = () => ({ connect: (x: unknown) => x, disconnect() {}, fftSize: 512, getFloatTimeDomainData: (b: Float32Array) => void b.fill(noise), gain: { value: 0, setTargetAtTime() {} } });
   let asked: Stream[];
   let refuse: boolean;
   let resumeHangs: boolean;
@@ -538,6 +548,7 @@ describe('the mic itself', () => {
   let doc: { visibilityState: string; onVisibility?: () => void };
 
   beforeEach(() => {
+    noise = 0.002;
     asked = [];
     refuse = false;
     resumeHangs = false;
@@ -831,6 +842,121 @@ describe('the mic itself', () => {
     expect(reported.map(([what]) => what)).toEqual(['voice-stuck', 'voice-back']);
     expect(reported[1][1]).toMatch(/^after \d+s · sound running/);
     clearInterval(pump);
+    v.teardown();
+  });
+
+  it('tells the problem feed when sound still goes out while you’re muted', async () => {
+    // User, 2026-12-13: his page said muted, and he couldn't mute.
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    const reported: [string, unknown][] = [];
+    vi.spyOn(problems, 'report').mockImplementation((what, o) => void reported.push([what, o?.detail]));
+    vi.stubGlobal('MediaStream', class {});
+    const { v } = make();
+    await v.join();
+    v.onPeers([{ id: 'me', name: 'ME' }, { id: 'zz', name: 'ZZ' }]);
+    const pcs = [...world.pcs.values()];
+    const pc = pcs[pcs.length - 1];
+    expect(pc.getSenders()[0].track).toBe(out.track);
+    // What the browser measured going out: a level of `loud` while it's on.
+    const flow = { loud: 0, packets: 0, energy: 0, seconds: 0 };
+    const pump = setInterval(() => {
+      flow.packets += 50;
+      flow.energy += flow.loud * flow.loud;
+      flow.seconds += 1;
+    }, 1000);
+    pc.getStats = async () =>
+      new Map<string, object>([
+        ['i', { type: 'inbound-rtp', kind: 'audio', packetsReceived: flow.packets }],
+        ['o', { type: 'outbound-rtp', kind: 'audio', packetsSent: flow.packets }],
+        ['s', { type: 'media-source', kind: 'audio', totalAudioEnergy: flow.energy, totalSamplesDuration: flow.seconds }],
+      ]);
+    pc.setState('connected');
+    // Talking, then muted: silence goes out, as it should.
+    flow.loud = 0.2;
+    await wait(9000);
+    v.setSelfMuted(true);
+    flow.loud = 0;
+    await wait(20_000);
+    expect(reported).toEqual([]);
+    // Sound gets through the mute.
+    flow.loud = 0.15;
+    await wait(20_000);
+    expect(reported.map(([what]) => what)).toEqual(['voice-stuck']);
+    expect(reported[0][1]).toMatch(/mic live \(muted\) · links 1\/1 · out while muted: 0 open, level 15%/);
+    expect(reported[0][1]).toMatch(/muted \d+s ago/);
+    clearInterval(pump);
+    v.teardown();
+  });
+
+  it('muting and unmuting tell the table (everyone’s tag shows it), once each; joining and rejoining say it too', async () => {
+    // User, 2026-12-13: muted showed only on your own tag, so nobody could see who was muted.
+    const { v, sent } = make();
+    const said = () => sent.filter((m) => m.t === 'voice');
+    await v.join({ muted: true });
+    expect(said()).toEqual([{ t: 'voice', join: true, muted: true }]);
+    v.setSelfMuted(false);
+    v.setSelfMuted(false);
+    v.setSelfMuted(true);
+    expect(said().slice(1)).toEqual([
+      { t: 'voice', join: true, muted: false },
+      { t: 'voice', join: true, muted: true },
+    ]);
+    v.rejoin({ enabled: true, iceServers: [] });
+    expect(said().at(-1)).toEqual({ t: 'voice', join: true, muted: true });
+    v.leave();
+    // Out of voice, muting says nothing (there's nothing to show).
+    const before = said().length;
+    v.setSelfMuted(false);
+    expect(said()).toHaveLength(before);
+  });
+
+  it('tells the problem feed when sound still arrives from someone whose tag says muted', async () => {
+    // User, 2026-12-13: "During the point he said it was muted we were hearing serious echo."
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    const reported: [string, unknown][] = [];
+    vi.spyOn(problems, 'report').mockImplementation((what, o) => void reported.push([what, o?.detail]));
+    vi.stubGlobal('MediaStream', class {});
+    vi.stubGlobal('Audio', class {
+      muted = false;
+      volume = 1;
+      paused = false;
+      srcObject: unknown = null;
+      setAttribute() {}
+      play = () => Promise.resolve();
+    });
+    const { v } = make();
+    await v.join();
+    v.onPeers([{ id: 'me', name: 'ME' }, { id: 'zz', name: 'ZZ', muted: true }]);
+    const pcs = [...world.pcs.values()];
+    const pc = pcs[pcs.length - 1];
+    pc.setState('connected');
+    pc.ontrack!({ streams: [new Stream()], track: {} });
+    // Muted and quiet, as it should be: nothing to say.
+    await wait(20_000);
+    expect(reported).toEqual([]);
+    // Their voice comes through all the same.
+    noise = 0.05;
+    await wait(20_000);
+    expect(reported.map(([what]) => what)).toEqual(['voice-stuck']);
+    expect(reported[0][1]).toContain('sound from 1 muted');
+    v.teardown();
+  });
+
+  it('tells the problem feed when the link to someone in voice won’t connect, and where it stands', async () => {
+    // User, 2026-12-13: "Connecting…" under someone's name all along, and nothing in the feed.
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    const reported: [string, unknown][] = [];
+    vi.spyOn(problems, 'report').mockImplementation((what, o) => void reported.push([what, o?.detail]));
+    vi.stubGlobal('MediaStream', class {});
+    const { v } = make();
+    await v.join();
+    // We'd answer (aa makes the offers), and none comes: by the time it's said, we've given up.
+    v.onPeers([{ id: 'me', name: 'ME' }, { id: 'aa', name: 'AA' }]);
+    await wait(25_000);
+    expect(reported).toEqual([]);
+    await wait(12_000);
+    expect(reported.map(([what]) => what)).toEqual(['voice-stuck']);
+    expect(reported[0][1]).toMatch(/^sound running · mic live · links 0\/1 · 1 waiting 3\ds \(gave up\) · /);
     v.teardown();
   });
 

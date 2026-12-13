@@ -404,7 +404,8 @@ Mahjong, River Game.
   Jigsaw's New puzzle) go at its top, above Switch game and Leave table, not in the game's tools.
   Under them, with no heading (user, 2026-11-25): everyone's name tag as on Your table, in their
   own felt, you included, rippling while they talk, two to a row and all one size. Each tag
-  has a mic mark (on, or struck through: grey when off, tomato when it's your own and muted; a
+  has a mic mark (on, or struck through: grey when off, tomato when muted, anyone's (user,
+  2026-12-13: to see on the fly who's muted; it was only your own before); a
   small "zzz" in its place while someone is away), so who's on the mic is part of who's here, not
   a second list. **Tap your own tag to change your
   name** (it's a button there, standing up, with a pencil before the mic mark). **Invite is the

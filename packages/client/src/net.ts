@@ -94,6 +94,13 @@ const CONNECT_MS = 10_000;
  * reported to the problem feed: once each time, and only once back in.
  */
 const REPORT_AFTER_TRIES = 4;
+/**
+ * Out this long (while the page shows) and still not back is reported then and there: the report
+ * waits on this device (problems.ts) and goes once a page is back at a table, this one or the one
+ * a reload makes. Back after this long is reported too, however many tries it took. (User,
+ * 2026-12-13: "Reconnecting…" that never cleared said nothing to the feed.)
+ */
+const REPORT_OUT_MS = 30_000;
 
 export interface NetHandlers {
   onMessage(msg: ServerMessage): void;
@@ -115,6 +122,9 @@ export class Net {
   private roomCode: string | null = null;
   /** Got in at least once (so losing the connection is reconnecting, not failing to connect). */
   private everWelcomed = false;
+  /** Out since (Date.now(), counting only while the page shows), after getting in; and whether that's been reported. */
+  private outSince: number | null = null;
+  private outTold = false;
 
   constructor(
     room: RoomRequest,
@@ -164,10 +174,12 @@ export class Net {
         // Back after trying a while: say so now there's a way to.
         const tries = this.retry;
         const back = this.everWelcomed;
+        const outMs = this.outSince === null ? 0 : Date.now() - this.outSince;
         this.retry = 0;
         this.everWelcomed = true;
+        this.outSince = null;
         problems.connected((m) => this.send(m), this);
-        if (back && tries >= REPORT_AFTER_TRIES) problems.report('reconnecting', { n: tries });
+        if (back && (tries >= REPORT_AFTER_TRIES || outMs >= REPORT_OUT_MS)) problems.report('reconnecting', { n: Math.min(1000, Math.max(1, tries)), detail: `back after ${Math.round(outMs / 1000)}s` });
         setSession(msg.session);
         // Reconnects go straight back to the same room.
         this.room = { kind: 'private', code: msg.room.code };
@@ -219,6 +231,10 @@ export class Net {
     problems.disconnected(this);
     if (ws.readyState !== WebSocket.CLOSED) ws.close();
     if (this.closedByUs) return;
+    if (this.everWelcomed && this.outSince === null) {
+      this.outSince = Date.now();
+      this.outTold = false;
+    }
     this.h.onReconnecting();
     // Let go of just now: before getting in, main.ts gives up and shows "Couldn't reach Games
     // Drawer". Trying again anyway could take you into a table behind that message.
@@ -228,16 +244,23 @@ export class Net {
   }
 
   private checkAlive = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (this.outSince !== null && !this.outTold && Date.now() - this.outSince >= REPORT_OUT_MS) {
+      this.outTold = true;
+      problems.report('reconnecting', { n: Math.min(1000, Math.max(1, this.retry)), detail: `still out after ${Math.round((Date.now() - this.outSince) / 1000)}s` });
+    }
     const ws = this.ws;
-    if (!ws || document.visibilityState !== 'visible') return;
+    if (!ws) return;
     const limit = ws.readyState === WebSocket.OPEN ? SILENT_MS : CONNECT_MS;
     if (Date.now() - this.lastHeard > limit) this.lost(ws);
   };
 
-  private onVisible = () => {
+  private onVisible = (e?: Event) => {
     if (document.visibilityState !== 'visible' || this.closedByUs) return;
     // Pings pause while the page is hidden; give the connection a fresh window to answer.
     this.lastHeard = Date.now();
+    // Time away doesn't count as out (a phone reconnects at every unlock).
+    if (e?.type === 'visibilitychange' && this.outSince !== null) this.outSince = Date.now();
     if (!this.ws) {
       this.retry = 0;
       this.connect();

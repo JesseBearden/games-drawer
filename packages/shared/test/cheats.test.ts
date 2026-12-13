@@ -260,6 +260,10 @@ describe('voice message parsing', () => {
     expect(rtc({ sdp: { type: 'answer', sdp: 'v=0' } })).not.toBeNull();
     expect(rtc({ candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0 } })).not.toBeNull();
     expect(parseClientMessage('{"t":"voice","join":true}')).toEqual({ t: 'voice', join: true });
+    // Muted or not, with joining and on its own (shown on your tag to everyone).
+    expect(parseClientMessage('{"t":"voice","join":true,"muted":true}')).toEqual({ t: 'voice', join: true, muted: true });
+    expect(parseClientMessage('{"t":"voice","join":true,"muted":false}')).toEqual({ t: 'voice', join: true, muted: false });
+    expect(parseClientMessage('{"t":"voice","join":true,"muted":"yes"}')).toBeNull();
   });
   it('rejects malformed or oversized ones', () => {
     expect(rtc({ sdp: { type: 'pranswer', sdp: 'v=0' } })).toBeNull();
