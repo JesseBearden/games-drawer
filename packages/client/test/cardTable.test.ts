@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { barHtml, brokenHtml, CARD_DESIGNS, CARD_MAX_SCALE, CardStage, CardTable, cardDesignFor, cardTableHtml, designPoint, handSlot, handSpacing, lineHtml, moveCard, oneLineName, seatPos, stepCursor, tagSkeleton, TRICK_HTML } = await import('../src/cardTable');
+const { barHtml, brokenHtml, CARD_DESIGNS, CARD_MAX_SCALE, CARD_MIDDLE_MAX_SCALE, CardStage, CardTable, cardDesignFor, sheetZoom, cardTableHtml, designPoint, handSlot, handSpacing, lineHtml, moveCard, oneLineName, seatPos, stepCursor, tagSkeleton, TRICK_HTML } = await import('../src/cardTable');
 
 /**
  * The room a phone's window gives the card table: the bar's 48 px come off the top, except on its
@@ -74,13 +74,51 @@ describe('the card table’s design for the screen', () => {
     expect(pick(300, 300)).toMatchObject({ name: 'small-upright' });
   });
 
+  it('past the most on a big monitor, grows only the middle, as the table would have, up to its own most', () => {
+    const at = (w: number, h: number) => {
+      const { d, s, grow } = cardDesignFor(...room(w, h));
+      return { name: d.name, s: Math.round(s * 1000) / 1000, grow: Math.round(grow * 1000) / 1000 };
+    };
+    // (User, 2026-12-12.) A 1080p monitor, Chrome maximized: on its side (it was upright, a narrow
+    // middle), the table at its most and the middle as tall as the room.
+    expect(at(1920, 947)).toEqual({ name: 'large-sideways', s: CARD_MAX_SCALE, grow: 1.284 });
+    // An ultrawide: the middle at its own most.
+    expect(at(3440, 1307)).toEqual({ name: 'large-sideways', s: CARD_MAX_SCALE, grow: Math.round((CARD_MIDDLE_MAX_SCALE / CARD_MAX_SCALE) * 1000) / 1000 });
+    // An iPad on its side in Safari, a touch past the most: a touch bigger.
+    expect(at(1194, 790)).toEqual({ name: 'large-sideways', s: CARD_MAX_SCALE, grow: 1.06 });
+    // Under the most nothing grows: a laptop, an iPad upright, and phones.
+    expect(at(1366, 657).grow).toBe(1);
+    expect(at(820, 1106).grow).toBe(1);
+    expect(at(932, 430).grow).toBe(1);
+    // A phone's designs never grow their middle, even in a window that would let them.
+    expect(at(1000, 530)).toMatchObject({ name: 'small-sideways', grow: 1 });
+  });
+
+  it('draws the score sheet as big as the table on a tablet or computer, but never so big it scrolls', () => {
+    // (User, 2026-12-12.) A short sheet on a big monitor: the table's size.
+    expect(sheetZoom(true, 1.4, 867, 373)).toBe(1.4);
+    // Three Thirteen between rounds on a 1080p monitor: as big as fits, 867 of 710.
+    expect(sheetZoom(true, 1.4, 867, 710)).toBeCloseTo(1.221, 3);
+    // Already too tall for a laptop: as it was, never smaller.
+    expect(sheetZoom(true, 1.218, 577, 710)).toBe(1);
+    // A phone's, and a table drawn smaller than its design, stay their own size.
+    expect(sheetZoom(false, 1.4, 900, 300)).toBe(1);
+    expect(sheetZoom(true, 0.9, 900, 300)).toBe(1);
+    // Nothing measured yet (hidden): its own size.
+    expect(sheetZoom(true, 1.4, 900, 0)).toBe(1);
+  });
+
   it('never draws a design bigger than the most, or wider or taller than the room', () => {
     for (let w = 280; w <= 2600; w += 37) {
       for (let h = 260; h <= 1500; h += 41) {
-        const { d, s } = cardDesignFor(w, h);
+        const { d, s, grow } = cardDesignFor(w, h);
         expect(s).toBeLessThanOrEqual(CARD_MAX_SCALE);
         expect(d.w * s).toBeLessThanOrEqual(w + 1e-9);
         expect(d.h * s).toBeLessThanOrEqual(h + 1e-9);
+        // (Nor the middle bigger than its own most, or than the table would have been.)
+        expect(grow).toBeGreaterThanOrEqual(1);
+        expect(s * grow).toBeLessThanOrEqual(CARD_MIDDLE_MAX_SCALE + 1e-9);
+        expect(d.h * s * grow).toBeLessThanOrEqual(h + 1e-9);
       }
     }
   });
@@ -250,6 +288,7 @@ describe('a pointer on a scaled table', () => {
 describe('the one Scores button', () => {
   it('is Scores, or the cobalt Back to scores while you look at the table after a hand', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
     vi.stubGlobal('document', {});
     const classes = new Set(['pc-btn', 'pc-btn-plain']);
     const button = { textContent: 'Scores', classList: { toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)) } };
@@ -258,7 +297,8 @@ describe('the one Scores button', () => {
       innerHTML: '',
       clientWidth: 0,
       clientHeight: 0,
-      querySelector: (sel: string) => (sel === '.ct-scores' ? button : { style: { setProperty() {} }, dataset: {} }),
+      // (The score sheet's box is hidden while you play.)
+      querySelector: (sel: string) => (sel === '.ct-scores' ? button : { style: { setProperty() {} }, dataset: {}, hidden: true }),
     } as unknown as HTMLElement;
     const table = new CardTable(el, { middle: '' });
     table.scoresButton(true);

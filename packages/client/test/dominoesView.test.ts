@@ -140,6 +140,8 @@ function part(sel: string): ReturnType<typeof element> {
       sel,
       sel === '.dm-board' ? element({ w: BOARD.w, h: () => boardHeight, left: BOARD.left, top: BOARD.top }) : sel === '.ct-mid' ? element({ w: 248, h: () => 282 }) : element(),
     );
+    // (The score sheet's box is hidden while you play.)
+    if (sel === '.ht-overlay') parts.get(sel)!.hidden = true;
   }
   return parts.get(sel)!;
 }
@@ -194,6 +196,7 @@ beforeEach(() => {
   vi.stubGlobal('document', { getElementById: () => element(), querySelector: () => null });
   vi.stubGlobal('window', { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), devicePixelRatio: 1 });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => {
   vi.useRealTimers();

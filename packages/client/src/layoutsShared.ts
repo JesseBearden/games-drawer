@@ -8,7 +8,7 @@
  * in the site's build: vite.config.ts builds index.html only, and only the dev server adds the
  * frames' script to it.
  */
-import type { ClientMessage, ServerMessage } from '@tank/shared';
+import { ROBOT_NAMES, type ClientMessage, type ServerMessage } from '@tank/shared';
 
 /** A frame of the test page has a window.name that starts with this, its settings after it as JSON. */
 export const FRAME_PREFIX = 'gd-layouts:';
@@ -164,6 +164,36 @@ export function routeSend(t: ClientMessage['t'], frame: { leader: boolean; repla
 }
 
 // ------------------------------------------------------------------ what the server said
+
+/**
+ * On the test page every computer player has a name as long as a name can be (MAX_NAME_LENGTH, 15
+ * letters: user, 2026-12-11), so each layout is seen with the longest names it has to hold. One for
+ * each of ROBOT_NAMES, in its order, wide letters and all.
+ */
+export const LONG_NAMES: readonly string[] = [
+  'Bartholomew Fox',
+  'Maximilian Ward',
+  'Wilhelmina Moss',
+  'Gwendolyn Marsh',
+  'Montgomery Webb',
+  'Rosalind Wexley',
+  'Archibald Moore',
+  'Penelope Whitby',
+  'Clementine Shaw',
+];
+
+/**
+ * A message from the server with each computer's name made long (LONG_NAMES), wherever it's written.
+ * The leader frame does it before anything else hears the message, so all four frames agree.
+ */
+export function longRobotNames(msg: ServerMessage): ServerMessage {
+  const text = JSON.stringify(msg);
+  let out = text;
+  ROBOT_NAMES.forEach((name, i) => {
+    if (out.includes(name)) out = out.split(name).join(LONG_NAMES[i % LONG_NAMES.length]);
+  });
+  return out === text ? msg : (JSON.parse(out) as ServerMessage);
+}
 
 /** The card and tile games: each of their messages is the whole table (shell.ts, WHOLE_TABLE). */
 export const WHOLE_TABLE_GAMES = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong']);

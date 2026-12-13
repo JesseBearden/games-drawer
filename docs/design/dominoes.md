@@ -73,8 +73,9 @@ East and west mirror each other (never a pinwheel).
     On a tablet held upright they're 300 long, centred on the board. On a computer they're 264
     long from 44 px down, not centred: centred, Ends add up to under the left one would leave
     them 228, which cut "Sparky 3…". On a window wider than the table (`--beside`, the felt
-    either side), the side tags go out to 12 of the design's px from the window's edges and the
-    board takes the width between them (`--spill`). A phone held sideways keeps its own.
+    either side), the side tags go out until they're 1.6 times the window's height apart, outer
+    edge to outer edge (the card games 1.4: user, 2026-12-12), but no nearer the window's edges
+    than 12 of the design's px, and the board takes the width between them (`--spill`). A phone held sideways keeps its own.
   - **Your tiles** stand in a row in the middle of your hand, their tops where the card games'
     cards have theirs: 44 px wide on a phone held upright, 56 on a computer, 60 on a tablet held
     upright, and 28 on a phone held sideways (a size smaller there, as before, to leave the chip

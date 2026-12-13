@@ -39,26 +39,50 @@ export const CARD_DESIGNS: readonly CardDesign[] = [
 export const CARD_MAX_SCALE = 1.4;
 
 /**
- * The design for a screen `w` × `h` (px, inside its safe areas and below the bar), and its scale.
- * A design is never drawn bigger than CARD_MAX_SCALE, and always shrinks to fit a screen too
- * small for it. Which one:
+ * Past CARD_MAX_SCALE the middle's cards and tiles (the cards played, Three Thirteen's piles,
+ * Dominoes' board) keep growing into the felt, as the table would have, up to this (user,
+ * 2026-12-12: on a big monitor "the cards in the middle were too small / constrained", but with
+ * the whole table bigger "the domino tiles in your hand are kind of huge ... as are the name
+ * tags"). Tablets and computers only.
+ */
+export const CARD_MIDDLE_MAX_SCALE = 2.2;
+
+/**
+ * The design for a screen `w` × `h` (px, inside its safe areas and below the bar), its scale, and
+ * how much bigger than that the middle is drawn (`grow`, 1 or more). A design is never drawn
+ * bigger than CARD_MAX_SCALE, and always shrinks to fit a screen too small for it. Which one:
  *   - a large design (tablets and computers), if one fits at its full size or bigger: of those,
- *     the one that fills more of the screen (so an upright screen gets the upright one);
+ *     the one that fills more of the screen, the middle grown as far as it goes (so an upright
+ *     screen gets the upright one, and a big monitor on its side the sideways one);
  *   - otherwise a small design that fits at its full size or bigger, again the one that fills more;
  *   - and on a screen too small for any of them at full size, the one that shrinks least.
  */
-export function cardDesignFor(w: number, h: number, designs: readonly CardDesign[] = CARD_DESIGNS): { d: CardDesign; s: number } {
+export function cardDesignFor(w: number, h: number, designs: readonly CardDesign[] = CARD_DESIGNS): { d: CardDesign; s: number; grow: number } {
   const all = designs.map((d) => {
-    const s = Math.min(CARD_MAX_SCALE, w / d.w, h / d.h);
-    // (How much of the screen it fills.)
-    return { d, s, fill: (s * d.w * s * d.h) / (w * h) };
+    const fits = Math.min(w / d.w, h / d.h);
+    const s = Math.min(CARD_MAX_SCALE, fits);
+    // (How big the middle is drawn, and how much of the screen the design fills at that size.)
+    const reach = d.large ? Math.min(CARD_MIDDLE_MAX_SCALE, fits) : s;
+    return { d, s, grow: reach / s, fill: (reach * d.w * reach * d.h) / (w * h) };
   });
   // (A hair under full size counts as full size: the window's height can come out a fraction short.)
   const whole = all.filter((x) => x.s >= 0.999);
   const large = whole.filter((x) => x.d.large);
   const pool = large.length ? large : whole;
   const best = pool.length ? pool.reduce((a, b) => (b.fill > a.fill ? b : a)) : all.reduce((a, b) => (b.s > a.s ? b : a));
-  return { d: best.d, s: best.s };
+  return { d: best.d, s: best.s, grow: best.grow };
+}
+
+/**
+ * How much bigger the score sheet is drawn (CSS zoom): as big as the table on a tablet or computer
+ * (`large`, at `scale`), but never so big it has to scroll in the `room` it has (its height, in
+ * px) when it's `natural` px tall at its own size. Never smaller than its own size, so a sheet that
+ * already scrolls (Three Thirteen's between rounds on a laptop) is as it was; a phone's never
+ * grows. (User, 2026-12-12: "in 'Large' format these could grow a touch and the fonts are small".)
+ */
+export function sheetZoom(large: boolean, scale: number, room: number, natural: number): number {
+  if (!large || !(natural > 0)) return 1;
+  return Math.max(1, Math.min(scale, room / natural));
 }
 
 /**
@@ -78,10 +102,15 @@ export function designPoint(box: { left: number; top: number }, clientX: number,
  * spare is felt too, spread through the design (--extra, in the design's px: cardTable.css puts
  * half of it above the middle of the table and half below it, as Mahjong does). The felt either
  * side is --beside (the design's px, on each side): Dominoes' board and side tags spread into it.
+ * Past CARD_MAX_SCALE, --grow (and `grow`) is how much bigger the middle's cards and tiles are
+ * drawn, into that felt: cardTable.css grows the cards played and Three Thirteen's piles, and
+ * Dominoes' board lets its tiles grow that much bigger (dominoesView.ts).
  */
 export class CardStage {
   /** Screen px per px of the design. */
   scale = 1;
+  /** How much bigger than that the middle's cards and tiles are drawn (cardDesignFor). */
+  grow = 1;
   design: CardDesign | null = null;
 
   constructor(
@@ -103,7 +132,7 @@ export class CardStage {
     const sb = parseFloat(cs.paddingBottom) || 0;
     const w = W - sl - sr;
     const h = H - sb;
-    const { d, s } = cardDesignFor(w, h, this.designs);
+    const { d, s, grow } = cardDesignFor(w, h, this.designs);
     const extra = Math.max(0, h / s - d.h);
     // (On a whole screen pixel, so the words aren't drawn straddling two.)
     const px = window.devicePixelRatio || 1;
@@ -114,9 +143,11 @@ export class CardStage {
     st.transform = `translate(${x}px, 0px) scale(${s})`;
     st.setProperty('--extra', `${extra}px`);
     st.setProperty('--beside', `${Math.max(0, (w / s - d.w) / 2)}px`);
+    st.setProperty('--grow', String(grow));
     const changed = this.design !== d;
     this.design = d;
     this.scale = s;
+    this.grow = grow;
     this.stage.dataset.design = d.name;
     return changed;
   }
@@ -244,6 +275,8 @@ export const seatPos = (seat: number, me: number | null) => (seat - (me ?? 0) + 
 export class CardTable {
   readonly stage: CardStage;
   private observer = new ResizeObserver(() => this.layout());
+  /** The score sheet fits again whenever it opens or its contents change (fitSheet). */
+  private sheetWatch = new MutationObserver(() => this.fitSheet());
   private speaking: ReadonlySet<string> = new Set();
   private disposed = false;
 
@@ -256,10 +289,14 @@ export class CardTable {
     el.innerHTML = cardTableHtml(parts);
     this.stage = new CardStage(el, this.q('.ct-stage'), this.q('.ct-safe'));
     this.observer.observe(el);
+    // (Not its style: fitSheet sets the sheet's zoom there.)
+    this.sheetWatch.observe(this.q('.ht-overlay'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
     this.layout();
     // (Names are measured in the site's font: again once it has arrived, if it hadn't.)
     void document.fonts?.ready.then(() => {
-      if (!this.disposed) fitTagNames(el);
+      if (this.disposed) return;
+      fitTagNames(el);
+      this.fitSheet();
     });
   }
 
@@ -270,7 +307,25 @@ export class CardTable {
   /** Picks the design and scale for the screen; the names fit again when the design changes. */
   layout() {
     if (this.stage.fit()) fitTagNames(this.el);
+    this.fitSheet();
     this.onLayout();
+  }
+
+  /**
+   * The score sheet, drawn as big as the table on a tablet or computer, but never so big it has to
+   * scroll (sheetZoom). It's measured at its own size first, and zoomed: the sheet sits outside the
+   * stage, over the whole room, so it isn't scaled with the table.
+   */
+  fitSheet() {
+    const box = this.q('.ht-overlay');
+    if (!box || box.hidden) return;
+    const panel = box.querySelector<HTMLElement>('.ht-panel');
+    if (!panel) return;
+    panel.style.zoom = '';
+    const cs = getComputedStyle(box);
+    const room = box.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    const z = sheetZoom(!!this.stage.design?.large, this.stage.scale, room, panel.scrollHeight);
+    if (z > 1) panel.style.zoom = String(z);
   }
 
   /** The game's phase, for the designs' rules (no trick while passing or bidding). */
@@ -324,6 +379,7 @@ export class CardTable {
   dispose() {
     this.disposed = true;
     this.observer.disconnect();
+    this.sheetWatch.disconnect();
     this.el.hidden = true;
     this.el.innerHTML = '';
   }

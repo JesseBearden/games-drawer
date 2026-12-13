@@ -14,7 +14,10 @@ import { GAME_RULES } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Biggest half a domino gets on the board (the design's px), before the line fills it. */
+/**
+ * Biggest half a domino gets on the board (the design's px), before the line fills it; on a big
+ * monitor, past the table's biggest, that much bigger again (CardStage.grow, cardTable.ts).
+ */
 const MAX_UNIT = 40;
 /** Zooming in goes until half a domino is this big (the design's px), and always at least ZOOM_MIN_MAX times. */
 const ZOOM_UNIT = 64;
@@ -348,7 +351,7 @@ export class DominoesTable implements View {
       const spot = ghostSpot(v.layout, move, v.seat ?? 0, limits);
       if (spot) ghosts.push({ spot, move });
     }
-    const { unit, ox, oy } = fitBoard(bounds([...spots, ...ghosts.map((g) => g.spot)]), w, h, MAX_UNIT);
+    const { unit, ox, oy } = fitBoard(bounds([...spots, ...ghosts.map((g) => g.spot)]), w, h, MAX_UNIT * (this.table.stage.grow || 1));
     this.boxW = w;
     this.boxH = h;
     this.fitUnit = unit;

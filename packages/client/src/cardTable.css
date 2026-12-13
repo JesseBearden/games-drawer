@@ -9,7 +9,8 @@
  *
  * Its own class names (ct-), so the older reflowing table's rules (the ht- ones) never reach it.
  * Shared pieces come as they are: cards (.card), buttons (.pc-btn) and
- * the Scores sheet (.ht-overlay), which is outside the stage and never scaled.
+ * the Scores sheet (.ht-overlay), which is outside the stage: it isn't scaled with it, but
+ * zoomed to the table's size where it fits (CardTable.fitSheet).
  */
 
 #game .ct-stage {
@@ -143,43 +144,45 @@
   white-space: nowrap;
 }
 
-/* Lines. */
+/* Lines. On tablets and computers every tag is one (user, 2026-12-11): the points follow the name. */
 #game [data-design='small-upright'] .ct-seat .ct-in,
 #game [data-design='small-sideways'] .ct-pos-2 .ct-in,
-#game [data-design^='large'] .ct-pos-0 .ct-in {
+#game [data-design^='large'] .ct-seat .ct-in {
   justify-content: center;
   padding-inline: 10px;
   text-align: center;
 }
 #game [data-design='small-upright'] .ct-seat .ct-score::before,
 #game [data-design='small-sideways'] .ct-pos-2 .ct-score::before,
-#game [data-design^='large'] .ct-pos-0 .ct-score::before {
+#game [data-design^='large'] .ct-seat .ct-score::before {
   content: '· ';
 }
-/* Blocks: the points have a line of their own. */
-#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-in,
-#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-2, .ct-pos-3) .ct-in {
+/* Blocks (a phone held sideways): the points have a line of their own. */
+#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-in {
   flex-wrap: wrap;
   align-content: center;
   padding: 6px 12px;
 }
-#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-score,
-#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-2, .ct-pos-3) .ct-score {
+#game [data-design='small-sideways'] :is(.ct-pos-0, .ct-pos-1, .ct-pos-3) .ct-score {
   flex-basis: 100%;
 }
-/* Up the sides. */
-#game [data-design^='small'] :is(.ct-pos-1, .ct-pos-3) .ct-in {
+/* Up the sides, on every design. */
+#game [data-design] :is(.ct-pos-1, .ct-pos-3) .ct-in {
   writing-mode: vertical-rl;
   justify-content: center;
   padding: 8px 6px;
   text-align: center;
 }
+/* (Tablets and computers: a line 40 thick, with room across for a name's two lines of Note.) */
+#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-in {
+  padding: 8px 0;
+}
 /* (The marks are pictures, which sideways writing leaves standing: turn them with the words.) */
-#game [data-design^='small'] :is(.ct-pos-1, .ct-pos-3) .ct-mark svg {
+#game [data-design] :is(.ct-pos-1, .ct-pos-3) .ct-mark svg {
   transform: rotate(90deg);
 }
 /* The left one turned over, so it reads upward. */
-#game [data-design^='small'] .ct-pos-1 .ct-in {
+#game [data-design] .ct-pos-1 .ct-in {
   transform: rotate(180deg);
 }
 
@@ -549,35 +552,76 @@
   top: 21px;
 }
 
+/* Tablets and computers, both ways up: every game's tags as Dominoes' were first (user, 2026-12-06
+   for Dominoes, 2026-12-11 for all four: "keep the tile layouts the same for cards / dominoes").
+   The players on your left and right have their tags turned on their side up the table's edges,
+   as on a phone: a line 40 thick, 8 in from the edge, the name, its mark and the points. The
+   player across is a line too, 40 thick and 360 long, so a long name has room for one line
+   (user, 2026-12-11: "Lady Jelly Roll" took two lines and the points a third). A name is Text,
+   then Note, then two lines of Note (40 holds two), with room kept beside it for the longest its
+   game writes after a name (below, by game). Tops of the letters toward the screen's edge, left
+   reading upward and right downward (mirror images). The middle is the width between the side
+   tags. On a window wider than the table the side tags move out into the felt either side
+   (--beside; --spill is how far they move out), until they're 1.4 times the window's height apart
+   from one's outer edge to the other's, 1.6 in Dominoes, whose board spreads with them (user,
+   2026-12-12: on an ultrawide monitor they went to the window's edges, 2.7 times its height
+   apart; a phone on its side in Safari is about 2.3), and never nearer the window's edge than
+   12 px. Your tag, Scores and your hand stay where they are. The tags' outer edges are 16 less
+   than the design's width (--dw) apart before they move, and the window's height is the
+   design's (--dh) and the felt above and below it (--extra). */
+#game [data-design^='large'] {
+  --spread: 1.4;
+  --spill: max(0px, min(var(--beside) - 4px, (var(--spread) * (var(--dh) + var(--extra)) - var(--dw) + 16px) / 2));
+}
+#game .dominoes-view [data-design^='large'] {
+  --spread: 1.6;
+}
+#game [data-design='large-sideways'] {
+  --dw: 700px;
+  --dh: 500px;
+}
+#game [data-design='large-upright'] {
+  --dw: 600px;
+  --dh: 700px;
+}
+#game [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) {
+  left: calc(8px - var(--spill));
+  width: 40px;
+}
+
 /* Tablets and computers on their side, 700 × 500. The cards are what the table is about (user,
    2026-11-29: the tags were taking over), so the tags are no bigger than they need to be and the
-   cards played are your hand's size, overlapping a little as at a real table. The players across
-   and at the sides lie flat (blocks, 150 wide: room for any robot's name on one line), the side
-   ones level with the trick; the middle is the column between them, so the line saying what's
-   happening never runs under a tag. Your name (a line) and Scores side by side over your hand. */
+   cards played are your hand's size (bigger on a big monitor: --grow, below), overlapping a
+   little as at a real table. The side tags are
+   264 long, from 44 down: centred on the middle they'd run into your tag (Spades, Three Thirteen)
+   or Dominoes' chip under the left one. Your name (a line) and Scores side by side over your
+   hand. */
 #game [data-design='large-sideways'] .ct-pos-2 {
-  left: 275px;
-  top: 6px;
-  width: 150px;
-  height: 64px;
+  left: 170px;
+  top: 18px;
+  width: 360px;
+  height: 40px;
 }
-#game [data-design='large-sideways'] .ct-pos-1,
-#game [data-design='large-sideways'] .ct-pos-3 {
-  left: 12px;
-  top: calc(138px + var(--extra) / 2);
-  width: 150px;
-  height: 64px;
+#game [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(44px + var(--extra) / 2);
+  height: 264px;
 }
 #game [data-design='large-sideways'] .ct-pos-3 {
-  left: 538px;
+  left: calc(652px + var(--spill));
 }
-#game [data-design='large-sideways'] .ct-seat .ct-nm {
-  max-inline-size: 104px;
+/* The names' room beside Hearts' longest points, "· 125 pts", and a computer's or someone away's
+   mark: 84 with the gaps. A side tag has 248 inside, the line across 340. Each game that writes
+   more after a name keeps more room for it (its own part, below). */
+#game [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 164px;
+}
+#game [data-design^='large'] .ct-pos-2 .ct-nm {
+  max-inline-size: 256px;
 }
 #game [data-design='large-sideways'] .ct-mid {
-  left: 170px;
+  left: 56px;
   top: calc(76px + var(--extra) / 2);
-  width: 360px;
+  width: 588px;
   height: 240px;
   gap: 6px;
 }
@@ -631,34 +675,29 @@
   height: 128px;
 }
 
-/* Tablets upright (an iPad held upright), 600 × 700: as on their side, with the side tags 160 wide
-   and the cards bigger. */
+/* Tablets upright (an iPad held upright), 600 × 700: as on their side, with the side tags 300 long
+   and centred on the middle, and the cards bigger. */
 #game [data-design='large-upright'] .ct-pos-2 {
-  left: 200px;
-  top: 8px;
-  width: 200px;
-  height: 64px;
+  left: 120px;
+  top: 20px;
+  width: 360px;
+  height: 40px;
 }
-#game [data-design='large-upright'] .ct-pos-2 .ct-nm {
-  max-inline-size: 151px;
-}
-#game [data-design='large-upright'] .ct-pos-1,
-#game [data-design='large-upright'] .ct-pos-3 {
-  left: 12px;
-  top: calc(228px + var(--extra) / 2);
-  width: 160px;
-  height: 64px;
+#game [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) {
+  top: calc(136px + var(--extra) / 2);
+  height: 300px;
 }
 #game [data-design='large-upright'] .ct-pos-3 {
-  left: 428px;
+  left: calc(552px + var(--spill));
 }
+/* (284 inside a side tag, less Hearts' 84.) */
 #game [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
-  max-inline-size: 111px;
+  max-inline-size: 200px;
 }
 #game [data-design='large-upright'] .ct-mid {
-  left: 180px;
+  left: 56px;
   top: calc(80px + var(--extra) / 2);
-  width: 240px;
+  width: 488px;
   height: 413px;
 }
 #game [data-design='large-upright'] .ct-status {
@@ -743,6 +782,24 @@
 }
 #game [data-design='large-upright'] .ct-trick {
   margin-top: 20px;
+}
+
+/* On a big monitor the table stops at 1.4 times its size, but the cards played and Three
+   Thirteen's piles keep growing into the felt above and below them, --grow times bigger (from
+   cardTable.ts, up to 2.2 times the design in all; Dominoes' board grows its tiles the same way).
+   The words and buttons in the middle stay their size and move apart to make room: each grown
+   piece keeps half of what it gained above it and half below. (User, 2026-12-12: with the whole
+   table drawn bigger the tags and your hand were huge, while the cards in the middle were "too
+   small / constrained".) */
+#game [data-design^='large'] :is(.ct-trick, .ct-piles) {
+  transform: scale(var(--grow, 1));
+}
+#game [data-design='large-sideways'] .ct-trick {
+  margin-block: calc(94px * (var(--grow, 1) - 1));
+}
+#game [data-design='large-upright'] .ct-trick {
+  margin-top: calc(20px + 102px * (var(--grow, 1) - 1));
+  margin-bottom: calc(102px * (var(--grow, 1) - 1));
 }
 /* (The trick's box runs from 159 to 329 across the middle, and from 1.5 to 113.5 down it.) */
 #game [data-design='small-sideways'] .ct-broken {
@@ -912,8 +969,10 @@
 }
 
 /* A tablet held upright. */
+/* (The side tags centred on the middle, which the bar leaves 353 tall: user, 2026-12-11, from
+   pictures, where they hung lower than in Hearts.) */
 #game .ct-has-bar[data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) {
-  top: calc(198px + var(--extra) / 2);
+  top: calc(107px + var(--extra) / 2);
 }
 #game .ct-has-bar[data-design='large-upright'] .ct-mid {
   height: 353px;
@@ -1031,7 +1090,9 @@
    Hearts' points: a long name takes Note or its second line a little sooner, and never changes size
    mid-game. Your own tag's room is what its width with the bar leaves beside "· Bid 13 · 13 won"
    (110): 240 inside less that and the 6 between, 124, on a computer; 384 less the same, 268, on a
-   tablet. (Not where a name is one line and has what the line leaves: a phone held upright, and
+   tablet. On tablets and computers the other players' tags keep 139 beside the name for it, the
+   mark and the gaps: 109 of a side tag's 248 on its side, 145 of 284 upright, 201 of the 340
+   across. (Not where a name is one line and has what the line leaves: a phone held upright, and
    your own tag on a phone held sideways.) */
 #game .spades-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
   max-inline-size: 106px;
@@ -1041,6 +1102,15 @@
 }
 #game .spades-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 268px;
+}
+#game .spades-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 109px;
+}
+#game .spades-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 145px;
+}
+#game .spades-view [data-design^='large'] .ct-pos-2 .ct-nm {
+  max-inline-size: 201px;
 }
 
 /* ------------------------------------------------------------------ Three Thirteen
@@ -1062,8 +1132,8 @@
        changes shape. A phone held sideways has room for one cell: Left over, on one line ("Left
        over: 14 pts"), and the round and what's wild stay over the piles (Text, in the near-white
        of words on the table: "Round 5 of 11 · 7s are wild").
-     - A player's tag says their points, or "Went out" during everyone's last turn. That's
-       shorter than Hearts' longest was ("99 pts Passed"), so a name has more room (below).
+     - A player's tag says their points, or "Went out" during everyone's last turn. Each tag
+       keeps room beside the name for the longest of those (below).
      - Your hand can be put in any order (.ct-arrange, above); the card you just took from the
        discards wears a "Taken" sticker, and the card that would go out has a band of sunflower. */
 
@@ -1265,8 +1335,8 @@
   border-radius: var(--corner-m) 0 0 var(--corner-m);
 }
 
-/* Tablets and computers on their side: the piles your hand's size, in the column between the side
-   tags, 38 into the middle: level with them. */
+/* Tablets and computers on their side: the piles your hand's size, 38 into the middle (where they
+   were level with the side tags when those lay flat). */
 #game .tt-view [data-design='large-sideways'] .ct-mid {
   padding-top: 38px;
   gap: 4px;
@@ -1275,11 +1345,14 @@
   --cw: 80px;
   --ch: 112px;
   gap: 40px;
-  margin-bottom: 6px;
+  /* (And room for them to grow on a big monitor: --grow, with the cards played. Below, the pile's
+     count chip hangs 8 under it, and that grows too.) */
+  margin-top: calc(56px * (var(--grow, 1) - 1));
+  margin-bottom: calc(6px + 64px * (var(--grow, 1) - 1));
 }
 
-/* Tablets upright: the piles your hand's size, the line and Go out, the piles 88 into the middle:
-   level with the side tags. */
+/* Tablets upright: the piles your hand's size, the line and Go out, the piles 88 into the middle
+   (where they were level with the side tags when those lay flat). */
 #game .tt-view [data-design='large-upright'] .ct-mid {
   padding-top: 88px;
   gap: 10px;
@@ -1288,13 +1361,17 @@
   --cw: 88px;
   --ch: 123px;
   gap: 44px;
-  margin-bottom: 6px;
+  margin-top: calc(61.5px * (var(--grow, 1) - 1));
+  margin-bottom: calc(6px + 69.5px * (var(--grow, 1) - 1));
 }
 
 /* The names' room beside the longest points ("· 999 pts", or "· Went out"; and a computer's or
-   someone away's mark): more than in Hearts and Spades, so a long name keeps to one line more
-   often, and never shrinks mid-game. Your tag's room moves with its width at a table with the bar
-   (260 on a computer, 24 less than Hearts'; 404 on a tablet, 104 more). (Lines only: on a block
+   someone away's mark), so a name never shrinks mid-game. On a phone held sideways that's more
+   than in Hearts and Spades, so a long name keeps to one line more often. Your tag's room moves
+   with its width at a table with the bar (260 on a computer, 24 less than Hearts'; 404 on a
+   tablet, 104 more). On tablets and computers the other players' tags keep 101 beside the name
+   for "· Went out", the mark and the gaps (Hearts keeps 84, Spades 139): 147 of a side tag's 248
+   on its side, 183 of 284 upright, 239 of the 340 across. (Lines only: on a block
    the points have a line of their own. Not where a name has what the line leaves: a phone held
    upright, and your own tag on a phone held sideways.) */
 #game .tt-view [data-design='small-sideways'] .ct-pos-2 .ct-nm {
@@ -1305,6 +1382,15 @@
 }
 #game .tt-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 305px;
+}
+#game .tt-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 147px;
+}
+#game .tt-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 183px;
+}
+#game .tt-view [data-design^='large'] .ct-pos-2 .ct-nm {
+  max-inline-size: 239px;
 }
 
 /* ------------------------------------------------------------------ Dominoes
@@ -1320,7 +1406,7 @@
        side up the edges, as on a phone, so the board has nearly the whole width between them
        (user, 2026-12-06, from pictures: on a tablet held upright it had 240 of the 600). On a
        window wider than the table, the board and the side tags spread into the felt beside it,
-       the tags 12 px in from the window's edges (--spill, from cardTable.ts's --beside).
+       until the tags are 1.6 times the window's height apart (--spread and --spill, above).
      - Ends add up to: a chip (.ct-chip), with the tiles left to draw on a second line in a game
        with a boneyard (two or three players). 136 wide (as Three Thirteen's Left over was before
        the bar): held upright (phone or tablet) at the foot of the middle, over your tag, the
@@ -1644,59 +1730,14 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
   height: 64px;
 }
 
-/* Tablets and computers, both ways up (user, 2026-12-06, from pictures): the players on your left
-   and right have their tags turned on their side up the table's edges, as on a phone, so the board
-   has the width between them (488 of the 600 held upright, 588 of the 700 on its side; it was 240
-   and 360). A side tag is a line, 40 thick and 8 in from the table's edge: the name, its mark and
-   "· 120 pts · 7 tiles". The name is Text, then Note, then two lines of Note (40 holds two), with
-   room beside the longest a tag says, "· 250 pts · 14 tiles". Tops of the letters toward the
-   screen's edge, left reading upward and right downward, as on a phone (mirror images).
-   On a window wider than the table, the board and the side tags spread into the felt either side
-   (--beside), each tag stopping 12 px short of the window's edge (--spill: how far they move out),
-   and the board 8 px inside each tag. Your tag, Scores and your hand stay where they are. */
-#game .dominoes-view [data-design^='large'] {
-  --spill: max(0px, var(--beside) - 4px);
-}
-#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) {
-  left: calc(8px - var(--spill));
-  width: 40px;
-}
-#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-in {
-  writing-mode: vertical-rl;
-  flex-wrap: nowrap;
-  align-content: normal;
-  justify-content: center;
-  padding: 8px 0;
-  text-align: center;
-}
-#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-score {
-  flex-basis: auto;
-}
-#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-score::before {
-  content: '· ';
-}
-#game .dominoes-view [data-design^='large'] :is(.ct-pos-1, .ct-pos-3) .ct-mark svg {
-  transform: rotate(90deg);
-}
-#game .dominoes-view [data-design^='large'] .ct-pos-1 .ct-in {
-  transform: rotate(180deg);
-}
+/* Tablets and computers, both ways up: the tags are every game's (the four designs, above: turned
+   on their side up the table's edges first here, 2026-12-06, so the board had the width between
+   them). The board takes that width, 488 of the 600 held upright, 588 of the 700 on its side, and
+   on a window wider than the table it spreads into the felt with the side tags, 8 px inside each.
+   Your tag, Scores and your hand stay where they are. */
 
-/* Tablets and computers on their side: the board is the width between the side tags; the chip
-   is left of your tag and as tall as it. The side tags are 264 long, from 44 down (they'd be
-   centred on the board, as on a tablet held upright, but the chip under the left one leaves room
-   for only 228 that way, and the name needs 98 beside the longest points). Seven tiles 56 wide,
-   room for ten. */
-#game .dominoes-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) {
-  top: calc(44px + var(--extra) / 2);
-  height: 264px;
-}
-#game .dominoes-view [data-design='large-sideways'] .ct-pos-3 {
-  left: calc(652px + var(--spill));
-}
-#game .dominoes-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
-  max-inline-size: 98px;
-}
+/* Tablets and computers on their side: the chip is left of your tag and as tall as it, under the
+   left tag. Seven tiles 56 wide, room for ten. */
 #game .dominoes-view [data-design='large-sideways'] .ct-mid {
   left: calc(56px - var(--spill));
   top: 76px;
@@ -1713,19 +1754,8 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
   --dgap: 8px;
 }
 
-/* Tablets upright: the board is the width between the side tags, down to the chip at the foot of
-   the middle over your tag (as on a phone held upright). The side tags are 300 long, centred on
-   the board. Seven tiles 60 wide. */
-#game .dominoes-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) {
-  top: calc(136px + var(--extra) / 2);
-  height: 300px;
-}
-#game .dominoes-view [data-design='large-upright'] .ct-pos-3 {
-  left: calc(552px + var(--spill));
-}
-#game .dominoes-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
-  max-inline-size: 134px;
-}
+/* Tablets upright: the board down to the chip at the foot of the middle over your tag (as on a
+   phone held upright). Seven tiles 60 wide. */
 #game .dominoes-view [data-design='large-upright'] .ct-mid {
   left: calc(56px - var(--spill));
   top: 80px;
@@ -1747,10 +1777,12 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
 
 /* The names' room beside the longest a tag says: "· 250 pts · 14 tiles" on the other players'
    lines (and a computer's or someone away's mark), only "· 250 pts" on yours, as in Three
-   Thirteen. (Lines only: on a block the points have a line of their own. Not on a phone held
-   upright, where a name has what the line leaves.) On a phone the other players' lines keep 8 px
-   at their ends, as the side ones always have, not the across one's 10: on its side 99 px is
-   room for an 11-letter word like "Bartholomew" in Note. */
+   Thirteen. On tablets and computers the other players' tags keep 150 beside the name for it:
+   98 of a side tag's 248 on its side, 134 of 284 upright, 190 of the 340 across. (Lines only: on
+   a block the points have a line of their own. Not on a phone held upright, where a name has what
+   the line leaves.) On a phone the other players' lines keep 8 px at their ends, as the side ones
+   always have, not the across one's 10: on its side 99 px is room for an 11-letter word like
+   "Bartholomew" in Note. */
 #game .dominoes-view [data-design='small-upright'] .ct-pos-2 .ct-in,
 #game .dominoes-view [data-design='small-sideways'] .ct-pos-2 .ct-in {
   padding-inline: 8px;
@@ -1763,4 +1795,13 @@ body.pad-mode #game .ct-hand .dm-mine.pad-cursor {
 }
 #game .dominoes-view [data-design='large-upright'] .ct-pos-0 .ct-nm {
   max-inline-size: 201px;
+}
+#game .dominoes-view [data-design='large-sideways'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 98px;
+}
+#game .dominoes-view [data-design='large-upright'] :is(.ct-pos-1, .ct-pos-3) .ct-nm {
+  max-inline-size: 134px;
+}
+#game .dominoes-view [data-design^='large'] .ct-pos-2 .ct-nm {
+  max-inline-size: 190px;
 }

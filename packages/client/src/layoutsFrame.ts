@@ -10,6 +10,7 @@
  *  - shares the one connection: the leader frame's Net passes on everything the server says to it,
  *    and the other frames' Nets take that instead of opening their own (the server lets one
  *    connection be one player), handing anything they send to the leader;
+ *  - gives every computer player a 15-letter name, the longest a name can be (longRobotNames);
  *  - repeats the owner's taps, keys and typing in the other three frames, on the matching element.
  *
  * Net is changed from here (its connect, send and close), not from inside net.ts, so the site's
@@ -25,6 +26,7 @@ import {
   identityAttrs,
   isConnectionMessage,
   LEADER,
+  longRobotNames,
   pickStep,
   readFrameName,
   rewriteMedia,
@@ -170,7 +172,8 @@ function install(cfg: FrameConfig) {
         const h = n.h;
         n.gdOwn = h;
         n.h = {
-          onMessage: (m) => {
+          onMessage: (heard) => {
+            const m = longRobotNames(heard);
             fromServer(this, m);
             h.onMessage(m);
           },

@@ -367,14 +367,15 @@ test('Dominoes is a fixed design scaled to the window, with no words under Note'
   });
   expect(edge.stroke).toBe(edge.own);
   // A laptop, as big as the design goes; a tablet held upright and sideways; a window too narrow
-  // for the large design at full size, which gets the upright phone's, bigger; a big monitor.
+  // for the large design at full size, which gets the upright phone's, bigger; a big monitor, on
+  // its side (user, 2026-12-12: the table at its biggest, and the board's tiles bigger again).
   for (const [w, h, design] of [
     [1280, 800, 'large-sideways'],
     [834, 1112, 'large-upright'],
     [768, 1024, 'large-upright'],
     [1024, 768, 'large-sideways'],
     [600, 640, 'small-upright'],
-    [2560, 1300, 'large-upright'],
+    [2560, 1300, 'large-sideways'],
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
     // (Messages come back beside the table on a wider window: shut them again.)
@@ -382,22 +383,35 @@ test('Dominoes is a fixed design scaled to the window, with no words under Note'
     await expect(stage).toHaveAttribute('data-design', design);
     await expectFits(page);
   }
-  // On the big monitor, wider than the table: the side players' tags go out near the window's
-  // edges, 12 of the design's px in, and the board takes the width between them (user,
-  // 2026-12-06), clear of them (expectFits).
-  const spread = await page.locator(VIEW).evaluate((v) => {
-    const s = new DOMMatrix(getComputedStyle(v.querySelector('.ct-stage')!).transform).a;
-    const box = (sel: string) => v.querySelector(sel)!.getBoundingClientRect();
-    const [room, left, right, board] = [v.getBoundingClientRect(), box('.ct-pos-1'), box('.ct-pos-3'), box('.dm-board')];
-    return { left: (left.left - room.left) / s, right: (room.right - right.right) / s, gapL: (board.left - left.right) / s, gapR: (right.left - board.right) / s, thick: left.width / s };
-  });
-  expect(spread.left).toBeCloseTo(12, 0);
-  expect(spread.right).toBeCloseTo(12, 0);
-  expect(spread.thick).toBeCloseTo(40, 0);
-  expect(spread.gapL).toBeGreaterThan(0);
-  expect(spread.gapL).toBeLessThan(12);
-  expect(spread.gapR).toBeGreaterThan(0);
-  expect(spread.gapR).toBeLessThan(12);
+  // Wider than the table, the side players' tags go out into the felt and the board takes the
+  // width between them (user, 2026-12-06), clear of them (expectFits): on the big monitor until
+  // the tags are 1.6 times the window's height apart (user, 2026-12-12: they went to its edges)...
+  const spread = () =>
+    page.locator(VIEW).evaluate((v) => {
+      const s = new DOMMatrix(getComputedStyle(v.querySelector('.ct-stage')!).transform).a;
+      const box = (sel: string) => v.querySelector(sel)!.getBoundingClientRect();
+      const [room, stage, left, right, board] = [v.getBoundingClientRect(), box('.ct-stage'), box('.ct-pos-1'), box('.ct-pos-3'), box('.dm-board')];
+      return { apart: (right.right - left.left) / stage.height, left: (left.left - room.left) / s, right: (room.right - right.right) / s, gapL: (board.left - left.right) / s, gapR: (right.left - board.right) / s, thick: left.width / s };
+    });
+  const big = await spread();
+  expect(big.apart).toBeCloseTo(1.6, 2);
+  expect(big.left).toBeGreaterThan(100);
+  expect(big.thick).toBeCloseTo(40, 0);
+  for (const gap of [big.gapL, big.gapR]) {
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(12);
+  }
+  // ... and on a window only a little wider than the table, 12 of the design's px from its edges.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  if (await collapse.isVisible()) await collapse.click();
+  await expect(stage).toHaveAttribute('data-design', 'large-sideways');
+  await expect.poll(async () => (await spread()).left).toBeCloseTo(12, 0);
+  const near = await spread();
+  expect(near.right).toBeCloseTo(12, 0);
+  for (const gap of [near.gapL, near.gapR]) {
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(12);
+  }
 });
 
 test('Dominoes on a table scaled up: the board zooms round the pointer, drags with it, and a tile goes where you tap', async ({ page, isMobile }) => {

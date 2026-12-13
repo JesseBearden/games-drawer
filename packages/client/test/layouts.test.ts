@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ServerMessage } from '@tank/shared';
+import { MAX_NAME_LENGTH, ROBOT_NAMES, type ServerMessage } from '@tank/shared';
 import {
   allCuts,
   arrange,
@@ -13,6 +13,8 @@ import {
   identityAttrs,
   isConnectionMessage,
   LOG_CAP,
+  LONG_NAMES,
+  longRobotNames,
   mahjongWords,
   MEDIA_FALSE,
   MEDIA_TRUE,
@@ -114,6 +116,24 @@ describe('what reaches the server', () => {
   it('what the site sends by itself comes from the leader alone', () => {
     expect(routeSend('active', leader)).toBe('send');
     expect(routeSend('active', follower)).toBe('drop');
+  });
+});
+
+describe('the computers’ long names', () => {
+  it('has one 15-letter name for each robot name, none alike', () => {
+    expect(LONG_NAMES).toHaveLength(ROBOT_NAMES.length);
+    for (const n of LONG_NAMES) expect(n).toHaveLength(MAX_NAME_LENGTH);
+    expect(new Set(LONG_NAMES).size).toBe(LONG_NAMES.length);
+  });
+
+  it('makes every computer’s name long wherever it’s written, and leaves people’s names alone', () => {
+    const m = msg({ t: 'g', m: { t: 'hearts', seats: [{ name: 'Jesse' }, { name: 'Beep Boop', bot: true }, { name: 'Sparky 3000', bot: true }], said: 'Beep Boop took the trick' } });
+    expect(longRobotNames(m)).toEqual({ t: 'g', m: { t: 'hearts', seats: [{ name: 'Jesse' }, { name: 'Maximilian Ward', bot: true }, { name: 'Clementine Shaw', bot: true }], said: 'Maximilian Ward took the trick' } });
+  });
+
+  it('hands back the same message when no computer is named in it', () => {
+    const m = msg({ t: 'chat', msg: { id: 'a', name: 'Jesse' } });
+    expect(longRobotNames(m)).toBe(m);
   });
 });
 

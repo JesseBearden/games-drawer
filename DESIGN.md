@@ -475,8 +475,17 @@ game's file, and so does anything where a game departs from these rules on purpo
     A large design is used when it fits at full size; otherwise a small one; if nothing fits,
     whichever shrinks least. A bigger screen shows the design up to 1.4 times bigger, centred,
     with felt round it; spare height becomes felt between the rows, never bigger gaps inside a
-    piece. Inside a design every size is a plain number or a named value, with nothing worked out
-    from the screen. Sheets that open over the table aren't scaled. Held sideways on a phone, your
+    piece. Past 1.4 on a tablet or computer, what's in the middle keeps growing into that felt, as
+    the table would have, up to 2.2 times in all: the cards played, Three Thirteen's piles and
+    Dominoes' tiles on the board (user, 2026-12-12: on a big monitor the middle's cards were "too
+    small / constrained", but with the whole table bigger your hand and the tags were huge). The
+    words and buttons in the middle stay their size and move apart to make room; so the cards
+    played are bigger than your hand there. Inside a design every size is a plain number or a
+    named value, with nothing worked out from the screen but the table's scale and the middle's
+    growth. Sheets that open over the table (the score sheet) are drawn as big as the table on a
+    tablet or computer, but never so big they have to scroll, and never smaller than their own
+    size (user, 2026-12-12: they stayed their own size beside a table 1.4 times bigger, and their
+    words looked small); a phone's are their own size. Held sideways on a phone, your
     tag and Scores sit left of your hand (how is under "Your name and Scores").
   - **Where the card games overlap they're one thing, not a copy each** (user, 2026-11-30): the
     table (`CardTable` in `cardTable.ts`: the stage, the four tags and their places, the line
@@ -533,9 +542,9 @@ game's file, and so does anything where a game departs from these rules on purpo
     line when there is one: held upright, phone or tablet, at the foot of the middle over your
     tag; on a computer, left of your tag and as tall as it; on a phone held sideways, right of
     your tiles, which are a size smaller there. Your tiles stand in a row and shrink evenly once
-    more than fit. On a tablet or computer the side players' tags are turned on their side, as
-    on a phone, and the board takes the whole width between them; on a window wider than the
-    table both spread into the felt beside it. You play a tile by tapping it and then its spot,
+    more than fit. On a tablet or computer the board takes the whole width between the side
+    players' tags; on a window wider than the table both spread into the felt beside it, until
+    the tags are 1.6 times the window's height apart. You play a tile by tapping it and then its spot,
     or dragging it there; one with only one spot also goes with a double-tap, or a flick on a
     touch screen. Its own decisions are in [its file](docs/design/dominoes.md).
   - **Other players' hands** aren't shown; the tags keep just the name and score.
@@ -600,9 +609,21 @@ game's file, and so does anything where a game departs from these rules on purpo
     and Dominoes' Ends add up to sits above your name; held sideways, the side tags are two lines
     (name, then the score), and your tag sits left of your hand: beside Scores in Hearts and
     Dominoes (Dominoes' tiles are a size smaller there, with Ends add up to on their right),
-    under the bar in Spades and Three Thirteen. On tablets and computers the side players' tags
-    lie flat at the sides, as before, except in Dominoes (2026-12-06), where they're turned on
-    their side too, 40 thick, so the board has the width between them.
+    under the bar in Spades and Three Thirteen.
+  - **On tablets and computers, every card and tile game the same** (user, 2026-12-06 for
+    Dominoes, 2026-12-11 for Hearts, Spades and Three Thirteen: "keep the tile layouts the same
+    for cards / dominoes"): the side players' tags are turned on their side up the edges, as on a
+    phone, one line 40 thick (two lines of a long name fit across it); the player across is one
+    line 360 long and 40 thick along the top, so a 15-letter name has room for one line (a name
+    like "Lady Jelly Roll" took two lines there, and the points a third). Each tag keeps room
+    beside the name for the longest its game writes after one, so a name never changes size
+    mid-game. The middle takes the width between the side tags (the cards played, the line, the
+    piles, the board); on a window wider than the table the side tags move out into the felt
+    beside it, until they're 1.4 times the window's height apart, outer edge to outer edge (1.6
+    in Dominoes, whose board spreads with them; user, 2026-12-12: on an ultrawide monitor they
+    went to the window's edges, 2.7 times its height apart), and never nearer the window's edge
+    than 12 px. Held upright the side tags are centred on the
+    middle; on its side they start 44 down, clear of your tag at a table with a bar.
 ## Where things live
 
 - **The stylesheets** (`packages/client/src/`): one look, each piece styled in one place.
