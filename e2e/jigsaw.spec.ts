@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, newPlayer, test } from './fixtures';
 import { createRoom, joinByInvite, watchErrors, tapBar } from './helpers';
 import sharp from 'sharp';
-import { PUZZLE_IMAGES, cutPuzzle, pieceRoom } from '../packages/shared/src/puzzle';
+import { PUZZLE_IMAGES, cutPuzzle, pieceRoom, tableBounds } from '../packages/shared/src/puzzle';
 
 /**
  * Screen spots well inside a piece (pieces are the only fully opaque pixels on the table; the
@@ -49,6 +49,28 @@ async function opaqueNear(page: Page, x: number, y: number, r = 6) {
       return false;
     },
     { x, y, r },
+  );
+}
+
+/**
+ * Whether a piece is drawn within a few pixels of x, y on the canvas, or 'past the table' if the
+ * view has scrolled so far that the table (whose right edge is board x maxX) ends before x. Read
+ * in one go, so the view and the pixels are from the same drawing.
+ */
+async function heldUnder(page: Page, x: number, y: number, maxX: number, r = 6) {
+  return page.locator('#jigsaw-view .pz-canvas').evaluate(
+    (c: HTMLCanvasElement, p) => {
+      const [camX, , s] = c.dataset.cam!.split(',').map(Number);
+      if ((p.maxX - camX) * s < p.x + p.r) return 'past the table';
+      const k = c.width / c.clientWidth;
+      const size = Math.round(p.r * 2 * k) + 1;
+      const left = Math.max(0, Math.round((p.x - p.r) * k));
+      const top = Math.max(0, Math.round((p.y - p.r) * k));
+      const data = c.getContext('2d')!.getImageData(left, top, Math.min(size, c.width - left), Math.min(size, c.height - top)).data;
+      for (let i = 3; i < data.length; i += 4) if (data[i] === 255) return true;
+      return false;
+    },
+    { x, y, maxX, r },
   );
 }
 
@@ -232,6 +254,7 @@ test('a 6-piece puzzle for little kids: big pieces, any picture', async ({ page 
 });
 
 test('holding a piece at the edge of the screen scrolls the table', async ({ page }, info) => {
+  const seen = watchPuzzle(page);
   await createRoom(page, 'Edge', 'jigsaw');
   const view = page.locator('#jigsaw-view');
   await view.locator('[data-image="dog"]').click();
@@ -262,12 +285,15 @@ test('holding a piece at the edge of the screen scrolls the table', async ({ pag
   await page.mouse.move(box.x + from.x, box.y + from.y);
   await page.mouse.down();
   for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + from.x + ((edgeX - box.x - from.x) * i) / 8, box.y + from.y);
-  await page.waitForTimeout(1200);
-  // The table scrolled right, and the piece is still in hand under the pointer.
-  expect(await camX()).toBeGreaterThan(before + 100);
-  // (Polled, and within a few pixels: on a slow machine the scrolling table can draw a frame
-  // behind, and the exact pixel can fall in the gap beside one of the piece's knobs.)
-  await expect.poll(() => opaqueNear(page, edgeX - box.x, from.y), { timeout: 3000 }).toBe(true);
+  // The table scrolls right...
+  await expect.poll(camX).toBeGreaterThan(before + 100);
+  // ...and the piece is still in hand under the pointer. Looked at straight away, while there's
+  // table left to scroll: at the table's end the piece stops at the table's edge, short of a
+  // pointer out over the margin (no piece leaves the table), and a slow machine holding on longer
+  // got there first (CI, 2026-12-12). (Polled, and within a few pixels: the exact pixel can fall in
+  // the gap beside one of the piece's knobs.)
+  const { maxX } = tableBounds(seen.state!.width, seen.state!.height, seen.state!.cols, seen.state!.rows);
+  await expect.poll(() => heldUnder(page, edgeX - box.x, from.y, maxX), { timeout: 3000 }).toBe(true);
   // A mouse doesn't hide what it drags: no magnifier.
   await expect(view.locator('.pz-loupe')).not.toHaveClass(/\bon\b/);
   await page.mouse.up();
