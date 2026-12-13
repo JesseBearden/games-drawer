@@ -169,7 +169,7 @@ So each night at 12:00 UTC (4am Pacific in winter, 5am in summer) a CodeBuild ru
 asks the live box whether it wants a reboot (`/run/reboot-required`), and whether the game server
 or the relay uses a replaced library or program (`needrestart -b`, which only lists here, and a
 look of its own at what each has loaded). Most nights the answer is no, and it stops there. If
-yes, it emails the alert address, then puts the **same release** live again on a fresh box,
+yes, it puts the **same release** live again on a fresh box,
 exactly as going live does (`REFRESH=1 deploy.sh`): the fresh box installs every update first,
 smoke tests, a 10% canary, ten minutes of checks, then everything; the old box finishes its games
 (up to 3 hours) and shuts down. Nobody is cut off. It takes about half an hour, and the fresh box
@@ -192,7 +192,8 @@ tools yet: a go-live leaves them. Nothing to do tonight.": a quiet night, not a 
 email. Any other trouble fetching them fails the build, and the alarm emails. Its role
 (`RefreshRole`) has what the fleet tool needs, a look at the pipeline's state, read-only access
 to the releases bucket (with a listing, so S3 can say a file isn't there rather than "Access
-Denied"), and sending to the alert topic: it can't approve anything, start the pipeline, or
+Denied"), and sending to the alert topic (left from when a refresh emailed as it started; tools
+from before 2026-12-12 still do): it can't approve anything, start the pipeline, or
 write a release. It only ever launches the release the live box runs. Two things it can't fix by
 itself:
 
@@ -208,7 +209,7 @@ that refreshes is about 35 minutes of it (about 18¢) plus the second box for up
 (about 5¢). Updates that need one come every week or two, so about $1–2 a month in all.
 
 By hand, with the settings from [The fleet tool by hand](#the-fleet-tool-by-hand), and
-`RELEASE_BUCKET` and `ALERT_TOPIC` (the stack's alert topic) too: `npx tsx deploy/refresh.ts`. Or
+`RELEASE_BUCKET` too: `npx tsx deploy/refresh.ts`. Or
 start a build of `games-drawer-refresh` in CodeBuild.
 
 ## The fleet tool by hand

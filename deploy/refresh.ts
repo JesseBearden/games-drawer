@@ -13,8 +13,8 @@
  * It stays out of the way: nothing happens while the pipeline is putting a release on staging or
  * live, while a box is on trial, while the kill switch has the boxes stopped, or if the live box
  * doesn't answer (the site-down alarms cover that). Each night's log says what it decided and
- * why. It emails (the alert topic) when it starts a refresh; a refresh that fails emails through
- * the games-drawer-refresh-failed alarm.
+ * why. A refresh that fails emails, through the games-drawer-refresh-failed alarm. One that starts
+ * doesn't any more (user, 2026-12-12: not needed); its log says why it ran.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -72,8 +72,6 @@ export interface RefreshCloud {
   fleet: Cloud;
   /** Is this release's bundle still in the releases bucket (kept 60 days after it went live)? */
   releaseKept(release: string): boolean;
-  /** Email, through the alert topic. */
-  notify(subject: string, message: string): void;
   /** REFRESH=1 deploy.sh <release>: its exit code. */
   deploy(release: string): number;
   log(msg: string): void;
@@ -127,17 +125,6 @@ export async function nightly(c: RefreshCloud, settings: { domain: string; front
     );
   }
 
-  const message = [
-    `The game server box needs a restart for security updates:`,
-    ...reasons.map((r) => `- ${r}`),
-    '',
-    `So a fresh box with the same release (${release.slice(0, 7)}) and every update is taking over now, the way a go-live does: new tables go to it, and the old box finishes its games (up to 3 hours) before shutting down. Nobody is cut off. It takes about half an hour. If it fails, another email says so, and the site stays on the box it was on.`,
-  ].join('\n');
-  try {
-    c.notify('Games Drawer: a fresh box for security updates', message);
-  } catch (err) {
-    c.log(`Couldn't send the email (${err instanceof Error ? err.message : err}); refreshing anyway.`);
-  }
   c.log(`Refreshing: ${release.slice(0, 7)} goes live again on a fresh box.`);
   const code = c.deploy(release);
   if (code !== 0) throw new Error(`The refresh didn't finish (deploy.sh ended with ${code}; above). The site stays on box ${live.slot}.`);
@@ -150,8 +137,7 @@ const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function awsRefresh(env: NodeJS.ProcessEnv = process.env): RefreshCloud {
   const bucket = env.RELEASE_BUCKET;
-  const topic = env.ALERT_TOPIC;
-  if (!bucket || !topic) throw new Error('Set RELEASE_BUCKET and ALERT_TOPIC (the refresh project sets them).');
+  if (!bucket) throw new Error('Set RELEASE_BUCKET (the refresh project sets it).');
   const aws = (args: string[]) => execFileSync('aws', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PYTHONUTF8: '1' } });
   return {
     pipeline: readPipeline,
@@ -164,9 +150,6 @@ function awsRefresh(env: NodeJS.ProcessEnv = process.env): RefreshCloud {
         if (/\b404\b|Not Found/.test(String((err as { stderr?: string }).stderr ?? err))) return false;
         throw err;
       }
-    },
-    notify(subject, message) {
-      aws(['sns', 'publish', '--topic-arn', topic, '--subject', subject, '--message', message]);
     },
     deploy(release) {
       const res = spawnSync('bash', ['deploy/deploy.sh', release], { cwd: repoRoot, stdio: 'inherit', env: { ...env, REFRESH: '1', GO_LIVE: '' } });

@@ -97,9 +97,8 @@ const pipelineState = (staging?: string, production?: string, approve?: string):
   ],
 });
 
-function fake(o: { boxes?: Box[]; stopped?: string[]; answer?: string | Error; pipeline?: PipelineState | null; kept?: boolean; deployCode?: number; notifyFails?: boolean } = {}) {
+function fake(o: { boxes?: Box[]; stopped?: string[]; answer?: string | Error; pipeline?: PipelineState | null; kept?: boolean; deployCode?: number } = {}) {
   const ran: string[] = [];
-  const notified: { subject: string; message: string }[] = [];
   const deployed: string[] = [];
   const logs: string[] = [];
   const unexpected = () => {
@@ -129,17 +128,13 @@ function fake(o: { boxes?: Box[]; stopped?: string[]; answer?: string | Error; p
     pipeline: () => (o.pipeline === undefined ? pipelineState('Succeeded', 'Succeeded', 'Succeeded') : o.pipeline),
     fleet,
     releaseKept: () => o.kept ?? true,
-    notify(subject, message) {
-      if (o.notifyFails) throw new Error('AuthorizationError');
-      notified.push({ subject, message });
-    },
     deploy(release) {
       deployed.push(release);
       return o.deployCode ?? 0;
     },
     log: (m) => logs.push(m),
   };
-  return { cloud, ran, notified, deployed, logs };
+  return { cloud, ran, deployed, logs };
 }
 
 const settings = { domain: 'games.example', frontDoor: 'direct' as const };
@@ -150,20 +145,17 @@ describe('a night’s refresh', () => {
     const f = fake();
     expect(await nightly(f.cloud, settings)).toBe('nothing needed');
     expect(f.ran).toEqual([`a: ${CHECK_COMMAND}`]);
-    expect(f.notified).toEqual([]);
     expect(f.deployed).toEqual([]);
     expect(f.logs.at(-1)).toMatch(/^Nothing to do: box a \(aaaaaaa\)/);
   });
 
-  it('something does: emails, then puts the live release on a fresh box', async () => {
+  it('something does: puts the live release on a fresh box, and the log says why (no email: user, 2026-12-12)', async () => {
     const f = fake({ answer: updated });
     expect(await nightly(f.cloud, settings)).toBe('refreshed');
     expect(f.deployed).toEqual([LIVE]);
-    expect(f.notified).toHaveLength(1);
-    expect(f.notified[0].subject).toBe('Games Drawer: a fresh box for security updates');
-    expect(f.notified[0].message).toContain('The box wants a restart for its updates (linux-image-6.8.0-1020-aws).');
-    expect(f.notified[0].message).toContain('The game server (games-drawer@a.service)');
-    expect(f.notified[0].message).toContain('Nobody is cut off.');
+    const why = f.logs.find((l) => l.includes('needs a fresh box'))!;
+    expect(why).toContain('The box wants a restart for its updates (linux-image-6.8.0-1020-aws).');
+    expect(why).toContain('The game server (games-drawer@a.service)');
   });
 
   it.each([
@@ -178,7 +170,6 @@ describe('a night’s refresh', () => {
     expect(await nightly(f.cloud, settings)).toBe('skipped');
     expect(f.logs.at(-1)).toContain(why);
     expect(f.ran).toEqual([]);
-    expect(f.notified).toEqual([]);
     expect(f.deployed).toEqual([]);
   });
 
@@ -197,7 +188,6 @@ describe('a night’s refresh', () => {
     const gone = fake({ answer: updated, kept: false });
     await expect(nightly(gone.cloud, settings)).rejects.toThrow(/no longer in the releases bucket.*Going live with any release puts that right/);
     expect(gone.deployed).toEqual([]);
-    expect(gone.notified).toEqual([]);
 
     const unsure = fake({ answer: 'NEEDRESTART-VER: 3.6' });
     await expect(nightly(unsure.cloud, settings)).rejects.toThrow("Couldn't tell");
@@ -207,12 +197,6 @@ describe('a night’s refresh', () => {
   it('fails when the refresh doesn’t finish (deploy.sh has removed its box by then)', async () => {
     const f = fake({ answer: updated, deployCode: 1 });
     await expect(nightly(f.cloud, settings)).rejects.toThrow("The refresh didn't finish (deploy.sh ended with 1; above). The site stays on box a.");
-  });
-
-  it('refreshes even if the email can’t be sent, and says so', async () => {
-    const f = fake({ answer: updated, notifyFails: true });
-    expect(await nightly(f.cloud, settings)).toBe('refreshed');
-    expect(f.logs.some((l) => l.startsWith("Couldn't send the email (AuthorizationError)"))).toBe(true);
   });
 
   it('always the live release, whichever go-live left the tools', async () => {

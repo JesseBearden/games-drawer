@@ -504,7 +504,8 @@ export class GamesDrawerStack extends cdk.Stack {
     // bucket (REFRESH_COMMAND; none before the first go-live: a quiet night), with a role of its
     // own: everything the fleet tool needs and no more. Not the deploy role: that one can answer
     // the pipeline's approval and write releases, and this can do neither. It reads the pipeline's
-    // state, to keep out of its way, and emails when it starts a refresh.
+    // state, to keep out of its way. (It may send to the alert topic: tools from before 2026-12-12
+    // emailed when a refresh started. Today's don't: user, 2026-12-12.)
     const refreshRole = new iam.Role(this, 'RefreshRole', {
       description: 'Games Drawer nightly refresh: a fresh box on the live release when the live box needs a restart for security updates',
       assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
@@ -546,7 +547,7 @@ export class GamesDrawerStack extends cdk.Stack {
       schedule: events.Schedule.cron({ minute: '0', hour: '12' }),
       targets: [new targets.CodeBuildProject(refreshProject, { retryAttempts: 0 })],
     });
-    // An email when it fails (its own goes when it starts one). Not when it clears: that's just the next quiet night.
+    // An email when it fails, its only one. Not when it clears: that's just the next quiet night.
     const refreshFailed = new cw.Alarm(this, 'RefreshFailed', {
       alarmName: 'games-drawer-refresh-failed',
       alarmDescription:

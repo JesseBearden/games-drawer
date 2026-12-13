@@ -113,8 +113,8 @@ The plan is [docs/metrics-plan.md](../docs/metrics-plan.md); what the boxes send
   80%, or a box failing EC2's status check for 2 minutes. Boxes change with every deploy, so the
   box alarms watch the worst of the 4 slots. None for errors or the relay: the dashboard shows
   those. None for staging: its box sends no health numbers and isn't counted by the site check.
-  The nightly refresh emails when it starts one, and its alarm, `games-drawer-refresh-failed`,
-  when one fails (not when the next night is quiet).
+  The nightly refresh emails only when one fails, through its alarm, `games-drawer-refresh-failed`
+  (not when it starts one: user, 2026-12-12; nor when the next night is quiet).
 
 **If the kill switch fires:** the site goes down. Check the bill first; then
 [deploy/README.md](../deploy/README.md#after-the-kill-switch) says how to bring it back.
