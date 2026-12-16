@@ -1,4 +1,4 @@
-import type { Device, DeviceKind, GameId, GameInput, GameServerMessage, TablePhotoInfo } from '@tank/shared';
+import { AWAY_SHOWN_MS, type Device, type DeviceKind, type GameId, type GameInput, type GameServerMessage, type TablePhotoInfo } from '@tank/shared';
 
 /** A client connection. `send` takes pre-serialised JSON so broadcasts serialise once. */
 export interface Conn {
@@ -27,6 +27,11 @@ export interface Member {
   /** Public id shown to other clients (chat sender, voice peer). */
   readonly alias: string;
   readonly name: string;
+  /**
+   * False while their name is one the page made up (Room's Player.named): no line in Messages
+   * names them then. Left out (named) where nobody has a made-up name.
+   */
+  readonly named?: boolean;
   /** Colour index (TANK_COLORS) shared by chat and every game. */
   readonly color: number;
   readonly device: Device;
@@ -34,6 +39,13 @@ export interface Member {
   readonly conn: Conn | null;
   /** When their connection dropped (null while connected; left out where nobody tracks it). */
   readonly awaySince?: number | null;
+  /** Their browser's device number, scrambled (Room.join), or null; left out where nobody has one. */
+  readonly did?: string | null;
+  /**
+   * When they stepped out of the game to look at the others, still connected (Switch game with
+   * friends, user 2026-12-14), or null; left out where nobody steps out.
+   */
+  readonly outSince?: number | null;
 }
 
 /**
@@ -48,10 +60,13 @@ export const BOT_TAKEOVER_MS = 20_000;
  */
 export const TIMER_GAME_TICKS = 6;
 
-/** Does a computer play this seat now: nobody's there, or they've been gone BOT_TAKEOVER_MS. */
+/**
+ * Does a computer play this seat now: nobody's there, or they've been gone BOT_TAKEOVER_MS.
+ * Stepping out of the game to look at the others counts as gone, from when they stepped out.
+ */
 export function botPlays(m: Member | undefined, now: number): boolean {
   if (!m) return true;
-  if (m.conn) return false;
+  if (m.conn) return m.outSince != null && now - m.outSince >= BOT_TAKEOVER_MS;
   return m.awaySince == null || now - m.awaySince >= BOT_TAKEOVER_MS;
 }
 
@@ -61,6 +76,14 @@ export function botPlays(m: Member | undefined, now: number): boolean {
  */
 export function leftLongAgo(m: Member, now: number): boolean {
   return !m.conn && botPlays(m, now);
+}
+
+/**
+ * Dropped out a minute ago or more (AWAY_SHOWN_MS): pages leave them out of who's here, and their
+ * seat at the table goes to someone here who needs one (user, 2026-12-15).
+ */
+export function outOfSight(m: Member, now: number): boolean {
+  return !m.conn && m.awaySince != null && now - m.awaySince >= AWAY_SHOWN_MS;
 }
 
 /**
@@ -123,8 +146,11 @@ export interface GameHost {
   broadcast(msg: GameServerMessage): void;
   /** Send these in one frame to pages that take batches, one by one to the others. */
   broadcastTogether(out: readonly Outgoing[]): void;
-  /** A line in room chat (and its history). */
-  systemChat(text: string): void;
+  /**
+   * A line in room chat (and its history). `popFor`: it also pops up for them (ChatMessage
+   * popFor), being why what they asked for didn't happen.
+   */
+  systemChat(text: string, popFor?: Member): void;
   /**
    * A line in Messages about a move in the game ("Sam took Liz's 5 dots for a Pung."): everyone
    * here sees it, but it isn't kept for people who arrive later, so it never pushes the table's
@@ -138,10 +164,14 @@ export interface GameHost {
   mayStartPuzzle(m: Member): boolean;
   /** Jigsaw: one did start or come back. */
   puzzleStarted(m: Member): void;
+  /**
+   * Jigsaw: put the game away and take the table back to the game's page, with it picked (New
+   * puzzle, or a puzzle that wouldn't start): everyone picks the next one there (user, 2026-12-14:
+   * the puzzle picker is part of Jigsaw's page).
+   */
+  toPage?(): void;
   /** Photos people at the table uploaded for a jigsaw (in memory until the table closes). */
   photos?(): TablePhotoInfo[];
-  /** Whether people at this table may upload photos at all. */
-  readonly photoUploads?: boolean;
   /** Only automated tests and staging visitors have been at this table (what goes wrong here is left out of the problem feed). */
   readonly testOnly?: boolean;
 }
@@ -170,8 +200,12 @@ export interface ServerGame {
   seated?(): void;
   /** For games with seats: which one this member has (null if none, or watching). */
   seatOf?(session: string): number | null;
-  /** A member came back on a new connection. True if they got their old seat back. */
-  reconnect(m: Member): boolean;
+  /**
+   * A member came back on a new connection. True if they got their old seat back. `seat`: their
+   * seat at the table, where a game with seats deals them in if they had lost theirs in it and
+   * it's free (as addPlayer's).
+   */
+  reconnect(m: Member, seat?: number): boolean;
   /** A member's connection dropped; their seat is held. Returns a note for the chat line. */
   disconnect(m: Member, reason: string): string | null;
   /**
@@ -197,10 +231,13 @@ export interface ServerGame {
   readonly tickEvery?: number;
   dispose(): void;
   stats(): Record<string, unknown>;
-  /** The table's photos changed (someone added one). */
-  photosChanged?(): void;
   /** Whether this photo (its picture id, `photo-…`) is in use, so it isn't let go. */
   usesPhoto?(image: string): boolean;
-  /** It's on its own Game Setup (Jigsaw's puzzle picker), with nothing being played yet. */
+  /** Nothing is being played yet (Jigsaw, while a saved puzzle is read as it starts). */
   atSetup?(): boolean;
+  /**
+   * It's keeping something for someone who left (a Solitaire deal), so an empty table stays open
+   * while it does (Room.housekeeping), or there'd be nothing to come back to.
+   */
+  keepsForLeavers?(now: number): boolean;
 }

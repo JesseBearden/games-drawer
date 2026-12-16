@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { botPass, botPlay, DOMINOES_RULES, dominoesBotMove, gameInfo, GAMES, parseClientMessage, READY_COUNTDOWN_MS, Rng, spadesBotBid, spadesBotPlay, type DominoesView, type HeartsView, type ServerMessage, type SpadesView, type GameId } from '@tank/shared';
+import { AWAY_SHOWN_MS, botPass, botPlay, DOMINOES_RULES, dominoesBotMove, gameInfo, GAMES, parseClientMessage, READY_COUNTDOWN_MS, Rng, spadesBotBid, spadesBotPlay, type DominoesView, type HeartsView, type ServerMessage, type SpadesView, type GameId } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { HAND_END_MS, HeartsGame, TRICK_PAUSE_MS } from '../src/games/hearts';
@@ -8,8 +8,8 @@ import { SpadesGame } from '../src/games/spades';
 import { DominoesGame } from '../src/games/dominoes';
 import type { JigsawGame } from '../src/games/jigsaw';
 import { BOT_TAKEOVER_MS } from '../src/games/types';
-import { RoomManager } from '../src/manager';
-import { devicePseudonym, IDLE_ROOM_MS, IDLE_WARNING_MS, TABLE_ACTS, turnCredentials, type Conn, type RoomDeps, type Room } from '../src/room';
+import { RoomManager, type ManagerOptions } from '../src/manager';
+import { devicePseudonym, IDLE_ROOM_MS, IDLE_WARNING_MS, TABLE_ACTS, turnCredentials, type Conn, type Room } from '../src/room';
 import { stunFromTurn } from '../src/server';
 
 /** Pick a game at the table and have everyone here say they're ready, so it starts. */
@@ -41,7 +41,7 @@ class FakeConn implements Conn {
   }
 }
 
-function setup(over: Partial<RoomDeps> = {}) {
+function setup(over: Partial<ManagerOptions> = {}) {
   const clock = { now: 1_000_000 };
   const log = new MemoryLog();
   const rng = new Rng(7);
@@ -148,28 +148,51 @@ describe('private rooms are parties', () => {
     expect(a.room.game?.id).toBe('dominoes');
   });
 
-  it('picking another game starts the readiness over', () => {
+  it('Play <another game> with everyone before the start moves the table there: ready starts over, seats stay (user, 2026-12-14)', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-aaaa');
+    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
+    clock.now += 5000;
+    b.room.handle('session-bbbb', { t: 'pick', game: 'spades' });
+    // No vote: Spades is picked, with bbbb ready (Play is their I'm ready) and the countdown from the top.
+    expect(a.room.tableSetup()).toEqual({ pick: 'spades', seats: [alias('session-aaaa'), null, alias('session-bbbb'), null], ready: [alias('session-bbbb')], players: 4, mahjong: { points: false, full: false, learning: false }, startsInMs: READY_COUNTDOWN_MS });
+    expect(a.room.chatHistory.at(-1)!.text).toBe('bbbb picked Spades.');
+    expect(a.room.game).toBeNull();
+    a.room.handle('session-aaaa', { t: 'ready', ready: true });
+    expect(a.room.game?.id).toBe('spades');
+  });
+
+  it('Play <game> with everyone is your I’m ready: the countdown starts at once', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
-    b.room.handle('session-bbbb', { t: 'pick', game: 'spades' });
-    expect(a.room.tableSetup()).toEqual({ pick: 'spades', seats: [null, null, null, null], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
-    b.room.handle('session-bbbb', { t: 'ready', ready: true });
-    expect(a.room.game).toBeNull();
-    // Not ready any more, then ready again.
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
-    expect(a.room.game?.id).toBe('spades');
+    a.room.handle('session-aaaa', { t: 'pick', game: 'dominoes' });
+    expect(b.conn.of('table').at(-1)!.table).toMatchObject({ pick: 'dominoes', ready: [a.room.players.get('session-aaaa')!.alias], startsInMs: READY_COUNTDOWN_MS });
+    // Pressing it again (or I'm ready) is the same.
+    a.room.handle('session-aaaa', { t: 'pick', game: 'dominoes' });
+    expect(a.room.tableSetup().ready).toHaveLength(1);
+    b.room.handle('session-bbbb', { t: 'pick', game: 'dominoes' });
+    expect(a.room.game?.id).toBe('dominoes');
+    // On your own too: it counts down (Start, on your own, is its own message: start), and I'm
+    // ready starts it.
+    const solo = setup();
+    const c = joinPrivate(solo.mgr, 'session-cccc');
+    c.room.handle('session-cccc', { t: 'pick', game: 'hearts' });
+    expect(c.room.game).toBeNull();
+    expect(c.room.tableSetup().startsInMs).toBe(READY_COUNTDOWN_MS);
+    c.room.handle('session-cccc', { t: 'ready', ready: true });
+    expect(c.room.game?.id).toBe('hearts');
   });
 
   it('no one can say they are ready before a game is picked', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
+    joinPrivate(mgr, 'session-bbbb', a.room.code);
     a.room.handle('session-aaaa', { t: 'ready', ready: true });
     expect(a.room.tableSetup().ready).toEqual([]);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-    expect(a.room.game).toBeNull();
+    expect(a.room.tableSetup().startsInMs).toBeUndefined();
   });
 
   it('a ready taken back doesn’t start the game', () => {
@@ -177,15 +200,14 @@ describe('private rooms are parties', () => {
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
     a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
     a.room.handle('session-aaaa', { t: 'ready', ready: false });
     b.room.handle('session-bbbb', { t: 'ready', ready: true });
     expect(a.room.game).toBeNull();
     expect(a.room.tableSetup().ready).toEqual([b.room.players.get('session-bbbb')!.alias]);
   });
 
-  describe('the countdown on Game Setup', () => {
-    /** Three at a table with `game` picked; the clock, the manager and each person. */
+  describe('the countdown once a game is picked', () => {
+    /** Three at a table with `game` picked (as an older page did: nobody ready yet); the clock, the manager and each person. */
     const three = (game: GameId) => {
       const env = setup();
       const a = joinPrivate(env.mgr, 'session-aaaa');
@@ -194,6 +216,7 @@ describe('private rooms are parties', () => {
       // (A game on trial, River Game, is picked by someone who came in on staging.)
       if (gameInfo(game).offered === 'staging') a.conn.onStaging = true;
       a.room.handle('session-aaaa', { t: 'pick', game });
+      a.room.handle('session-aaaa', { t: 'ready', ready: false });
       /** A second of the server's clock, housekeeping included (where the countdown is checked). */
       const tick = (ms: number) => {
         env.clock.now += ms;
@@ -215,17 +238,17 @@ describe('private rooms are parties', () => {
       expect(t.room.game).toBeNull();
     });
 
-    it('when it runs out the game starts, with seats given to those who didn’t pick one', () => {
+    it('when it runs out the game starts, everyone in their seats at the table', () => {
       const t = three('hearts');
-      t.room.handle('session-bbbb', { t: 'sit', seat: 2 });
+      t.room.handle('session-bbbb', { t: 'sit', seat: 3 });
       t.room.handle('session-aaaa', { t: 'ready', ready: true });
       t.tick(READY_COUNTDOWN_MS - 1000);
       expect(t.room.game).toBeNull();
       t.tick(1000);
       const hearts = t.room.game as HeartsGame;
       expect(hearts.id).toBe('hearts');
-      expect(hearts.seatOf('session-bbbb')).toBe(2);
       expect(hearts.seatOf('session-aaaa')).toBe(0);
+      expect(hearts.seatOf('session-bbbb')).toBe(3);
       expect(hearts.seatOf('session-cccc')).toBe(1);
       expect(t.c.conn.of('game').at(-1)!.game).toBe('hearts');
       expect(t.room.chatHistory.at(-1)!.text).toBe('Hearts is starting.');
@@ -266,11 +289,12 @@ describe('private rooms are parties', () => {
       expect(left(rv.c.conn)).toBe(READY_COUNTDOWN_MS);
     });
 
-    it('Change game ends it, and everyone goes back to Game Choice', () => {
+    it('an older page’s Switch game ends it and lets the pick go; the seats stay', () => {
       const t = three('spades');
       t.room.handle('session-aaaa', { t: 'ready', ready: true });
       t.room.handle('session-bbbb', { t: 'pick', game: null });
-      expect(t.c.conn.of('table').at(-1)!.table).toEqual({ pick: null, seats: [], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
+      expect(t.c.conn.of('table').at(-1)!.table).toEqual({ pick: null, seats: t.room.tableSetup().seats, ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
+      expect(t.room.tableSetup().seats.filter(Boolean)).toHaveLength(3);
       expect(t.room.chatHistory.at(-1)!.text).toBe('bbbb went back to pick another game.');
       t.tick(READY_COUNTDOWN_MS);
       expect(t.room.game).toBeNull();
@@ -302,14 +326,13 @@ describe('private rooms are parties', () => {
       const a = joinPrivate(env.mgr, 'session-aaaa');
       joinPrivate(env.mgr, 'session-bbbb', a.room.code);
       a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-      a.room.handle('session-aaaa', { t: 'ready', ready: true });
       expect(a.room.tableSetup().startsInMs).toBe(3000);
       env.clock.now += 3000;
       env.mgr.housekeeping();
       expect(a.room.game?.id).toBe('hearts');
     });
 
-    it('Change game is understood, and a Change game with nothing picked does nothing', () => {
+    it('an older page’s Switch game is understood, and does nothing with nothing picked', () => {
       expect(parseClientMessage(JSON.stringify({ t: 'pick', game: null }))).toEqual({ t: 'pick', game: null });
       expect(parseClientMessage(JSON.stringify({ t: 'pick', game: 'nope' }))).toBeNull();
       const { mgr } = setup();
@@ -327,91 +350,237 @@ describe('private rooms are parties', () => {
     });
   });
 
-  it('people pick seats for the card and tile games, and keep them when it starts', () => {
+  it('everyone gets a seat on arrival, across from each other first, whatever is picked', () => {
+    const { mgr } = setup();
+    const a = joinPrivate(mgr, 'session-aaaa');
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    const seats = () => a.room.tableSetup().seats;
+    expect(seats()).toEqual([alias('session-aaaa'), null, null, null]);
+    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
+    expect(seats()).toEqual([alias('session-aaaa'), null, alias('session-bbbb'), null]);
+    // Everyone is told (the welcome has it for the new one).
+    expect(a.conn.of('table').at(-1)!.table.seats).toEqual(seats());
+    expect(b.conn.of('welcome')[0].table.seats).toEqual(seats());
+    for (const x of ['cccc', 'dddd', 'eeee']) joinPrivate(mgr, `session-${x}`, a.room.code);
+    expect(seats()).toEqual(['aaaa', 'cccc', 'bbbb', 'dddd'].map((x) => alias(`session-${x}`)));
+    // A fifth has none until one frees up: then they take it.
+    expect(seats()).not.toContain(alias('session-eeee'));
+    a.room.handle('session-cccc', { t: 'leave' });
+    expect(seats()[1]).toBe(alias('session-eeee'));
+  });
+
+  it('a fifth person whose phone dropped takes a seat that came free meanwhile, once back (review 2026-12-15)', () => {
+    const { mgr } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    for (const x of ['samantha', 'penny', 'judy']) joinPrivate(mgr, `session-${x}`, a.room.code);
+    const fifth = joinPrivate(mgr, 'session-penny2', a.room.code);
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    const seats = () => a.room.tableSetup().seats;
+    expect(seats()).not.toContain(alias('session-penny2'));
+    a.room.disconnect('session-penny2', fifth.conn, 'disconnect');
+    // Judy's seat frees up while they're away: seats go to people here first, and nobody here needs it.
+    a.room.handle('session-judy', { t: 'leave' });
+    expect(seats()[3]).toBeNull();
+    // Back (a reload, the same session): the free seat is theirs, and everyone is told.
+    const conn = new FakeConn();
+    const r = a.room.join(conn, 'session-penny2', 'penny2', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    a.room.sendWelcome('session-penny2', r);
+    expect(seats()[3]).toBe(alias('session-penny2'));
+    expect(a.conn.of('table').at(-1)!.table.seats).toEqual(seats());
+  });
+
+  it('tells everyone when someone has been gone long enough that a game starting now leaves them out (review 2026-12-15)', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    const b = joinPrivate(mgr, 'session-samantha', a.room.code);
+    const told = () => a.conn.of('members').at(-1)!.members.find((m) => m.name === 'samantha')!;
+    a.room.disconnect('session-samantha', b.conn, 'disconnect');
+    // Only just gone: still dealt in, so not `gone` (the page counts the seats in play from it).
+    expect(told()).toEqual({ id: b.room.players.get('session-samantha')!.alias, name: 'samantha', color: expect.any(Number), connected: false });
+    clock.now += BOT_TAKEOVER_MS - 1000;
+    mgr.housekeeping();
+    expect(told().gone).toBeUndefined();
+    clock.now += 1000;
+    mgr.housekeeping();
+    expect(told().gone).toBe(true);
+    // Said once.
+    const count = a.conn.of('members').length;
+    clock.now += 1000;
+    mgr.housekeeping();
+    expect(a.conn.of('members')).toHaveLength(count);
+    // Back: here again.
+    const r = a.room.join(new FakeConn(), 'session-samantha', 'samantha', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    expect(told()).toMatchObject({ connected: true });
+    expect(told().gone).toBeUndefined();
+  });
+
+  it('someone gone a minute is hidden from the pages, and their seat is anyone’s here until they’re back (user, 2026-12-15)', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    const b = joinPrivate(mgr, 'session-samantha', a.room.code);
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    const sam = alias('session-samantha');
+    const told = () => a.conn.of('members').at(-1)!.members.find((m) => m.id === sam)!;
+    const seats = () => a.room.tableSetup().seats;
+    const samSeat = seats().indexOf(sam);
+    expect(samSeat).toBeGreaterThanOrEqual(0);
+    a.room.disconnect('session-samantha', b.conn, 'disconnect');
+    // Under a minute: shown, with her "zzz", and her seat is hers.
+    clock.now += AWAY_SHOWN_MS - 1000;
+    mgr.housekeeping();
+    expect(told().gone).toBe(true);
+    expect(told().hidden).toBeUndefined();
+    a.room.handle('session-jesse', { t: 'sit', seat: samSeat });
+    expect(a.conn.of('chat').at(-1)!.msg.text).toBe('samantha is sitting there.');
+    expect(seats()[samSeat]).toBe(sam);
+    // A minute: pages are told to leave her out, once.
+    clock.now += 1000;
+    mgr.housekeeping();
+    expect(told().hidden).toBe(true);
+    const count = a.conn.of('members').length;
+    clock.now += 1000;
+    mgr.housekeeping();
+    expect(a.conn.of('members')).toHaveLength(count);
+    // Her seat is kept for her, until someone here takes it.
+    expect(seats()[samSeat]).toBe(sam);
+    a.room.handle('session-jesse', { t: 'sit', seat: samSeat });
+    expect(seats()[samSeat]).toBe(alias('session-jesse'));
+    expect(seats()).not.toContain(sam);
+    // Back: shown again, in a free seat.
+    const r = a.room.join(new FakeConn(), 'session-samantha', 'samantha', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    expect(told().hidden).toBeUndefined();
+    expect(told().connected).toBe(true);
+    expect(seats()).toContain(sam);
+  });
+
+  it('back within a while, they keep their seat; a full table’s newcomer takes the seat of someone gone a minute', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    const others = ['samantha', 'penny', 'judy'].map((n) => joinPrivate(mgr, `session-${n}`, a.room.code));
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    const seats = () => a.room.tableSetup().seats;
+    expect(seats().every(Boolean)).toBe(true);
+    const judySeat = seats().indexOf(alias('session-judy'));
+    // Judy closes the page; back before anyone needs the seat, it's still hers.
+    a.room.disconnect('session-judy', others[2].conn, 'disconnect');
+    clock.now += AWAY_SHOWN_MS * 3;
+    mgr.housekeeping();
+    let r = a.room.join(new FakeConn(), 'session-judy', 'judy', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    expect(seats()[judySeat]).toBe(alias('session-judy'));
+    // Gone again: someone new, at a full table, takes her seat once she's been gone a minute.
+    a.room.disconnect('session-judy', a.room.players.get('session-judy')!.conn!, 'disconnect');
+    clock.now += AWAY_SHOWN_MS;
+    mgr.housekeeping();
+    const lookup = mgr.resolve({ kind: 'private', code: a.room.code }, 'session-liz');
+    if (!lookup.ok) throw new Error(lookup.code);
+    r = lookup.room.join(new FakeConn(), 'session-liz', 'liz', 'desktop');
+    if (!r.ok) throw new Error(r.code);
+    expect(seats()[judySeat]).toBe(alias('session-liz'));
+  });
+
+  it('tapping an empty seat moves you there; a taken one stays taken; picking a game keeps them all', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
     const alias = (s: string) => a.room.players.get(s)!.alias;
-    a.room.handle('session-aaaa', { t: 'pick', game: 'spades' });
-    a.room.handle('session-aaaa', { t: 'sit', seat: 2 });
+    // (No game picked yet: seats are the table's.)
     b.room.handle('session-bbbb', { t: 'sit', seat: 0 });
-    expect(a.conn.of('table').at(-1)!.table.seats).toEqual([alias('session-bbbb'), null, alias('session-aaaa'), null]);
-    // A taken seat stays taken.
-    b.room.handle('session-bbbb', { t: 'sit', seat: 2 });
-    expect(a.room.tableSetup().seats[2]).toBe(alias('session-aaaa'));
     expect(b.conn.of('chat').at(-1)!.msg.text).toBe('aaaa is sitting there.');
-    // Moving leaves your old seat.
     b.room.handle('session-bbbb', { t: 'sit', seat: 3 });
-    expect(a.room.tableSetup().seats).toEqual([null, null, alias('session-aaaa'), alias('session-bbbb')]);
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
-    b.room.handle('session-bbbb', { t: 'ready', ready: true });
-    const spades = a.room.game as SpadesGame;
-    expect(spades.seatOf('session-aaaa')).toBe(2);
-    expect(spades.seatOf('session-bbbb')).toBe(3);
-    // The table is clear again for next time.
-    expect(a.room.tableSetup()).toEqual({ pick: null, seats: [], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
-  });
-
-  it('people who didn’t pick a seat get a free one, around those who did', () => {
-    const { mgr } = setup();
-    const a = joinPrivate(mgr, 'session-aaaa');
-    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-    b.room.handle('session-bbbb', { t: 'sit', seat: 0 });
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
-    b.room.handle('session-bbbb', { t: 'ready', ready: true });
-    const hearts = a.room.game as HeartsGame;
-    expect(hearts.seatOf('session-bbbb')).toBe(0);
-    expect(hearts.seatOf('session-aaaa')).toBe(1);
-  });
-
-  it('Play Jigsaw opens its puzzle picker, its Game Setup, for everyone at once: no seats and no I’m ready', () => {
-    const { mgr } = setup();
-    const a = joinPrivate(mgr, 'session-aaaa');
-    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw' });
-    const jigsaw = a.room.game as JigsawGame;
-    expect(jigsaw.id).toBe('jigsaw');
-    expect(jigsaw.phase).toBe('setup');
-    expect(b.conn.of('game').at(-1)!.game).toBe('jigsaw');
-    expect(a.room.chatHistory.at(-1)!.text).toBe('aaaa picked Jigsaw.');
-    // Nothing at the table to sit at or be ready for.
+    expect(a.conn.of('table').at(-1)!.table.seats).toEqual([alias('session-aaaa'), null, null, alias('session-bbbb')]);
+    a.room.handle('session-aaaa', { t: 'pick', game: 'spades' });
+    expect(a.room.tableSetup().seats).toEqual([alias('session-aaaa'), null, null, alias('session-bbbb')]);
+    // Another game picked before the start: the same seats.
+    b.room.handle('session-bbbb', { t: 'pick', game: 'hearts' });
+    expect(a.room.tableSetup().seats).toEqual([alias('session-aaaa'), null, null, alias('session-bbbb')]);
     a.room.handle('session-aaaa', { t: 'sit', seat: 1 });
     a.room.handle('session-aaaa', { t: 'ready', ready: true });
-    expect(a.room.tableSetup()).toEqual({ pick: null, seats: [], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
-    // Someone coming now lands on the picker too.
-    const c = joinPrivate(mgr, 'session-cccc', a.room.code);
-    expect(c.conn.of('welcome')[0].game).toBe('jigsaw');
+    const hearts = a.room.game as HeartsGame;
+    expect(hearts.seatOf('session-aaaa')).toBe(1);
+    expect(hearts.seatOf('session-bbbb')).toBe(3);
+    // Moving mid-game does nothing; after it, the seats are as they were, ready for the next.
+    a.room.handle('session-aaaa', { t: 'sit', seat: 2 });
+    expect(hearts.seatOf('session-aaaa')).toBe(1);
+    a.room.handle('session-aaaa', { t: 'lobby' });
+    expect(a.room.tableSetup()).toEqual({ pick: null, seats: [null, alias('session-aaaa'), null, alias('session-bbbb')], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
   });
 
-  it('Change game on Jigsaw’s puzzle picker takes everyone back to Game Choice', () => {
+  it('Jigsaw is picked like the rest: the puzzle with it, everyone brought to its page, then the countdown', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-aaaa');
+    const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
+    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: 'dog', pieces: 50 } } });
+    expect(a.room.game).toBeNull();
+    expect(b.conn.of('table').at(-1)!.table).toMatchObject({ pick: 'jigsaw', jigsaw: { image: 'dog', pieces: 50 }, startsInMs: READY_COUNTDOWN_MS });
+    expect(a.room.chatHistory.at(-1)!.text).toBe('aaaa picked Jigsaw.');
+    // Anyone changes the picture or the pieces; the countdown goes on.
+    clock.now += 5000;
+    b.room.handle('session-bbbb', { t: 'puzzle', pick: { image: 'tulips', pieces: 250 } });
+    expect(a.conn.of('table').at(-1)!.table).toMatchObject({ jigsaw: { image: 'tulips', pieces: 250 }, startsInMs: READY_COUNTDOWN_MS - 5000 });
+    // Not a picture on the list, or a size it doesn't come in: ignored.
+    b.room.handle('session-bbbb', { t: 'puzzle', pick: { image: 'nope', pieces: 200 } });
+    b.room.handle('session-bbbb', { t: 'puzzle', pick: { image: 'tulips', pieces: 7 } });
+    expect(a.room.tableSetup().jigsaw).toEqual({ image: 'tulips', pieces: 250 });
+    // I'm ready starts it sooner, with that puzzle.
+    b.room.handle('session-bbbb', { t: 'ready', ready: true });
+    const jigsaw = a.room.game as JigsawGame;
+    expect(jigsaw.id).toBe('jigsaw');
+    expect(jigsaw.phase).toBe('playing');
+    expect(jigsaw.state).toMatchObject({ image: 'tulips' });
+    expect(jigsaw.state!.cols * jigsaw.state!.rows).toBeGreaterThan(200);
+    // (No seats in Jigsaw: the puzzle can't be changed once it's on.)
+    b.room.handle('session-bbbb', { t: 'puzzle', pick: { image: 'dog', pieces: 20 } });
+    expect(a.room.tableSetup().jigsaw).toBeUndefined();
+  });
+
+  it('Jigsaw picked without a puzzle (an older page) has one ready anyway', () => {
+    const { mgr } = setup();
+    const a = joinPrivate(mgr, 'session-aaaa');
+    joinPrivate(mgr, 'session-bbbb', a.room.code);
+    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw' });
+    const pick = a.room.tableSetup().jigsaw!;
+    expect(pick.image).toBeTruthy();
+    expect(pick.pieces).toBeGreaterThan(0);
+  });
+
+  it('New puzzle ends the game with nothing picked, and brings everyone to Jigsaw’s page with the last puzzle marked', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw' });
-    b.room.handle('session-bbbb', { t: 'lobby' });
+    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: 'tulips', pieces: 20 } } });
+    b.room.handle('session-bbbb', { t: 'ready', ready: true });
+    expect(a.room.game?.id).toBe('jigsaw');
+    b.room.handle('session-bbbb', { t: 'g', m: { t: 'pz-setup' } });
     expect(a.room.game).toBeNull();
-    expect(a.conn.of('game').at(-1)!.game).toBeNull();
-    expect(a.room.tableSetup().pick).toBeNull();
-    expect(a.room.chatHistory.at(-1)!.text).toBe('bbbb went back to pick another game.');
+    // (User, 2026-12-15: as leaving any game, so ‹ to another game's page doesn't say Back to Jigsaw.)
+    expect(a.room.tableSetup()).toMatchObject({ pick: null, ready: [] });
+    expect(a.room.tableSetup().jigsaw).toBeUndefined();
+    expect(a.room.tableSetup().startsInMs).toBeUndefined();
+    for (const c of [a.conn, b.conn]) expect(c.of('game').at(-1)).toEqual({ t: 'game', game: null, page: 'jigsaw', last: { image: 'tulips', pieces: 20 } });
+    // From there it's like any game's page: Play Jigsaw with everyone picks it again, with a countdown.
+    a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: 'tulips', pieces: 20 } } });
+    expect(a.room.tableSetup()).toMatchObject({ pick: 'jigsaw', jigsaw: { image: 'tulips', pieces: 20 }, startsInMs: READY_COUNTDOWN_MS });
   });
 
-  it('Tanks has no seats to pick', () => {
+  it('Tanks has no seats of its own: it starts at once, and the table’s seats stay for later', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
     a.room.handle('session-aaaa', { t: 'pick', game: 'tanks' });
     a.room.handle('session-aaaa', { t: 'sit', seat: 1 });
     expect(a.room.game?.id).toBe('tanks');
-    expect(a.room.tableSetup().seats).toEqual([]);
+    expect(a.room.tableSetup().seats).toEqual([a.room.players.get('session-aaaa')!.alias, null, null, null]);
   });
 
   it('someone who dropped out doesn’t hold up the start, and keeps their seat', () => {
     const { mgr } = setup();
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'dominoes' });
     b.room.handle('session-bbbb', { t: 'sit', seat: 1 });
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
+    a.room.handle('session-aaaa', { t: 'pick', game: 'dominoes' });
     // bbbb's connection drops: everyone still here is ready, so it starts, with bbbb's seat kept.
     b.room.disconnect('session-bbbb', b.conn, 'disconnect');
     expect(a.room.game?.id).toBe('dominoes');
@@ -423,13 +592,13 @@ describe('private rooms are parties', () => {
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
     const c = joinPrivate(mgr, 'session-cccc', a.room.code);
-    a.room.handle('session-aaaa', { t: 'pick', game: 'hearts' });
-    b.room.handle('session-bbbb', { t: 'sit', seat: 1 });
-    b.room.handle('session-bbbb', { t: 'ready', ready: true });
+    const alias = (s: string) => a.room.players.get(s)!.alias;
+    b.room.handle('session-bbbb', { t: 'pick', game: 'hearts' });
+    a.room.handle('session-aaaa', { t: 'ready', ready: false });
     b.room.disconnect('session-bbbb', b.conn, 'left');
-    expect(a.room.tableSetup().seats).toEqual([null, null, null, null]);
+    expect(a.room.tableSetup().seats).toEqual([alias('session-aaaa'), alias('session-cccc'), null, null]);
     expect(a.room.tableSetup().ready).toEqual([]);
-    expect(c.conn.of('table').at(-1)!.table.seats[1]).toBeNull();
+    expect(c.conn.of('table').at(-1)!.table.seats[2]).toBeNull();
     expect(a.room.game).toBeNull();
   });
 
@@ -469,8 +638,8 @@ describe('private rooms are parties', () => {
     const e = joinPrivate(mgr, 'session-eeee', a.room.code);
     expect(a.room.members().map((m) => m.name)).toEqual(['aaaa', 'cccc', 'dddd', 'eeee']);
     expect(a.conn.of('chat').some((m) => m.msg.text.startsWith('bbbb left'))).toBe(true);
-    // The new person gets the seat that was being played for them.
-    expect((a.room.game as HeartsGame).seatOf('session-eeee')).toBe(1);
+    // The new person gets the seat that was being played for them (bbbb's, across from aaaa).
+    expect((a.room.game as HeartsGame).seatOf('session-eeee')).toBe(2);
     expect(e.conn.of('welcome').length).toBe(1);
     // bbbb coming back now is someone new, and the table is full.
     expect(() => joinPrivate(mgr, 'session-bbbb', a.room.code)).toThrow('room-full');
@@ -509,7 +678,6 @@ describe('private rooms are parties', () => {
     const a = joinPrivate(mgr, 'session-aaaa');
     for (const s of ['bbbb', 'cccc', 'dddd']) joinPrivate(mgr, `session-${s}`, a.room.code);
     a.room.handle('session-aaaa', { t: 'pick', game: 'spades' });
-    a.room.handle('session-aaaa', { t: 'ready', ready: true });
     expect(a.room.tableSetup().pick).toBe('spades');
     joinPrivate(mgr, 'session-eeee', a.room.code);
     expect(a.room.tableSetup().pick).toBeNull();
@@ -528,12 +696,12 @@ describe('private rooms are parties', () => {
     if (!r.ok) throw new Error(r.code);
     lookup.room.sendWelcome('session-aaaa', r);
     expect(lookup.room.game).toBeNull();
-    expect(conn.of('welcome')[0].table).toEqual({ pick: 'hearts', seats: [null, null, null, null], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
+    expect(conn.of('welcome')[0].table).toEqual({ pick: 'hearts', seats: [lookup.room.players.get('session-aaaa')!.alias, null, null, null], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
     lookup.room.handle('session-aaaa', { t: 'ready', ready: true });
     expect(lookup.room.game?.id).toBe('hearts');
   });
 
-  it('a table opened from Jigsaw’s page opens on its puzzle picker', () => {
+  it('a table opened from Jigsaw’s page has Jigsaw picked, with a puzzle', () => {
     const { mgr } = setup();
     const lookup = mgr.resolve({ kind: 'create-private', game: 'jigsaw' }, 'session-aaaa');
     if (!lookup.ok) throw new Error();
@@ -541,18 +709,19 @@ describe('private rooms are parties', () => {
     const r = lookup.room.join(conn, 'session-aaaa', 'aaaa', 'desktop');
     if (!r.ok) throw new Error(r.code);
     lookup.room.sendWelcome('session-aaaa', r);
-    expect(conn.of('welcome')[0].game).toBe('jigsaw');
-    expect((lookup.room.game as JigsawGame).phase).toBe('setup');
-    expect(conn.of('g').some((m) => m.m.t === 'pz-state' && m.m.phase === 'setup')).toBe(true);
+    expect(conn.of('welcome')[0].game).toBeNull();
+    expect(conn.of('welcome')[0].table.pick).toBe('jigsaw');
+    expect(conn.of('welcome')[0].table.jigsaw?.image).toBeTruthy();
     // (Nobody started it: there's no line about it in Messages.)
     expect(lookup.room.chatHistory.some((c) => c.text.includes('Jigsaw'))).toBe(false);
   });
 
   it('every game that’s switched on can be picked when a table is made', () => {
-    const { mgr } = setup();
+    // (A table for each game: more than this test's usual cap on tables.)
+    const { mgr } = setup({ maxPrivateRooms: 50 });
     for (const { id } of GAMES.filter((g) => g.offered === true)) expect(mgr.resolve({ kind: 'create-private', game: id }, `session-${id}`).ok).toBe(true);
     // And on staging, the games on trial there too (a fresh server: the first one's tables count).
-    const staging = setup().mgr;
+    const staging = setup({ maxPrivateRooms: 50 }).mgr;
     for (const { id } of GAMES.filter((g) => g.offered)) expect(staging.resolve({ kind: 'create-private', game: id }, `session-s-${id}`, undefined, true).ok).toBe(true);
   });
 
@@ -704,6 +873,19 @@ describe('private rooms are parties', () => {
     // The newcomer's first game message comes after its welcome.
     const firstG = b.conn.sent.findIndex((m) => m.t === 'g');
     expect(firstG).toBeGreaterThan(b.conn.sent.findIndex((m) => m.t === 'welcome'));
+  });
+
+  it('people who join mid-game play in the seats the table gives them: in Spades, the first is a partner (review 2026-12-15)', () => {
+    const { mgr } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    play(a.room, 'spades');
+    const spades = a.room.game as SpadesGame;
+    const tableSeat = (s: string) => a.room.tableSetup().seats.indexOf(a.room.players.get(s)!.alias);
+    for (const [who, seat] of [['session-samantha', 2], ['session-penny', 1], ['session-judy', 3]] as const) {
+      joinPrivate(mgr, who, a.room.code);
+      expect(tableSeat(who), who).toBe(seat);
+      expect(spades.seatOf(who), who).toBe(seat);
+    }
   });
 });
 
@@ -876,11 +1058,13 @@ describe('spades in a room', () => {
     const env = setup();
     const a = joinPrivate(env.mgr, 'session-aaaa');
     const b = joinPrivate(env.mgr, 'session-bbbb', a.room.code);
+    // (They'd sit across, as partners: bbbb moves beside aaaa, to play against them.)
+    b.room.handle('session-bbbb', { t: 'sit', seat: 1 });
     play(a.room, 'spades');
     return { ...env, a, b, game: a.room.game as SpadesGame };
   }
 
-  it('the first two people are opponents; bids go in turn and bots wait theirs', () => {
+  it('two people side by side are opponents; bids go in turn and bots wait theirs', () => {
     const { a, game, mgr, clock } = spadesRoom();
     expect(game.seatOf('session-aaaa')).toBe(0);
     expect(game.seatOf('session-bbbb')).toBe(1);
@@ -1479,5 +1663,20 @@ describe('coming back in a new tab', () => {
     clock.now += 1000;
     come(mgr, a.room.code, 'session-mom2', 'Mom', 'device-moms-phone-1234');
     expect(a.room.tableSetup().seats[2]).toBe(momAlias());
+  });
+
+  it('at the table before a game, everyone is told the seat is theirs again, not left empty (review 2026-12-15)', () => {
+    const { mgr, clock } = setup();
+    const a = joinPrivate(mgr, 'session-jesse');
+    come(mgr, a.room.code, 'session-samantha1', 'Samantha', 'device-samanthas-phone-1234');
+    a.room.handle('session-jesse', { t: 'pick', game: 'hearts' });
+    a.room.disconnect('session-samantha1', a.room.players.get('session-samantha1')!.conn, 'disconnect');
+    clock.now += 1000;
+    come(mgr, a.room.code, 'session-samantha2', 'Samantha', 'device-samanthas-phone-1234');
+    const seats = a.room.tableSetup().seats;
+    expect(seats[2]).toBe(a.room.players.get('session-samantha2')!.alias);
+    // Jesse's page was told so too (it had just been told the seat was empty): it doesn't offer
+    // him a seat that's hers.
+    expect(a.conn.of('table').at(-1)!.table.seats).toEqual(seats);
   });
 });

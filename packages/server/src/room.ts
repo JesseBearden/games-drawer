@@ -16,7 +16,28 @@ import {
   defaultPlayers,
   fewestPlayers,
   hasSetup,
-  setupInGame,
+  isSolo,
+  maxPieces,
+  parsePuzzlePick,
+  photoIdOf,
+  PUZZLE_IMAGES,
+  puzzleImage,
+  seatForNewcomer,
+  SURPRISE_IMAGE,
+  surpriseMaxPieces,
+  surprisePictures,
+  SWAP_AGAIN_MS,
+  SWAP_ASK_GAP_MS,
+  SWAP_ASK_MS,
+  type SwapAsk,
+  type SwapEnd,
+  type PuzzlePick,
+  isSolVariant,
+  solDefaultRules,
+  solRulesFor,
+  type SolRules,
+  type SolSuitCount,
+  type SolVariant,
   READY_COUNTDOWN_MS,
   photoImageId,
   PHOTOS_PER_TABLE,
@@ -30,10 +51,14 @@ import {
   type ChatMessage,
   type ClientMessage,
   type Device,
+  type GameChoices,
   type GameConfig,
   type GameId,
   type GameServerMessage,
+  type GameVote,
   type MemberInfo,
+  PROPOSE_AGAIN_MS,
+  VOTE_MS,
   type ServerMessage,
   type TableInfo,
   RIVER,
@@ -51,11 +76,12 @@ import { SpadesGame } from './games/spades';
 import { DominoesGame } from './games/dominoes';
 import { ThreeThirteenGame } from './games/threeThirteen';
 import { MahjongGame } from './games/mahjong';
-import { JigsawGame } from './games/jigsaw';
+import { jigsawMemory, JigsawGame } from './games/jigsaw';
 import { PuzzleStore } from './puzzleStore';
 import { TanksGame } from './games/tanks';
 import { RiverGame } from './games/river';
-import { leftLongAgo, type Conn, type GameHost, type Member, type Outgoing, type ServerGame } from './games/types';
+import { SolitaireGame } from './games/solitaire';
+import { leftLongAgo, outOfSight, type Conn, type GameHost, type Member, type Outgoing, type ServerGame } from './games/types';
 import { LOBBY, personKey, type CensusEntry } from './metrics';
 import type { TablePhoto } from './photos';
 import type { ProblemFeed } from './problems';
@@ -81,7 +107,7 @@ export interface RoomDeps {
    * (someone who left a game open and walked away). Everyone gets IDLE_WARNING_MS of warning.
    */
   idleRoomMs?: number;
-  /** Game Setup's countdown after the first I'm ready (READY_COUNTDOWN_MS unless a test shortens it). */
+  /** The countdown once a game is picked (READY_COUNTDOWN_MS unless a test shortens it). */
   readyCountdownMs?: number;
   cfg?: Partial<GameConfig>;
   seed?: number;
@@ -109,9 +135,26 @@ export const IDLE_ROOM_MS = 10 * 60_000;
 export const IDLE_WARNING_MS = 60_000;
 /** Messages a table remembers so a reported one can be found (the privacy page says how many). */
 export const RECENT_MESSAGES = 200;
-/** Picking a game, sitting, ready, back to the table, the filter, the mic: at most this many, per person. */
+/**
+ * Picking a game, starting one on your own, sitting, ready, back to the table, the filter, the
+ * mic: at most this many, per person. (Start too: each start and end writes log lines, and a
+ * puzzle that won't start ends at once, so a script looping Start on its own filled the logs.)
+ */
 export const TABLE_ACTS = { max: 12, windowMs: 10_000 };
-const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'sit', 'players', 'mj-rules', 'rv-rules', 'ready', 'lobby', 'filter', 'voice']);
+const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
+/**
+ * Votes one person may start, at most, in a window. Each puts a sheet over everyone's game, and
+ * Cancel turns Propose on again at once (user, 2026-12-14), so proposing and cancelling again and
+ * again buried the game in sheets (review 2026-12-15). Closing the page and coming back counts
+ * the same: these are kept on the person, not the connection.
+ */
+export const PROPOSALS = { max: 3, windowMs: 60_000 };
+/**
+ * After asking someone to swap seats, how long before you may ask them again, however the ask
+ * ended (Stay here waits SWAP_AGAIN_MS). Asking, taking it back (or moving seat, or asking someone
+ * else) and asking again popped their sheet up every few seconds (review 2026-12-15).
+ */
+export const SWAP_REASK_MS = 15_000;
 
 /** Chat reports per player per minute. */
 export const REPORTS_PER_MINUTE = 5;
@@ -150,6 +193,13 @@ export const MAX_INVITES = 40;
 
 interface Player extends Member {
   name: string;
+  /**
+   * They chose this name. A name the page made up (the way in, 2026-12-14: you look around and
+   * play on your own before anyone asks your name) never reaches anyone else: no line names them,
+   * an invite can't come from them, the join page doesn't show them, and a table where nobody has
+   * chosen a name can't be joined. Choosing one says nothing either: nobody has seen the other.
+   */
+  named: boolean;
   conn: Conn | null;
   device: Device;
   connectedAt: number;
@@ -191,6 +241,37 @@ interface Player extends Member {
    * been back since: what their page was, for the problem feed if they never come back.
    */
   dropped: Pick<Conn, 'kind' | 'browser' | 'test'> | null;
+  /**
+   * When they stepped out of the running game to look at the others (Switch game with friends),
+   * or null. Kept through a dropped connection, so a phone that locks comes back still out.
+   */
+  outSince: number | null;
+  /** After most wanted to keep playing, when they may propose another game again. */
+  proposeAfter: number;
+  /** When the votes they started lately started (PROPOSALS). */
+  proposedAt: number[];
+  /** When they last asked someone to swap seats (SWAP_ASK_GAP_MS). */
+  swapAskAt: number;
+}
+
+/** An ask to swap seats, while it's open (SwapAsk is what the two of them are sent). Sessions, not aliases. */
+interface Swap {
+  by: string;
+  to: string;
+  game: GameId;
+  endsAt: number;
+}
+
+/** A vote to switch games, running (GameVote is what pages are sent). Sessions, not aliases. */
+interface Vote {
+  by: string;
+  game: GameId;
+  /** The proposed game's page's choices, as Play <game> with everyone sends them. */
+  choices: GameChoices | undefined;
+  ending: GameId;
+  voters: string[];
+  answers: Map<string, boolean>;
+  endsAt: number;
 }
 
 /**
@@ -213,7 +294,7 @@ interface GameSession {
   chats: number;
 }
 
-export type JoinResult = { ok: true; reclaimed: boolean; name: string } | { ok: false; code: 'room-full'; message: string };
+export type JoinResult = { ok: true; reclaimed: boolean; name: string } | { ok: false; code: 'room-full' | 'room-closed'; message: string };
 
 /** A device number as it goes in the logs: scrambled, so the logs never hold the number itself. */
 export function devicePseudonym(deviceId: string) {
@@ -252,25 +333,62 @@ export class Room {
   /** When puzzles started here, over the last hour. Kept by the table, so it outlives each game. */
   private puzzleStarts: number[] = [];
   /**
-   * Between games: the game picked to play next (null on Game Choice), who picked which seat
-   * (sessions; seated games only), who is ready, and when the countdown the first one ready
-   * started runs out (null while it isn't running). It starts then, or once everyone here is ready.
+   * Between games: the game picked to play next (null while nothing is) and who picked it (a
+   * session), who sits where (sessions, one for each of the SEAT_COUNT seats: the table's own,
+   * given out as people arrive and kept from game to game; the seated games use them), who is
+   * ready, and when the countdown runs out (null while it isn't running). It starts then, or once
+   * everyone here is ready.
    */
-  private setup: { pick: GameId | null; seats: (string | null)[]; ready: Set<string>; players: number; startsAt: number | null } = {
+  private setup: { pick: GameId | null; by: string | null; seats: (string | null)[]; ready: Set<string>; players: number; startsAt: number | null } = {
     pick: null,
-    seats: [],
+    by: null,
+    seats: Array<string | null>(SEAT_COUNT).fill(null),
     ready: new Set(),
     players: SEAT_COUNT,
     startsAt: null,
   };
+  /** Jigsaw's puzzle while Jigsaw is picked: the table's, so anyone can change it (user, 2026-12-14). */
+  private puzzle: PuzzlePick | null = null;
+  /** The puzzle the last Jigsaw began on: back on the page (New puzzle), it's still picked. */
+  private begunWith: PuzzlePick | null = null;
+  /** What the table remembers from one puzzle to the next (a stalled read, the last "not now"). */
+  private jigsawMemo = jigsawMemory();
   /** Mahjong's choices at the table (points, and with points how long). Kept between games. */
   private mahjongRules: MjRules = { points: false, full: false, learning: false };
   /** River Game: how long a timed round lasts. */
   private riverMinutes: number = RIVER.defaultRoundMinutes;
+  /**
+   * Spider's suits, picked on its page. One to start with, and from Spider's own page (user,
+   * 2026-12-13: "If they come in from the URL, start at 1").
+   */
+  private spiderSuits: SolSuitCount = 1;
+  /**
+   * The solitaire games' optional rules, each game's own, picked on its page (user, 2026-12-15:
+   * "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off"). Kept between games.
+   */
+  private solRules: Record<SolVariant, SolRules> = {
+    klondike: solDefaultRules('klondike'),
+    spider: solDefaultRules('spider'),
+    freecell: solDefaultRules('freecell'),
+    pyramid: solDefaultRules('pyramid'),
+  };
   /** When the first person sat down here: how long the table lasted is from then (room_closed's usedMs). */
   private firstJoinAt: number | null = null;
   /** Only automated tests and staging visitors have been here (the problem feed leaves its crash out). */
   testOnly = true;
+  /** A vote to switch games, while one runs (one at a time). */
+  private vote: Vote | null = null;
+  /** Asks to swap seats, while they're open: one per person, asking or asked (user, 2026-12-15). */
+  private swaps: Swap[] = [];
+  /** After Stay here: "asker>asked" (sessions) can't ask again until then (SWAP_AGAIN_MS). */
+  private readonly swapStayed = new Map<string, number>();
+  /** After any ask: "asker>asked" (sessions) can't ask again until then (SWAP_REASK_MS). */
+  private readonly swapAsked = new Map<string, number>();
+  /**
+   * The site's pictures puzzles here have started on, for Surprise me to pick one nobody here has
+   * played yet (user, 2026-12-15). Only in memory, gone when the table closes.
+   */
+  private readonly playedPictures = new Set<string>();
 
   constructor(
     readonly code: string,
@@ -285,14 +403,14 @@ export class Room {
     this.emptySince = this.createdAt;
     this.host = this.makeHost();
     this.log('room_created', {});
-    if (firstGame && hasSetup(firstGame)) {
-      // It opens on this game's Game Setup: people gather, take seats and start it together. (A
-      // game without one, Tanks, isn't picked: its page shows it on Game Choice, one tap from Play.)
-      this.setPick(firstGame);
-    } else if (firstGame && setupInGame(firstGame)) {
-      // A game whose Game Setup is its own first screen (Jigsaw's puzzle picker) is open from the
-      // start: whoever comes lands on it.
+    if (firstGame && isSolo(firstGame)) {
+      // A solitaire game's own page deals you straight in (user, 2026-12-13), on its own Game Setup
+      // or not: Spider starts at one suit.
       this.startGame(firstGame, '');
+    } else if (firstGame && hasSetup(firstGame)) {
+      // It opens with this game picked: people gather on its page, and start it together. (A game
+      // that starts at once, Tanks, isn't picked: its page shows it, one tap from Play.)
+      this.setPick(firstGame);
     }
   }
 
@@ -352,7 +470,8 @@ export class Room {
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });
     if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players });
-    if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)));
+    if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
+    if (isSolVariant(id)) return new SolitaireGame(this.host, id, id === 'spider' ? this.spiderSuits : 4, this.solRules[id]);
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
   }
 
@@ -369,15 +488,14 @@ export class Room {
       },
       broadcast: (msg: GameServerMessage) => this.broadcast({ t: 'g', m: msg }),
       broadcastTogether: (out) => this.broadcastTogether(out),
-      systemChat: (text) => this.systemChat(text),
+      systemChat: (text, popFor) => this.systemChat(text, undefined, popFor?.alias),
       gameNote: (text) => this.broadcast({ t: 'chat', msg: { id: randomUUID(), from: '', color: -1, text, at: this.deps.now(), system: true } }),
       log: (type, fields) => room.log(type, { game: room.game?.id, ...fields }),
       randomInt: (n) => (this.deps.randomInt ?? randomInt)(n),
       mayStartPuzzle: (m) => this.mayStartPuzzle(m),
       puzzleStarted: (m) => this.puzzleStarted(m),
-      photos: () =>
-        [...this.photos.values()].map((p) => ({ image: photoImageId(p.id), url: photoUrl(this.code, p.id), title: `${p.byName}’s photo`, width: p.width, height: p.height })),
-      photoUploads: !!this.deps.photoUploads,
+      toPage: () => this.backToPage(),
+      photos: () => this.photoList(),
       get testOnly() {
         return room.testOnly;
       },
@@ -438,11 +556,16 @@ export class Room {
 
   /** Take someone off the table for good: their place, seat and readiness go to others. */
   private removeForGood(p: Player, logAs?: string) {
+    this.endSwapsOf(p.session);
     this.players.delete(p.session);
     // So a leave-and-rejoin loop still only gets a notice now and then (ANNOUNCE_COOLDOWN_MS).
     this.goneNotices.set(p.session, { arrive: p.lastArrive, leave: p.lastLeave });
     if (this.goneNotices.size > 64) this.goneNotices.delete(this.goneNotices.keys().next().value!);
-    if (this.forgetAtTable(p.session)) this.broadcastTable();
+    // Their seat is free now: someone here without one has it (not when they're only back in a
+    // new tab: join gives it to them again).
+    const freed = this.forgetAtTable(p.session);
+    if (freed && logAs !== 'came_back') this.seatTheUnseated();
+    if (freed) this.broadcastTable();
     this.game?.removePlayer(p, { comingBack: logAs === 'came_back' });
     if (logAs) this.log(logAs, { pid: p.pid });
     // Their connection dropped and they never came back before their place went to someone new.
@@ -481,23 +604,56 @@ export class Room {
     const p = this.players.get(session);
     if (!p || this.closed) return 'gone';
     while (this.photos.size >= PHOTOS_PER_TABLE) {
-      const old = [...this.photos.keys()].find((id) => !this.game?.usesPhoto?.(photoImageId(id)));
+      // (Not one being puzzled, or picked for the next puzzle on Jigsaw's page.)
+      const old = [...this.photos.keys()].find((id) => !this.game?.usesPhoto?.(photoImageId(id)) && this.puzzle?.image !== photoImageId(id));
       if (!old) return 'full';
       this.photos.delete(old);
     }
-    this.photos.set(photo.id, { ...photo, by: p.alias, byName: p.name, at: this.deps.now() });
-    this.systemChat(`${p.name} added a photo for a puzzle.`);
-    this.game?.photosChanged?.();
+    this.photos.set(photo.id, { ...photo, by: p.alias, byName: p.named ? p.name : null, at: this.deps.now() });
+    this.lineAbout(p, `${p.name} added a photo for a puzzle.`);
+    this.broadcast(this.photosMessage());
     return 'ok';
   }
 
   members(): MemberInfo[] {
-    return [...this.players.values()].map((p) => ({ id: p.alias, name: p.name, color: p.color, connected: !!p.conn }));
+    const now = this.deps.now();
+    return [...this.players.values()].map((p) => ({ id: p.alias, name: p.name, color: p.color, connected: !!p.conn, ...(leftLongAgo(p, now) && { gone: true as const }), ...(outOfSight(p, now) && { hidden: true as const }) }));
   }
+
+  /**
+   * Who has been gone a while (games/types.ts leftLongAgo), as `gone` in members, and who a minute
+   * (outOfSight, `hidden`): their aliases, the second marked.
+   */
+  private goneNow(now: number) {
+    return [...this.players.values()].flatMap((p) => (leftLongAgo(p, now) ? [p.alias + (outOfSight(p, now) ? '!' : '')] : [])).join();
+  }
+
+  /**
+   * Is the table's seat `session` holds free for someone here to take: nobody holds it, or its
+   * person has been gone a minute (user, 2026-12-15: "we can hold their spot unless it gets filled
+   * by a real user").
+   */
+  private seatFree(session: string | null, now = this.deps.now()) {
+    if (!session) return true;
+    const p = this.players.get(session);
+    return !p || outOfSight(p, now);
+  }
+
+  /**
+   * The table's seats someone holds, for seating whoever arrives: a seat whose person has been gone
+   * a minute is theirs only until someone here needs it. (While a game runs, the table's seats stay
+   * as the game has them: it seats newcomers its own way.)
+   */
+  private seatsTaken(now: number): boolean[] {
+    return this.setup.seats.map((s) => (this.game ? s !== null : !this.seatFree(s, now)));
+  }
+
+  /** goneNow as pages were last told it. */
+  private goneTold = '';
 
   // ------------------------------------------------------------------ joining and leaving
 
-  join(conn: Conn, session: string, requestedName: string, device: Device, deviceId?: string): JoinResult {
+  join(conn: Conn, session: string, requestedName: string, device: Device, deviceId?: string, madeUp = false): JoinResult {
     const now = this.deps.now();
     const existing = this.players.get(session);
     if (existing) {
@@ -513,6 +669,8 @@ export class Room {
         existing.voiceMuted = false;
         this.broadcastVoice();
       }
+      // (An ask to swap seats they were in ends: the new page knows nothing of it.)
+      this.endSwapsOf(existing.session);
       existing.conn = conn;
       existing.welcomed = false;
       existing.lastActive = now;
@@ -521,15 +679,23 @@ export class Room {
       existing.connectedAt = now;
       existing.awaySince = null;
       existing.dropped = null;
-      const seatBack = this.game ? this.game.reconnect(existing) : true;
+      // A fifth or sixth person (all four seats were taken) takes a seat that came free while they
+      // were away, as anyone arriving does: seats that free up go to people here first.
+      const seated = this.seatNewcomer(existing.session);
+      // A game played in seats deals them back in at their seat at the table if they'd lost theirs
+      // in it, so the table and the game agree on who sits where.
+      const tableSeat = this.setup.seats.indexOf(existing.session);
+      const seatBack = this.game ? this.game.reconnect(existing, tableSeat >= 0 ? tableSeat : undefined) : true;
       this.countPeople();
       this.emptySince = null;
       // Back quickly: nothing was said, so nothing to say. Back after "Liz left.": say so.
       existing.pendingLeave = null;
       if (wasAway && existing.leaveAnnounced) this.announce(existing, 'arrive', `${existing.name} is back.`);
       existing.leaveAnnounced = false;
-      this.letGoOfPickTooSmall();
+      const letGo = this.letGoOfPickTooSmall();
       this.broadcastMembers();
+      // (After who's here, as for someone new.)
+      if (seated && !letGo) this.broadcastTable();
       return { ok: true, reclaimed: wasAway && seatBack, name: existing.name };
     }
 
@@ -538,6 +704,9 @@ export class Room {
     // The same person in a new tab is a new session. Give them the place they had, rather than
     // seating "Mom 2" somewhere else (in Spades, on the other team) while a computer plays Mom.
     const old = this.returning(wanted, did, now);
+    // A table where nobody has chosen a name is someone on their own who hasn't invited anyone:
+    // nobody new comes in (only the same person, back on this device).
+    if (!old && this.players.size && ![...this.players.values()].some((o) => o.named)) return { ok: false, code: 'room-closed', message: 'That room has closed or the code is wrong.' };
     const oldSeat = old ? (this.game?.seatOf?.(old.session) ?? undefined) : undefined;
     const oldTableSeat = old ? this.setup.seats.indexOf(old.session) : -1;
     if (old) {
@@ -557,6 +726,8 @@ export class Room {
       session,
       pid: pseudonym(session),
       name,
+      // (Only someone opening a new table comes in with a made-up name: server.ts.)
+      named: old?.named ?? !madeUp,
       conn,
       device,
       color: old?.color ?? this.freeColor(),
@@ -583,21 +754,27 @@ export class Room {
       voiceVia: new Map(),
       lastActive: now,
       dropped: null,
+      outSince: null,
+      proposeAfter: -Infinity,
+      proposedAt: [],
+      swapAskAt: -Infinity,
     };
     this.players.set(session, p);
+    // Their seat at the table: back in a new tab, the one they had; otherwise the one anyone
+    // arriving is given, across from each other first (user, 2026-12-14), or none with all four
+    // taken until one frees up. Worked out first, so a game running deals them in there if it can
+    // and the table and the game agree on who sits where.
+    const tableSeat = oldTableSeat >= 0 && this.setup.seats[oldTableSeat] === null ? oldTableSeat : (seatForNewcomer(this.seatsTaken(now)) ?? undefined);
     // (Back in a new tab: a game without seats hands over what it kept for their old session.)
-    if (this.game && !this.game.addPlayer(p, oldSeat, old?.session)) {
+    if (this.game && !this.game.addPlayer(p, oldSeat ?? tableSeat, old?.session)) {
       this.players.delete(session);
       return { ok: false, code: 'room-full', message: 'Room is full.' };
     }
-    if (old) {
-      // The seat they'd picked at the table, and being the one who started it, come with them.
-      if (oldTableSeat >= 0 && this.setup.seats[oldTableSeat] === null) {
-        this.setup.seats[oldTableSeat] = session;
-        this.broadcastTable();
-      }
-      if (this.starter === old.session) this.starter = session;
-    }
+    // (The table is told once who's here has changed, below: also when it's their old seat, which
+    // the others were just told is empty.)
+    if (tableSeat !== undefined) this.setup.seats[tableSeat] = session;
+    // Being the one who started the table comes with them too.
+    if (old && this.starter === old.session) this.starter = session;
     this.cancelIdleWarning();
     this.starter ??= session;
     this.countPeople();
@@ -620,8 +797,10 @@ export class Room {
     // Back before anyone was told they'd left: nothing to say.
     if (!old) this.announce(p, 'arrive', `${p.name} is here.`);
     else if (old.leaveAnnounced) this.announce(p, 'arrive', `${p.name} is back.`);
-    this.letGoOfPickTooSmall();
+    const letGo = this.letGoOfPickTooSmall();
     this.broadcastMembers();
+    // (After who's here, so every page knows the name in the seat.)
+    if (tableSeat !== undefined && !letGo) this.broadcastTable();
     return { ok: true, reclaimed: false, name: p.name };
   }
 
@@ -658,6 +837,7 @@ export class Room {
    * answers, which keeps to the cooldown.
    */
   private announce(p: Player, kind: 'arrive' | 'leave', text: string) {
+    if (!p.named) return;
     const now = this.deps.now();
     const key = kind === 'arrive' ? 'lastArrive' : 'lastLeave';
     const answersLeft = kind === 'arrive' && p.lastLeave > p.lastArrive;
@@ -699,8 +879,14 @@ export class Room {
     }
     if (this.humansConnected() === 0) this.emptySince = now;
     this.broadcastMembers();
+    // (Looked at before the vote: one their going ends may switch games, and the new game's
+    // countdown then runs as ever, for the phone that just dropped to come back in.)
+    const atTable = !this.game;
+    this.goneFromVote(p, now);
+    // Leaving or dropping out ends an ask to swap seats they're in.
+    this.endSwapsOf(p.session);
     // At the table, someone gone doesn't hold up the start.
-    if (!this.game) this.startIfReady();
+    if (atTable) this.startIfReady();
   }
 
   /** "Liz left." for anyone still gone QUIET_DROP_MS after dropping out. */
@@ -744,8 +930,18 @@ export class Room {
     if (now - this.lastRateFlush >= 60_000) this.flushRateLimitCounts();
     this.game?.seatWatchers?.();
     this.postPendingLeaves(now);
+    // Someone has been gone a while now: pages are told, as a game starting now leaves them out
+    // where the table chooses how many play (lobby.ts counts the seats in play that way too). Gone
+    // a minute, pages leave them out, and someone here without a seat takes theirs.
+    if (this.goneNow(now) !== this.goneTold) {
+      this.broadcastMembers();
+      if (!this.game && this.seatUnseatedNow()) this.broadcastTable();
+    }
     this.countdownOver(now);
-    if (this.emptySince !== null) return now - this.emptySince >= this.deps.emptyRoomMs ? 'empty' : false;
+    this.voteOver(now);
+    this.swapsOver(now);
+    // (Empty, but the game is keeping someone's deal for them a while: it stays open for that.)
+    if (this.emptySince !== null) return now - this.emptySince >= this.deps.emptyRoomMs && !this.game?.keepsForLeavers?.(now) ? 'empty' : false;
     // People are connected: close it if none of them has played or talked for a long while,
     // after a minute's warning (anything anyone does in that minute keeps it open).
     const idleMs = this.deps.idleRoomMs ?? IDLE_ROOM_MS;
@@ -816,17 +1012,18 @@ export class Room {
   // ------------------------------------------------------------------ games
 
   /**
-   * Anyone at the table picks the game to play next (Play <game> on Game Choice), and everyone
-   * moves to its Game Setup; seats and readiness start over. A game with no Game Setup at the
-   * table starts straight away: Tanks, and Jigsaw, whose Game Setup is its own puzzle picker. Null
-   * is Change game: back to Game Choice, which ends any countdown.
+   * Play <game> with everyone (user, 2026-12-14): anyone at the table picks the game to play next,
+   * with their page's choices, and everyone is brought to its page. It counts as their I'm ready,
+   * so the countdown starts at once. Before the game starts, another game picked this way takes
+   * over: ready starts over, the seats stay. A game that starts at once (Tanks) starts. Null lets
+   * the pick go (on your own, Back from its page), which ends any countdown.
    */
-  private pickGame(p: Player, id: GameId | null) {
+  private pickGame(p: Player, id: GameId | null, choices?: GameChoices) {
     if (id === null) {
       const was = this.setup.pick;
       if (this.game || !was) return;
       this.setPick(null);
-      this.systemChat(`${p.name} went back to pick another game.`);
+      this.lineAbout(p, `${p.name} went back to pick another game.`);
       this.broadcastTable();
       return;
     }
@@ -846,13 +1043,71 @@ export class Room {
       this.notice(p, `${GAME_NAMES[id]} is for up to ${maxPeople(id)}, and there are ${here} here.`);
       return;
     }
-    if (this.setup.pick === id) return;
-    this.setPick(id);
-    if (!hasSetup(id)) {
-      this.startGame(id, `${p.name} ${setupInGame(id) ? 'picked' : 'started'} ${GAME_NAMES[id]}.`);
+    // (Picked already: it's their I'm ready.)
+    if (this.setup.pick === id) {
+      this.setReady(p, true);
       return;
     }
-    this.systemChat(`${p.name} picked ${GAME_NAMES[id]}.`);
+    this.setPick(id, p.session);
+    // The choices on the game's page when it was picked (Play Hearts with everyone).
+    if (choices) this.applyChoices(id, choices);
+    if (!hasSetup(id)) {
+      this.startGame(id, p.named ? `${p.name} started ${GAME_NAMES[id]}.` : '');
+      return;
+    }
+    this.lineAbout(p, `${p.name} picked ${GAME_NAMES[id]}.`);
+    // Their I'm ready: the countdown starts now. Not the game, even if everyone here is ready (on
+    // your own, Start is `start`): the countdown gives anyone whose phone just dropped out a moment
+    // to come back, and everyone the seconds to see it.
+    this.setup.ready.add(p.session);
+    this.keepCountdown();
+    this.broadcastTable();
+  }
+
+  /**
+   * Start on a game's page, on your own (the way in, 2026-12-14): the game starts at once, with the
+   * page's choices, and computers in the empty seats. Only with nobody else here and no game on:
+   * with friends it's picked for everyone instead (pickGame), and they get ready together.
+   */
+  startAlone(session: string, id: GameId, choices: GameChoices) {
+    const p = this.players.get(session);
+    if (!p?.conn || this.game) return;
+    if ([...this.players.values()].some((o) => o !== p && o.conn)) return;
+    if (!isOffered(id, !!p.conn.onStaging)) {
+      this.notice(p, 'That game isn’t available right now.');
+      return;
+    }
+    this.setPick(id, session);
+    this.applyChoices(id, choices);
+    this.startGame(id, p.named ? `${p.name} started ${GAME_NAMES[id]}.` : '');
+  }
+
+  /** A game page's choices, as the game was picked or started: set quietly (nobody else saw them change). */
+  private applyChoices(id: GameId, c: GameChoices) {
+    if (c.players !== undefined && choosesPlayers(id) && c.players >= fewestPlayers(id) && c.players <= SEAT_COUNT) this.setup.players = c.players;
+    if (c.mahjong && id === 'mahjong') {
+      const learning = !!c.mahjong.learning;
+      const points = c.mahjong.points && !learning;
+      this.mahjongRules = { points, full: points && c.mahjong.full, learning };
+    }
+    if (c.river !== undefined && id === 'river') this.riverMinutes = c.river;
+    if (c.spider !== undefined && id === 'spider') this.spiderSuits = c.spider as SolSuitCount;
+    if (c.sol && isSolVariant(id)) this.solRules[id] = solRulesFor(id, c.sol);
+    if (c.jigsaw && id === 'jigsaw') this.puzzle = this.puzzleFrom(c.jigsaw) ?? this.puzzle;
+  }
+
+  /**
+   * Jigsaw's puzzle, changed while Jigsaw is picked (anyone at the table can: user, 2026-12-14).
+   * It doesn't start the countdown again: the user wanted the seconds to choose in. Whoever chose
+   * it last is the one who starts it (Messages names them, and it's their address's puzzle).
+   */
+  private setPuzzle(p: Player, pick: PuzzlePick) {
+    if (this.game || this.setup.pick !== 'jigsaw') return;
+    const next = this.puzzleFrom(pick);
+    if (!next) return;
+    this.setup.by = p.session;
+    if (JSON.stringify(next) === JSON.stringify(this.puzzle)) return;
+    this.puzzle = next;
     this.broadcastTable();
   }
 
@@ -860,17 +1115,90 @@ export class Room {
    * Someone came to the table and now there are more here than the picked game takes: the pick
    * is let go (with a line in chat), so nobody waits on a game that can't start.
    */
-  private letGoOfPickTooSmall() {
+  private letGoOfPickTooSmall(): boolean {
     const pick = this.setup.pick;
     const here = this.humansConnected();
-    if (this.game || !pick || here <= maxPeople(pick)) return;
+    if (this.game || !pick || here <= maxPeople(pick)) return false;
     this.setPick(null);
     this.systemChat(`${GAME_NAMES[pick]} is for up to ${maxPeople(pick)}: pick a game for ${here}.`);
     this.broadcastTable();
+    return true;
   }
 
-  private setPick(id: GameId | null) {
-    this.setup = { pick: id, seats: isSeated(id) ? Array<string | null>(SEAT_COUNT).fill(null) : [], ready: new Set(), players: defaultPlayers(id), startsAt: null };
+  /**
+   * Pick a game for the table (null: none), by `by` (a session). Ready and the countdown start
+   * over; the seats are the table's, and stay (user, 2026-12-14). Jigsaw starts with a picture of
+   * the site's, until someone picks another.
+   */
+  private setPick(id: GameId | null, by: string | null = null) {
+    this.setup = { pick: id, by, seats: this.setup.seats, ready: new Set(), players: defaultPlayers(id), startsAt: null };
+    this.puzzle = id === 'jigsaw' ? this.anyPuzzle() : null;
+    // The pick changing (a game starting included) ends any ask to swap seats.
+    this.endSwaps();
+  }
+
+  /** A picture of the site's at 100 pieces (or its most, if that's fewer): Jigsaw's pick until someone chooses. */
+  private anyPuzzle(): PuzzlePick {
+    const img = PUZZLE_IMAGES[(this.deps.randomInt ?? randomInt)(PUZZLE_IMAGES.length)];
+    return { image: img.id, pieces: Math.min(100, maxPieces(img.width, img.height)) };
+  }
+
+  /**
+   * The puzzle to begin on: Surprise me becomes one of the site's pictures that offers that many
+   * pieces (never a table's photo or a saved puzzle), one not played at this table yet if any is
+   * left (user, 2026-12-15). Anything else is as it was picked.
+   */
+  private surprise(pick: PuzzlePick): PuzzlePick {
+    if (pick.image !== SURPRISE_IMAGE || pick.resume) return pick;
+    const fits = surprisePictures(pick.pieces);
+    const fresh = fits.filter((img) => !this.playedPictures.has(img.id));
+    const from = fresh.length ? fresh : fits.length ? fits : PUZZLE_IMAGES;
+    const img = from[(this.deps.randomInt ?? randomInt)(from.length)];
+    return { image: img.id, pieces: Math.min(pick.pieces, maxPieces(img.width, img.height)) };
+  }
+
+  /**
+   * Jigsaw's puzzle as someone here picked it, or null if it isn't one: a picture of the site's
+   * or a photo of this table's, at a size it offers; or a saved puzzle (whose own pieces are
+   * whatever it was cut into).
+   */
+  private puzzleFrom(v: PuzzlePick): PuzzlePick | null {
+    const pick = parsePuzzlePick(v);
+    if (!pick) return null;
+    // Surprise me: any size some picture of the site's offers (the picture is picked at the start).
+    if (pick.image === SURPRISE_IMAGE) return pick.resume ? null : { image: SURPRISE_IMAGE, pieces: Math.min(pick.pieces, surpriseMaxPieces()) };
+    const photo = photoIdOf(pick.image) ? this.photos.get(photoIdOf(pick.image)!) : undefined;
+    const img = photo ?? puzzleImage(pick.image);
+    if (!img) return null;
+    if (pick.resume) return photo ? null : pick;
+    // (More pieces than a small picture offers gets its most, as the page shows it.)
+    return { image: pick.image, pieces: Math.min(pick.pieces, maxPieces(img.width, img.height)) };
+  }
+
+  /**
+   * Seat someone arriving (a session), if they haven't one: across from someone sitting alone
+   * first, then the next free seat in the order 0, 2, 1, 3 (seatForNewcomer). With all four taken
+   * they have none until one frees up. True if they were given one.
+   */
+  private seatNewcomer(session: string): boolean {
+    const seats = this.setup.seats;
+    if (seats.includes(session)) return false;
+    const seat = seatForNewcomer(this.seatsTaken(this.deps.now()));
+    if (seat === null) return false;
+    seats[seat] = session;
+    return true;
+  }
+
+  /** A seat came free: whoever here has none takes one, in the order they arrived. */
+  private seatTheUnseated() {
+    this.seatUnseatedNow();
+  }
+
+  /** seatTheUnseated, saying whether anyone took a seat. */
+  private seatUnseatedNow(): boolean {
+    let any = false;
+    for (const p of this.players.values()) if (p.conn && this.seatNewcomer(p.session)) any = true;
+    return any;
   }
 
   private get countdownMs() {
@@ -916,7 +1244,7 @@ export class Room {
     if (points === was.points && full === was.full && learning === !!was.learning) return;
     this.mahjongRules = { points, full, learning };
     const what = learning ? 'Mahjong in Learning Mode' : points ? `Mahjong with points, ${full ? 'a full game' : 'one round'}` : 'Mahjong without points';
-    this.systemChat(`${p.name} chose ${what}.`);
+    this.lineAbout(p, `${p.name} chose ${what}.`);
     this.restartCountdown();
     this.broadcastTable();
   }
@@ -925,23 +1253,54 @@ export class Room {
   private setRiverRules(p: Player, minutes: number) {
     if (this.game || this.setup.pick !== 'river' || minutes === this.riverMinutes) return;
     this.riverMinutes = minutes;
-    this.systemChat(`${p.name} chose ${minutes}-minute rounds of River Game.`);
+    this.lineAbout(p, `${p.name} chose ${minutes}-minute rounds of River Game.`);
     this.restartCountdown();
     this.broadcastTable();
   }
 
-  /** Sit at a seat for the picked game (Hearts, Spades, Dominoes); moving leaves your old one. */
+  /** Spider: how many suits (1, 2 or 4). */
+  private setSpiderRules(p: Player, suits: SolSuitCount) {
+    if (this.game || this.setup.pick !== 'spider' || suits === this.spiderSuits) return;
+    this.spiderSuits = suits;
+    this.lineAbout(p, `${p.name} chose Spider with ${suits} ${suits === 1 ? 'suit' : 'suits'}.`);
+    this.restartCountdown();
+    this.broadcastTable();
+  }
+
+  /** A solitaire game's optional rules: Draw 1 or 3, how many times through the pile, Undo. */
+  private setSolRules(p: Player, rules: SolRules) {
+    const id = this.setup.pick;
+    if (this.game || !id || !isSolVariant(id)) return;
+    const was = this.solRules[id];
+    const now = solRulesFor(id, rules);
+    if (now.draw === was.draw && now.trips === was.trips && now.undo === was.undo) return;
+    this.solRules[id] = now;
+    const said: string[] = [];
+    if (now.draw !== was.draw) said.push(`${p.name} chose Draw ${now.draw}.`);
+    if (now.trips !== was.trips) said.push(now.trips ? `${p.name} chose to go through the pile ${now.trips === 1 ? 'once' : `${now.trips} times`}.` : `${p.name} chose no limit on times through the pile.`);
+    if (now.undo !== was.undo) said.push(`${p.name} turned Undo ${now.undo ? 'on' : 'off'}.`);
+    this.lineAbout(p, said.join(' '));
+    this.restartCountdown();
+    this.broadcastTable();
+  }
+
+  /**
+   * Move to an empty seat at the table (tapping it on a game's page), leaving your old one. Any
+   * time between games: seats are the table's, not a game's (user, 2026-12-14).
+   */
   private sit(p: Player, seat: number) {
-    if (this.game || !isSeated(this.setup.pick) || seat < 0 || seat >= SEAT_COUNT) return;
+    if (this.game || seat < 0 || seat >= SEAT_COUNT) return;
     const holder = this.setup.seats[seat];
     if (holder === p.session) return;
-    const other = holder ? this.players.get(holder) : undefined;
+    const other = holder && !this.seatFree(holder) ? this.players.get(holder) : undefined;
     if (other) {
       this.notice(p, `${other.name} is sitting there.`);
       return;
     }
     this.setup.seats = this.setup.seats.map((s) => (s === p.session ? null : s));
     this.setup.seats[seat] = p.session;
+    // Moving seat ends an ask to swap you're in.
+    this.endSwapsOf(p.session);
     this.broadcastTable();
   }
 
@@ -980,16 +1339,28 @@ export class Room {
 
   /** Start the game. `note` is the line in Messages saying why it's starting now. */
   private startGame(id: GameId, note: string) {
-    const seats = this.setup.seats;
+    // The table's seats, for the games played in seats. (Tanks and the rest seat people their own
+    // way: everyone takes a free place below.) Someone gone a while keeps their seat at the table,
+    // and in a game for four is dealt in there (the computer plays it until they're back); in a
+    // game where the table chooses how many play, they aren't dealt in (they'd add a hand nobody
+    // here plays), as before seats were the table's.
+    const now = this.deps.now();
+    const holds = (s: string | null) => {
+      const m = s ? this.players.get(s) : undefined;
+      return !!m && !(choosesPlayers(id) && leftLongAgo(m, now));
+    };
+    const seats = isSeated(id) ? this.setup.seats.map((s) => (holds(s) ? s : null)) : [];
     const players = this.setup.players;
+    const puzzle = this.puzzle;
+    const by = this.setup.by;
     this.setPick(null);
     this.game = this.makeGame(id, { players, seats });
     this.beginSession(id);
-    // The game first, then the table: a page on Game Setup goes straight to the game, rather than
-    // showing Game Choice for a moment when the pick is let go.
+    // The game first, then the table: a page with the game picked goes straight to the game,
+    // rather than showing the page without the pick for a moment.
     this.broadcast({ t: 'game', game: id });
     this.broadcastTable();
-    // People who picked a seat sit there; everyone else takes a free one; the computer plays the rest.
+    // People sit in their seats at the table; anyone without one takes a free one; the computer plays the rest.
     // Free seats go to people here before people whose phone has just dropped: with more people
     // than seats (Tanks seats 4, a table holds 6) someone here mustn't be left without one.
     const members = [...this.players.values()].sort((a, b) => Number(!!b.conn) - Number(!!a.conn));
@@ -998,13 +1369,20 @@ export class Room {
       return i >= 0 ? i : undefined;
     };
     for (const m of members) if (chosen(m) !== undefined) this.game.addPlayer(m, chosen(m));
-    const now = this.deps.now();
     for (const m of members) if (chosen(m) === undefined && !leftLongAgo(m, now)) this.game.addPlayer(m);
     // Everyone's seated: the computers take the colours nobody has, and keep them all game.
     this.game.seated?.();
     for (const m of members) if (m.conn && m.welcomed) this.game.sendInit(m, false);
     if (note) this.systemChat(note);
     this.log('game_start', { game: id, humans: this.humansConnected() });
+    // Jigsaw starts on the puzzle the table picked, by whoever picked it (or anyone here now).
+    if (this.game instanceof JigsawGame) {
+      const starter = (by ? this.players.get(by) : undefined)?.conn ? this.players.get(by!)! : members.find((m) => m.conn);
+      this.begunWith = puzzle ?? this.anyPuzzle();
+      const pick = this.surprise(this.begunWith);
+      if (!pick.resume && puzzleImage(pick.image)) this.playedPictures.add(pick.image);
+      if (starter) this.game.begin(starter, pick);
+    }
   }
 
   tableSetup(): TableSetup {
@@ -1016,6 +1394,9 @@ export class Room {
       players: this.setup.players,
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
+      ...(this.setup.pick === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
+      ...(this.setup.pick && isSolVariant(this.setup.pick) ? { sol: { ...this.solRules[this.setup.pick] } } : {}),
+      ...(this.setup.pick === 'jigsaw' && this.puzzle ? { jigsaw: { ...this.puzzle } } : {}),
       ...(this.setup.startsAt !== null ? { startsInMs: Math.max(0, this.setup.startsAt - this.deps.now()) } : {}),
     };
   }
@@ -1026,7 +1407,8 @@ export class Room {
 
   /** Someone left for good: free their seat and readiness at the table (and with nobody ready, the countdown). */
   private forgetAtTable(session: string) {
-    const had = this.setup.ready.delete(session) || this.setup.seats.includes(session);
+    const had = this.setup.seats.includes(session) || this.setup.ready.delete(session);
+    this.setup.ready.delete(session);
     this.setup.seats = this.setup.seats.map((s) => (s === session ? null : s));
     this.keepCountdown();
     return had;
@@ -1036,16 +1418,325 @@ export class Room {
     // (No cooldown: a game only starts again once everyone at the table is ready.)
     if (!this.game) return;
     const id = this.game.id;
-    // (Change game on Jigsaw's puzzle picker: nothing was being played yet.)
+    // (Jigsaw still reading a saved puzzle: nothing was being played yet.)
     const atSetup = !!this.game.atSetup?.();
+    this.endVote('cancel');
     this.endSession('lobby');
     this.game.dispose();
     this.game = null;
+    for (const o of this.players.values()) o.outSince = null;
     this.setPick(null);
     this.broadcastTable();
     this.broadcast({ t: 'game', game: null });
-    this.systemChat(atSetup ? `${p.name} went back to pick another game.` : `${p.name} ended ${GAME_NAMES[id]}. Pick a game to play next.`);
+    this.lineAbout(p, atSetup ? `${p.name} went back to pick another game.` : `${p.name} ended ${GAME_NAMES[id]}. Pick a game to play next.`);
     this.log('game_end', { game: id, by: p.pid });
+  }
+
+  /**
+   * Jigsaw's New puzzle (or a puzzle that wouldn't start): the game is put away with nothing
+   * picked, as leaving any game is (user, 2026-12-15: it had stayed picked, so the other pages said
+   * Back to Jigsaw). Everyone still lands on Jigsaw's page (the puzzle picker is part of it, user
+   * 2026-12-14), with the puzzle it began on still marked there (one that wouldn't start, they can
+   * try again), unless it was a saved one: that's carried on, or gone. From there it's like any
+   * game's page: Start puzzle on your own, Play Jigsaw with everyone with friends.
+   */
+  private backToPage() {
+    const was = this.game;
+    if (!was) return;
+    this.endVote('cancel');
+    this.endSession('lobby');
+    was.dispose();
+    this.game = null;
+    for (const o of this.players.values()) o.outSince = null;
+    this.setPick(null);
+    const begun = this.begunWith;
+    const last = begun && !begun.resume ? this.puzzleFrom(begun) : null;
+    this.broadcastTable();
+    this.broadcast({ t: 'game', game: null, page: was.id, ...(last && { last }) });
+    this.log('game_end', { game: was.id, to: 'page' });
+  }
+
+  // ------------------------------------------------------------------ stepping out, and switching games by vote
+
+  /**
+   * Switch game in a running game with friends (user, 2026-12-14): only you go to look at the
+   * games, and the game goes on. Your turns wait BOT_TAKEOVER_MS from now, then the computer
+   * plays them, as for someone whose phone dropped out (games/types.ts botPlays): playing them at
+   * once was "a bit too fast". You're still at the table: your tag shows as ever, and you vote.
+   */
+  private stepOut(p: Player) {
+    if (!this.game || p.outSince !== null) return;
+    p.outSince = this.deps.now();
+  }
+
+  /** Back to <game>: your turns are yours again, and the game is sent to draw (after its name, so the page is ready for it). */
+  private stepIn(p: Player) {
+    if (!this.game || !p.conn) return;
+    p.outSince = null;
+    // (The game looks at who plays its seats now, not at the next second's look: Tanks hands
+    // their tank back from the computer before they can drive it.)
+    this.game.seatWatchers?.();
+    p.conn.send(JSON.stringify({ t: 'game', game: this.game.id } satisfies ServerMessage));
+    this.game.sendInit(p, false);
+  }
+
+  /**
+   * Propose <game>, from its page while you're out of the running game (user, 2026-12-14): the
+   * people here now vote, for VOTE_MS. You're Okay from the start; computers don't vote. One vote
+   * at a time, never with one person here, and after one that kept the game, not again from you
+   * for PROPOSE_AGAIN_MS; and at most PROPOSALS.max a minute from you, however they ended.
+   */
+  private propose(p: Player, id: GameId, choices?: GameChoices) {
+    const running = this.game;
+    if (!running || this.vote || p.outSince === null || id === running.id) return;
+    if (!isOffered(id, !!p.conn?.onStaging)) {
+      this.notice(p, 'That game isn’t available right now.');
+      return;
+    }
+    const here = [...this.players.values()].filter((o) => o.conn);
+    if (here.length < 2) return;
+    if (here.length > maxPeople(id)) {
+      this.notice(p, `${GAME_NAMES[id]} is for up to ${maxPeople(id)}, and there are ${here.length} here.`);
+      return;
+    }
+    const now = this.deps.now();
+    p.proposedAt = p.proposedAt.filter((t) => now - t < PROPOSALS.windowMs);
+    const full = p.proposedAt.length >= PROPOSALS.max ? p.proposedAt[0] + PROPOSALS.windowMs : -Infinity;
+    const after = Math.max(p.proposeAfter, full);
+    if (now < after) {
+      const left = Math.ceil((after - now) / 1000);
+      this.notice(p, `You can propose again in ${left} second${left === 1 ? '' : 's'}.`);
+      // (Their page keeps Propose off till then, as after a vote that kept the game.)
+      p.conn?.send(JSON.stringify({ t: 'vote', vote: null, againInMs: after - now } satisfies ServerMessage));
+      return;
+    }
+    p.proposedAt.push(now);
+    const voters = [p, ...here.filter((o) => o !== p)].map((o) => o.session);
+    this.vote = { by: p.session, game: id, choices, ending: running.id, voters, answers: new Map([[p.session, true]]), endsAt: now + VOTE_MS };
+    this.log('vote_start', { game: id, ending: running.id, by: p.pid, voters: voters.length });
+    this.broadcastVote();
+  }
+
+  /** Okay, or Keep playing: once each, for those who vote (not the proposer, already Okay). */
+  private answer(p: Player, okay: boolean) {
+    const v = this.vote;
+    if (!v || !v.voters.includes(p.session) || v.answers.has(p.session)) return;
+    v.answers.set(p.session, okay);
+    if (!this.voteOver(this.deps.now())) this.broadcastVote();
+  }
+
+  /**
+   * Someone's connection ended during a vote: the proposer's ends it with no change; anyone
+   * else's takes them out of the count (and the vote may be over without them).
+   */
+  private goneFromVote(p: Player, now: number) {
+    const v = this.vote;
+    if (!v) return;
+    if (v.by === p.session) {
+      this.endVote('cancel');
+      return;
+    }
+    if (!v.voters.includes(p.session)) return;
+    v.voters = v.voters.filter((s) => s !== p.session);
+    v.answers.delete(p.session);
+    if (!this.voteOver(now)) this.broadcastVote();
+  }
+
+  /**
+   * Everyone has answered, or the time's up: it switches if more than half are Okay, counting no
+   * answer as Okay (user: "You might be switching games to fix a person who is leaving"). A tie
+   * keeps the game. True if it's over.
+   */
+  private voteOver(now: number): boolean {
+    const v = this.vote;
+    if (!v) return false;
+    if (now < v.endsAt && !v.voters.every((s) => v.answers.has(s))) return false;
+    const okay = v.voters.filter((s) => v.answers.get(s) !== false).length;
+    const here = this.humansConnected();
+    if (okay * 2 <= v.voters.length) this.endVote('keep');
+    else if (here > maxPeople(v.game)) {
+      // Someone came during the vote, and the game proposed is for fewer than are here now: it's
+      // called off and the game goes on, as proposing it now would be turned down. (Switching
+      // would end the game for one nobody here could start.)
+      this.endVote('cancel');
+      this.systemChat(`${GAME_NAMES[v.game]} is for up to ${maxPeople(v.game)}, and there are ${here} here.`);
+    } else this.endVote('switch');
+    return true;
+  }
+
+  /**
+   * The vote is over: switched, kept (the proposer waits PROPOSE_AGAIN_MS to propose again), or
+   * cancelled (Cancel, the proposer gone, the game ended another way, or more here now than the
+   * game proposed is for: no wait, past PROPOSALS).
+   */
+  private endVote(result: 'switch' | 'keep' | 'cancel') {
+    const v = this.vote;
+    if (!v) return;
+    this.vote = null;
+    const by = this.players.get(v.by);
+    if (result === 'keep' && by) by.proposeAfter = this.deps.now() + PROPOSE_AGAIN_MS;
+    this.log('vote_end', { game: v.game, ending: v.ending, result });
+    for (const o of this.players.values()) {
+      if (!o.conn || !o.welcomed) continue;
+      const again = result === 'keep' && o === by ? { againInMs: PROPOSE_AGAIN_MS } : {};
+      o.conn.send(JSON.stringify({ t: 'vote', vote: null, result, ...again } satisfies ServerMessage));
+    }
+    if (result === 'switch') this.switchTo(v.game, v.choices, by);
+  }
+
+  /**
+   * Most wanted to switch: the running game ends, and the table picks the proposed one as Play
+   * <game> with everyone does between games, so everyone lands on its page to get ready, the
+   * proposer ready already (a game without a countdown starts at once).
+   */
+  private switchTo(id: GameId, choices: GameChoices | undefined, by: Player | undefined) {
+    const was = this.game;
+    if (!was) return;
+    this.endSession('lobby');
+    was.dispose();
+    this.game = null;
+    for (const o of this.players.values()) o.outSince = null;
+    this.log('game_end', { game: was.id, ...(by && { by: by.pid }), vote: true });
+    this.setPick(id, by?.session ?? null);
+    if (choices) this.applyChoices(id, choices);
+    if (!hasSetup(id)) {
+      this.startGame(id, '');
+      return;
+    }
+    // Proposing it was asking to play it: the proposer is ready, and the countdown starts.
+    if (by?.conn) {
+      this.setup.ready.add(by.session);
+      this.keepCountdown();
+    }
+    // The pick first, then the game's end: pages go straight to its page, not by the landing.
+    this.broadcastTable();
+    this.broadcast({ t: 'game', game: null });
+  }
+
+  /** The vote as pages are sent it (aliases, and the time left now). */
+  private voteInfo(): GameVote | null {
+    const v = this.vote;
+    if (!v) return null;
+    const alias = (s: string) => this.players.get(s)?.alias;
+    const answers: Record<string, boolean> = {};
+    for (const [s, okay] of v.answers) {
+      const a = alias(s);
+      if (a) answers[a] = okay;
+    }
+    return {
+      by: alias(v.by) ?? '',
+      game: v.game,
+      ending: v.ending,
+      voters: v.voters.map(alias).filter((a): a is string => !!a),
+      answers,
+      leftMs: Math.max(0, v.endsAt - this.deps.now()),
+    };
+  }
+
+  private broadcastVote() {
+    this.broadcast({ t: 'vote', vote: this.voteInfo() });
+  }
+
+  // ------------------------------------------------------------------ swapping seats
+
+  /**
+   * Ask someone to swap seats (user, 2026-12-15): tapping their seat on the page of a game played
+   * in seats, full table or not. Only between games, only someone sitting at the table asking
+   * someone else sitting there who is here, one open ask each. At most one ask every
+   * SWAP_ASK_GAP_MS each, the same person again only after SWAP_REASK_MS, and after Stay here
+   * not for SWAP_AGAIN_MS. A new
+   * ask from someone already asking takes the place of their last one. Turned down, the asker is
+   * told why (their page says so), and an ask of theirs still open stays open.
+   */
+  private askSwap(p: Player, toAlias: string, game: GameId) {
+    const seats = this.setup.seats;
+    const to = [...this.players.values()].find((o) => o.alias === toAlias);
+    if (this.game || !isSeated(game) || !p.named || !seats.includes(p.session)) return;
+    if (!to || to === p || !to.conn || !to.named || !seats.includes(to.session)) return;
+    // Being asked yourself: that's answered first (its sheet is over the page).
+    if (this.swaps.some((w) => w.to === p.session)) return;
+    const now = this.deps.now();
+    const mine = this.swaps.find((w) => w.by === p.session);
+    // Asking whoever you're asking already (a second tap before the first ask came back): it's
+    // open, and nothing's turned down.
+    if (mine?.to === to.session) return;
+    // (Their page is sent the ask they still have, or it would stop showing it: they couldn't
+    // take it back, and a Swap seats would move them unawares.)
+    const turnedDown = (ended: SwapEnd) => this.sendSwap(p, mine ? this.swapInfo(mine) : null, ended, to.alias);
+    if (now - p.swapAskAt < SWAP_ASK_GAP_MS) return turnedDown('wait');
+    if (this.swaps.some((w) => w !== mine && (w.by === to.session || w.to === to.session))) return turnedDown('busy');
+    for (const held of [this.swapStayed, this.swapAsked]) for (const [key, until] of held) if (until <= now) held.delete(key);
+    const pair = `${p.session}>${to.session}`;
+    if ((this.swapStayed.get(pair) ?? 0) > now) return turnedDown('again');
+    // Asked them a moment ago (SWAP_REASK_MS), whatever became of it.
+    if ((this.swapAsked.get(pair) ?? 0) > now) return turnedDown('wait');
+    this.endSwap(mine ?? null);
+    p.swapAskAt = now;
+    this.swapAsked.set(pair, now + SWAP_REASK_MS);
+    const swap: Swap = { by: p.session, to: to.session, game, endsAt: now + SWAP_ASK_MS };
+    this.swaps.push(swap);
+    const ask = this.swapInfo(swap);
+    this.sendSwap(p, ask);
+    this.sendSwap(to, ask);
+  }
+
+  /** Swap seats, or Stay here: the one asked answers. */
+  private answerSwap(p: Player, yes: boolean) {
+    const swap = this.swaps.find((w) => w.to === p.session);
+    const by = swap && this.players.get(swap.by);
+    if (!swap || !by) return;
+    this.swaps = this.swaps.filter((w) => w !== swap);
+    this.sendSwap(p, null);
+    if (!yes) {
+      this.swapStayed.set(`${swap.by}>${swap.to}`, this.deps.now() + SWAP_AGAIN_MS);
+      this.sendSwap(by, null, 'stay', p.alias);
+      return;
+    }
+    const seats = this.setup.seats;
+    const a = seats.indexOf(by.session);
+    const b = seats.indexOf(p.session);
+    if (this.game || a < 0 || b < 0) return this.sendSwap(by, null, 'off', p.alias);
+    seats[a] = p.session;
+    seats[b] = by.session;
+    // Each keeps their I'm ready: it's about the game, not the seat, and both chose the swap.
+    // The countdown goes on, as for a move to an empty seat.
+    this.sendSwap(by, null, 'swapped', p.alias);
+    this.systemChat(`${by.name} and ${p.name} swapped seats.`);
+    this.broadcastTable();
+  }
+
+  /** Asks past SWAP_ASK_MS end, unanswered (once a second). */
+  private swapsOver(now: number) {
+    for (const swap of this.swaps.filter((w) => now >= w.endsAt)) this.endSwap(swap, 'timeout');
+  }
+
+  /** End an ask: both hear it's over; the asker hears how (`ended`), if it's worth saying. */
+  private endSwap(swap: Swap | null, ended: SwapEnd = 'off') {
+    if (!swap || !this.swaps.includes(swap)) return;
+    this.swaps = this.swaps.filter((w) => w !== swap);
+    const by = this.players.get(swap.by);
+    const to = this.players.get(swap.to);
+    if (by) this.sendSwap(by, null, ended, to?.alias);
+    if (to) this.sendSwap(to, null);
+  }
+
+  /** Someone left, dropped out, moved seat or came back in a new tab: any ask they're in ends. */
+  private endSwapsOf(session: string) {
+    for (const swap of this.swaps.filter((w) => w.by === session || w.to === session)) this.endSwap(swap);
+  }
+
+  /** The pick changed, or a game started: every ask ends. */
+  private endSwaps() {
+    for (const swap of [...this.swaps]) this.endSwap(swap);
+  }
+
+  private swapInfo(swap: Swap): SwapAsk {
+    return { by: this.players.get(swap.by)?.alias ?? '', to: this.players.get(swap.to)?.alias ?? '', game: swap.game };
+  }
+
+  private sendSwap(p: Player, ask: SwapAsk | null, ended?: SwapEnd, withAlias?: string) {
+    if (!p.conn || !p.welcomed) return;
+    p.conn.send(JSON.stringify({ t: 'swap', ask, ...(ended && { ended }), ...(withAlias && { with: withAlias }) } satisfies ServerMessage));
   }
 
   // ------------------------------------------------------------------ messages
@@ -1118,10 +1809,25 @@ export class Room {
         return;
       }
       case 'pick':
-        this.pickGame(p, msg.game);
+        this.pickGame(p, msg.game, msg.choices);
+        return;
+      case 'start':
+        this.startAlone(session, msg.game, msg.choices);
         return;
       case 'sit':
         this.sit(p, msg.seat);
+        return;
+      case 'swap-ask':
+        this.askSwap(p, msg.to, msg.game);
+        return;
+      case 'swap-withdraw':
+        this.endSwap(this.swaps.find((w) => w.by === session) ?? null);
+        return;
+      case 'swap-answer':
+        this.answerSwap(p, msg.swap);
+        return;
+      case 'puzzle':
+        this.setPuzzle(p, msg.pick);
         return;
       case 'players':
         this.setPlayers(msg.n);
@@ -1132,11 +1838,32 @@ export class Room {
       case 'rv-rules':
         this.setRiverRules(p, msg.minutes);
         return;
+      case 'sp-rules':
+        this.setSpiderRules(p, msg.suits as SolSuitCount);
+        return;
+      case 'sol-rules':
+        this.setSolRules(p, msg.rules);
+        return;
       case 'ready':
         this.setReady(p, msg.ready);
         return;
       case 'lobby':
         this.endGame(p);
+        return;
+      case 'step-out':
+        this.stepOut(p);
+        return;
+      case 'step-in':
+        this.stepIn(p);
+        return;
+      case 'propose':
+        this.propose(p, msg.game, msg.choices);
+        return;
+      case 'answer':
+        this.answer(p, msg.okay);
+        return;
+      case 'withdraw':
+        if (this.vote?.by === session) this.endVote('cancel');
         return;
       case 'filter':
         this.setChatFilter(p, msg.mode);
@@ -1181,6 +1908,8 @@ export class Room {
    * vouches for. Tokens last as long as the room.
    */
   private makeInvite(p: Player, forName: string | null) {
+    // An invite says who it's from: not from a made-up name (the page asks for yours first).
+    if (!p.named) return;
     // At most 10 new links a minute each, so nobody can push everyone else's links out.
     const now = this.deps.now();
     const times = (this.inviteTimes.get(p.session) ?? []).filter((t) => now - t < 60_000);
@@ -1206,7 +1935,7 @@ export class Room {
    * asking device's number, also whether it's coming back to a seat it left (as `returning` would
    * give it back), or is here already.
    */
-  /** The game being played, or picked on Game Setup; null on Game Choice. */
+  /** The game being played, or picked for everyone; null while nothing is. */
   currentGame(): GameId | null {
     return this.game?.id ?? this.setup.pick;
   }
@@ -1216,7 +1945,10 @@ export class Room {
     // The sender's current name (they may have changed it); if they've gone, whoever started the table.
     const sender = invite ? this.players.get(invite.session) : undefined;
     const starter = this.starter ? this.players.get(this.starter) : undefined;
-    const from = sender?.name ?? starter?.name ?? null;
+    const named = [...this.players.values()].filter((p) => p.named);
+    // Nobody here has chosen a name: someone on their own, not open to anyone (join refuses too).
+    if (this.players.size && !named.length) return { ok: false, reason: 'closed' };
+    const from = (sender?.named ? sender.name : null) ?? (starter?.named ? starter.name : null);
     const did = deviceId ? devicePseudonym(deviceId) : null;
     const mine = did ? [...this.players.values()].filter((p) => p.did === did) : [];
     return {
@@ -1224,8 +1956,8 @@ export class Room {
       from,
       for: invite?.for ?? null,
       game: this.game?.id ?? this.setup.pick,
-      people: [...this.players.values()].filter((p) => p.conn).map((p) => p.name),
-      away: [...this.players.values()].filter((p) => !p.conn).map((p) => p.name),
+      people: named.filter((p) => p.conn).map((p) => p.name),
+      away: named.filter((p) => !p.conn).map((p) => p.name),
       full: this.openSlots() <= 0,
       back: mine.find((p) => !p.conn && p.awaySince !== null)?.name ?? null,
       here: mine.some((p) => !!p.conn),
@@ -1345,11 +2077,13 @@ export class Room {
     this.chatFilter = mode;
     const label = CHAT_FILTER_LABELS[mode];
     this.broadcast({ t: 'filter', mode });
-    this.systemChat(`${p.name} set the chat filter to ${label.name}: ${label.detail}.`);
+    this.lineAbout(p, `${p.name} set the chat filter to ${label.name}: ${label.detail}.`);
     this.log('chat_filter', { mode, by: p.pid });
   }
 
   private chat(p: Player, raw: string) {
+    // (Messages only shows once a friend is here, and a made-up name never reaches one.)
+    if (!p.named) return;
     const now = this.deps.now();
     if (now < p.chatPausedUntil) {
       this.notice(p, `You can chat again in ${Math.ceil((p.chatPausedUntil - now) / 1000)} seconds.`);
@@ -1418,7 +2152,7 @@ export class Room {
   private rename(p: Player, raw: string) {
     const now = this.deps.now();
     if (now - p.lastRename < RENAME_COOLDOWN_MS) {
-      p.conn?.send(JSON.stringify({ t: 'name', name: p.name } satisfies ServerMessage));
+      p.conn?.send(JSON.stringify({ t: 'name', name: p.name, refused: true, wait: true } satisfies ServerMessage));
       this.notice(p, 'Wait a few seconds before renaming again.');
       return;
     }
@@ -1427,17 +2161,30 @@ export class Room {
     p.lastRename = now - RENAME_COOLDOWN_MS + 2000;
     const name = this.acceptableName(raw);
     if (!name) {
-      p.conn?.send(JSON.stringify({ t: 'name', name: p.name } satisfies ServerMessage));
+      p.conn?.send(JSON.stringify({ t: 'name', name: p.name, refused: true } satisfies ServerMessage));
       this.notice(p, "That name isn't allowed.");
       return;
     }
-    p.lastRename = now;
+    // Choosing a name for the first time: nobody saw the made-up one, so there's nothing to say,
+    // and a quick correction after it isn't held up as a rename would be (only the short wait
+    // every name check has: Invite's name box, 2026-12-14).
+    const first = !p.named;
+    p.lastRename = first ? now - RENAME_COOLDOWN_MS + 2000 : now;
     const unique = uniqueName(name, this.otherNames(p));
     const old = p.name;
+    p.named = true;
     p.name = unique;
     this.game?.renamed(p);
     p.conn?.send(JSON.stringify({ t: 'name', name: unique } satisfies ServerMessage));
-    if (old !== unique) {
+    // Their photos are called after them (photoTitle): everyone's picker gets the new title, and
+    // it's kept for after they've left.
+    const theirs = [...this.photos.values()].filter((ph) => ph.by === p.alias);
+    for (const ph of theirs) ph.byName = unique;
+    if (theirs.length && (first || old !== unique)) this.broadcast(this.photosMessage());
+    if (first) {
+      this.broadcastMembers();
+      if (p.inVoice) this.broadcastVoice();
+    } else if (old !== unique) {
       this.systemChat(`${old} is now ${unique}.`);
       this.broadcastMembers();
       if (p.inVoice) this.broadcastVoice();
@@ -1455,23 +2202,37 @@ export class Room {
     this.systemChat(updateWarningText(minutes));
   }
 
-  private systemChat(text: string, notice?: ChatMessage['notice']) {
-    const msg: ChatMessage = { id: randomUUID(), from: '', color: -1, text, at: this.deps.now(), system: true, ...(notice && { notice }) };
-    this.pushHistory(msg);
+  /** A line in Messages that names `p`: never for a made-up name. */
+  private lineAbout(p: Player, text: string) {
+    if (p.named) this.systemChat(text);
+  }
+
+  /** `popFor`: an alias it pops up for too (ChatMessage popFor). */
+  private systemChat(text: string, notice?: ChatMessage['notice'], popFor?: string) {
+    const msg: ChatMessage = { id: randomUUID(), from: '', color: -1, text, at: this.deps.now(), system: true, ...(notice && { notice }), ...(popFor && { popFor }) };
+    // While nobody here has chosen a name (someone on their own, as "You"), a game's lines name a
+    // made-up name ("… won Hearts!"): they're not kept for whoever comes later, so a made-up name
+    // never reaches anyone (DESIGN.md, Names). Only a named person can invite, so nobody else is
+    // here to see them now.
+    if ([...this.players.values()].some((p) => p.named)) this.pushHistory(msg);
     this.broadcast({ t: 'chat', msg });
   }
 
-  private sendSystem(p: Player, text: string) {
-    const msg: ChatMessage = { id: randomUUID(), from: '', color: -1, text, at: this.deps.now(), system: true };
+  /** `pop`: for their page to pop it up too (ChatMessage popFor). */
+  private sendSystem(p: Player, text: string, pop = false) {
+    const msg: ChatMessage = { id: randomUUID(), from: '', color: -1, text, at: this.deps.now(), system: true, ...(pop && { popFor: p.alias }) };
     p.conn?.send(JSON.stringify({ t: 'chat', msg } satisfies ServerMessage));
   }
 
-  /** A private notice, at most one every 2 seconds so a flood can't echo back a flood. */
+  /**
+   * A private notice, at most one every 2 seconds so a flood can't echo back a flood. It pops up
+   * (popFor): on your own Messages isn't shown, and a refusal nobody sees looks like a dead button.
+   */
   private notice(p: Player, text: string) {
     const now = this.deps.now();
     if (now - p.lastNotice < 2000) return;
     p.lastNotice = now;
-    this.sendSystem(p, text);
+    this.sendSystem(p, text, true);
   }
 
   /** Log rate-limited chat as counts so spam can't flood the audit log. */
@@ -1501,6 +2262,7 @@ export class Room {
       chat: this.chatHistory.slice(),
       chatFilter: this.chatFilter,
       table: this.tableSetup(),
+      ...(this.game && p.outSince !== null && { out: true as const }),
     };
   }
 
@@ -1511,10 +2273,37 @@ export class Room {
     p.conn.send(JSON.stringify(this.welcome(session, r)));
     p.welcomed = true;
     p.conn.send(JSON.stringify({ t: 'voice', peers: this.voicePeers() } satisfies ServerMessage));
+    // (A vote running: Propose is off for them too. Arriving now, they don't vote.)
+    if (this.vote) p.conn.send(JSON.stringify({ t: 'vote', vote: this.voteInfo() } satisfies ServerMessage));
+    // The table's photos, for Jigsaw's page.
+    p.conn.send(JSON.stringify(this.photosMessage()));
     this.game?.sendInit(p, r.reclaimed);
   }
 
+  /** The photos people here added for a jigsaw, and whether adding them is on. */
+  private photosMessage(): ServerMessage {
+    return { t: 'photos', on: !!this.deps.photoUploads, photos: this.photoList() };
+  }
+
+  private photoList() {
+    return [...this.photos.values()].map((p) => ({ image: photoImageId(p.id), url: photoUrl(this.code, p.id), title: this.photoTitle(p), width: p.width, height: p.height }));
+  }
+
+  /**
+   * A photo's title: after whoever added it, as they're called now, so it follows a rename
+   * ("Jesse’s photo"). While their name is made up it never shows (DESIGN.md, Names), and they're
+   * on their own (nobody can join), so it's "Photo you added" ("Your photo" is the picker's tile
+   * that adds one). Once they've left, the last name they chose, if they chose one.
+   */
+  private photoTitle(ph: TablePhoto) {
+    const by = [...this.players.values()].find((o) => o.alias === ph.by);
+    if (by && !by.named) return 'Photo you added';
+    const name = by?.name ?? ph.byName;
+    return name ? `${name}’s photo` : 'A photo';
+  }
+
   private broadcastMembers() {
+    this.goneTold = this.goneNow(this.deps.now());
     this.broadcast({ t: 'members', members: this.members() });
   }
 

@@ -29,6 +29,10 @@ const GAMES = [
   { id: 'mahjong', name: 'Mahjong', felt: 'kraft' },
   { id: 'jigsaw', name: 'Jigsaw', felt: 'sky' },
   { id: 'river', name: 'River Game', felt: 'dove' },
+  { id: 'klondike', name: 'Solitaire', felt: 'white' },
+  { id: 'spider', name: 'Spider', felt: 'mist' },
+  { id: 'freecell', name: 'FreeCell', felt: 'orange' },
+  { id: 'pyramid', name: 'Pyramid', felt: 'lilac' },
 ];
 
 const STYLE = `

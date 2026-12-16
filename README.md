@@ -5,12 +5,13 @@ chat that keep going from one game to the next. It's made for people who aren't 
 started as a way to play with a mom and a brother), so it works the same on a phone, a tablet
 or a computer, with big buttons, plain words and nothing to install.
 
-Eight games so far: **Hearts**, **Spades**, **Dominoes** (All Fives), **Three Thirteen** (rummy in 11
+Eleven games so far: **Hearts**, **Spades**, **Dominoes** (All Fives), **Three Thirteen** (rummy in 11
 rounds, with jokers), **Mahjong** (Hong Kong style, with points if you like), a co-op **Jigsaw**
-puzzle, **Tanks** ("Tank You for Being a Friend") and **River Game** (float down the river and pick
-up litter, but never two alike in a row), all in a felt look, like a games table.
+puzzle, **Tanks** ("Tank You for Being a Friend"), **River Game** (float down the river and pick
+up litter, but never two alike in a row), and **Solitaire**, **Spider**, **FreeCell** and **Pyramid**, where
+everyone at the table plays their own deal, all in a felt look, like a games table.
 
-![The home page: felt hands fitting two puzzle pieces together, "Play a game together.", a Start a table button and a box for a table code](docs/screenshots/home.webp)
+![The home page: Games Drawer, with Join a friend in the corner, felt hands fitting two puzzle pieces together, Your table with Jesse's name tag and Invite a friend, then the games as felt tiles, three across](docs/screenshots/home.webp)
 
 <table>
   <tr>
@@ -33,18 +34,31 @@ up litter, but never two alike in a row), all in a felt look, like a games table
 
 ## How a table works
 
-1. **Start a table**: type your first name and choose the mic on or off. A game's own page
-   (`/hearts`, `/dominoes`…) opens the table with that game already picked.
-2. **Invite people**: a link (it says who sent it, and can name who it's for) or the table's
-   six-letter code. Before joining, the join page says who's already at the table.
-3. **Gather at the table**: talk, pick a game together (anyone can pick or change it), and for
-   the card and tile games pick where you sit (Three Thirteen also picks how many play, 2 to 4;
-   Mahjong picks points or not, and with points, one round or a full game).
-4. **Play**: the game starts once everyone at the table taps **I'm ready**. Someone whose phone
-   drops doesn't hold it up, and the computer plays any empty seat. **Switch game** in the menu
-   brings everyone back to the table.
+1. **Look around**: the home page is your own table, with the games under it. Tapping one opens
+   its page (`/hearts`, `/dominoes`…): what it is, How to play, the choices most people change,
+   and who's here (for a game with seats, the table itself, with you at the bottom). Nothing asks your name or about the mic first: until you choose a name, your
+   own screen just says **You**.
+2. **Play on your own**: **Start Hearts** starts it at once, and the computer plays the empty
+   seats. Solitaire, Spider and FreeCell's own addresses (`/klondike`, `/spider`, `/freecell`)
+   deal you in straight away.
+3. **Invite a friend**: the tag beside your own asks your name (once), then sends an invite link
+   (it says who sent it, and can name who it's for), or gives the table's six-letter code to type
+   at `/join`. Before joining, the join page says who's already at the table, and your friend
+   joins with the mic on or off.
+4. **Play together**: when a friend arrives, a note offers to turn on your mic, and Messages
+   appear. Everyone at the table has a seat from the moment they arrive; tapping an empty one
+   moves you there. A game's page then says **Play Hearts with everyone**, which picks it for the
+   whole table and brings everyone to its page, and counts as your **I'm ready**. The game starts
+   15 seconds later, or as soon as everyone taps **I'm ready**. Someone whose phone drops doesn't
+   hold it up, and the computer plays any empty seat.
+5. **Switch game**: on your own, **Switch game** in the menu ends the game. With friends, it
+   takes only you out to look at the other games while yours goes on (the computer plays your
+   turns after 20 seconds): **Back to Hearts** takes you back in, and **Propose Spades** asks
+   everyone. It switches if more than half say **Okay** within 15 seconds, and no answer counts
+   as Okay.
 
-Up to four people sit at a table. Messages are erased when the table closes.
+Up to six people can be at a table: four play the card and tile games, Tanks and River Game, and
+six play Jigsaw, Solitaire, Spider and FreeCell. Messages are erased when the table closes.
 
 ## Run it locally
 
@@ -99,18 +113,18 @@ itself down, so a deploy doesn't cut anyone off (a table still going after 3 hou
 ## Adding a game
 
 1. Add it to [packages/shared/src/games.ts](packages/shared/src/games.ts) with
-   `offered: true` (`false` hides it everywhere: no tile at the table, no page). If where people sit matters, add it
-   to `SEATED_GAMES` too: the table then offers seats before it starts.
+   `offered: true` (`false` hides it everywhere: no tile, no page). If where people sit matters, add it
+   to `SEATED_GAMES` too: its page then shows the table's seats in place of the name tags.
 2. Rules and computer players go in `packages/shared`; the server side in
    `packages/server/src/games/` (a `ServerGame`), hooked into `makeGame` in `room.ts`.
-3. The screen goes in `packages/client/src/` (a `View`, with `onPad` for controllers), with its
+3. The screen goes in `packages/client/src/` (a `View`), with its
    container in `index.html`, listed in `FETCH` in `gameViews.ts`.
 4. Give it a felt icon at `packages/client/public/art/games/<id>.webp` and a felt colour and a
-   place in the list at the table (`GAME_PAPER` and `ORDER` in `lobby.ts`).
+   place among the games on the home page (`GAME_PAPER` and `ORDER` in `lobby.ts`).
 
 ## Layout
 
-- `packages/shared` — game rules and computer players (Hearts, Spades, Dominoes, Three Thirteen, Mahjong, the jigsaw's
+- `packages/shared` — game rules and computer players (Hearts, Spades, Dominoes, Three Thirteen, Mahjong, the solitaire games, the jigsaw's
   cutting, and the deterministic tank simulation), the WebSocket message contract, names and
   the chat filter. The server runs them; the client reuses what it needs.
 - `packages/server` — the authoritative Node server. A room (`room.ts`) is the table: the people,
@@ -118,9 +132,10 @@ itself down, so a deploy doesn't cut anyone off (a table still going after 3 hou
   seats and rules. Abuse limits, JSONL logs and the admin page. Chat text stays in the room's
   memory and goes when the table closes; the log only counts messages, except a reported one,
   which is saved for review.
-- `packages/client` — the Vite + TypeScript client. `main.ts` is the way in (home, start, join);
-  `shell.ts` is the table (bar, menu, messages, voice). The views it swaps in: `lobby.ts` (the
-  table between games), `heartsView.ts`, `spadesView.ts`, `dominoesView.ts`, `threeThirteenView.ts`, `mahjongView.ts`, `jigsawView.ts` and
+- `packages/client` — the Vite + TypeScript client. `main.ts` is the way in (the pages'
+  addresses, Join a friend at `/join` and a table's join page); `shell.ts` is the table (bar,
+  menu, messages, voice, the vote to switch games). The views it swaps in: `lobby.ts` (the home
+  page and each game's page, Jigsaw's puzzle picker in `jigsawPicker.ts`), `heartsView.ts`, `spadesView.ts`, `dominoesView.ts`, `threeThirteenView.ts`, `mahjongView.ts`, `jigsawView.ts`, `solitaireView.ts` and
   `tankView.ts` (Canvas 2D).
 - `e2e/` — browser tests (Playwright) that play the site like people do, at computer and phone
   sizes.

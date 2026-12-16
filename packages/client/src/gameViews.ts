@@ -13,6 +13,10 @@ const FETCH: Record<GameId, () => Promise<ViewClass>> = {
   mahjong: () => import('./mahjongView').then((m) => m.MahjongTable),
   jigsaw: () => import('./jigsawView').then((m) => m.JigsawTable),
   river: () => import('./riverView').then((m) => m.RiverTable),
+  klondike: () => import('./solitaireView').then((m) => m.SolitaireTable),
+  spider: () => import('./solitaireView').then((m) => m.SolitaireTable),
+  freecell: () => import('./solitaireView').then((m) => m.SolitaireTable),
+  pyramid: () => import('./solitaireView').then((m) => m.SolitaireTable),
 };
 
 const fetched = new Map<GameId, ViewClass>();

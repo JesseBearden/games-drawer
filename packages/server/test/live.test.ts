@@ -435,6 +435,52 @@ describe('live server: abuse limits', () => {
     }
   });
 
+  it('Jigsaw’s page asks how the puzzles saved in this browser are going, before any table opens', async () => {
+    // (User, 2026-12-14: the puzzle picker is part of Jigsaw's page.)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tank-saves-'));
+    const kept = 'abcdefgh01234567';
+    fs.writeFileSync(
+      path.join(dir, `${kept}.json`),
+      JSON.stringify({ id: kept, image: 'dog', imageFile: '/puzzles/dog.jpg', title: 'Penny Pickles', width: 1600, height: 1067, cols: 3, rows: 2, seed: 1, pieces: Array.from({ length: 6 }, (_, i) => ({ x: -900, y: -900, g: i })), locked: [0], moved: true, createdAt: 1, updatedAt: Date.now(), doneAt: null }),
+    );
+    const s = await startWith({}, { puzzleDir: dir });
+    try {
+      const ask = (ids: string) => fetch(`http://127.0.0.1:${s.port}/api/puzzles?ids=${ids}`, OURS);
+      const res = await ask(`${kept},zzzzzzzzzzzzzzzz,../../etc/passwd`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const out = (await res.json()) as { saves: { id: string; pieces: number }[]; gone: string[] };
+      expect(out.saves.map((x) => [x.id, x.pieces])).toEqual([[kept, 6]]);
+      // Not a save's id at all: neither kept nor gone, just not looked at.
+      expect(out.gone).toEqual(['zzzzzzzzzzzzzzzz']);
+      // Each is a read of the disk: one address asks a few times a minute.
+      let last = 200;
+      for (let i = 0; i < 25 && last === 200; i++) last = (await ask(kept)).status;
+      expect(last).toBe(429);
+    } finally {
+      await s.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('only our own page asks how saved puzzles are going: another website’s asks are turned away and use none up (review 2026-12-15)', async () => {
+    const s = await startWith();
+    try {
+      const url = `http://127.0.0.1:${s.port}/api/puzzles?ids=abcdefgh01234567`;
+      // What hidden pictures on someone else's page would send: no x-gd, or a browser saying so.
+      for (let i = 0; i < 25; i++) {
+        expect((await fetch(url)).status).toBe(403);
+        expect((await fetch(url, { headers: { 'x-gd': '1', 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
+      }
+      // The household's own Jigsaw page still gets its answer.
+      const res = await fetch(url, { headers: { 'x-gd': '1', 'sec-fetch-site': 'same-origin' } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ saves: [], gone: ['abcdefgh01234567'] });
+    } finally {
+      await s.close();
+    }
+  });
+
   it('a table’s link previews with the game it’s on, and made-up codes count as wrong tries', async () => {
     // (User, 2026-12-10: invites in Messages always showed the general picture.)
     const dist = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tank-preview-')), 'dist');
@@ -689,7 +735,8 @@ describe('live server: HTTP in production mode', () => {
     } finally {
       busy = false;
     }
-  });
+    // (Busy on purpose, 40 fetches: more than the usual 5 seconds with other tests running at once.)
+  }, 15_000);
 
   it('never tells a browser to keep the page itself, or a build file for less than forever', async () => {
     expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-cache');

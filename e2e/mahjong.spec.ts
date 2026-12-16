@@ -1,15 +1,14 @@
 import { expect, test } from './fixtures';
-import { createTable, ready, watchErrors } from './helpers';
+import { openPage, start, watchErrors } from './helpers';
 
 test('Mahjong: choose points, roll the dice, then pick a tile and throw it away @smoke', async ({ page }) => {
   const errors = watchErrors(page);
-  await createTable(page, 'Tess', 'mahjong');
+  await openPage(page, 'mahjong');
   // Game type: Learning, No points (the first choice) or Points.
   await expect(page.locator('[data-mj-type="plain"]')).toHaveAttribute('aria-checked', 'true');
   await page.locator('[data-mj-type="points"]').click();
   await expect(page.locator('[data-mj-full="0"]')).toHaveAttribute('aria-checked', 'true');
-  await ready(page);
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'mahjong');
+  await start(page, 'mahjong');
   const view = page.locator('#mahjong-view');
   // The first person at the table sits East and deals: the dice wait for them.
   await expect(view.locator('[data-act="roll"]')).toBeVisible({ timeout: 10_000 });

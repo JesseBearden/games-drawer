@@ -4,10 +4,11 @@
  * cardTable.css.
  */
 
-/* The page's stages in cream felt (no piece of the site itself is in it, so felt.css has no rule). */
-.paper-paper {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+/* The page's stages for the pages' pieces, in their linen (no piece of the site itself is in it,
+   so felt.css has no rule). */
+.ds-linen {
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
 }
 
 .ht {

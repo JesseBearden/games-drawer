@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { cloneLayout, dealDominoes, DominoesRound, dominoesBotMove, endCount, movesFor, type DominoesView } from '../packages/shared/src/dominoes';
 import { Rng } from '../packages/shared/src/rng';
 import { expect, test } from './fixtures';
-import { createRoom, createTable, expectApart, expectClearOf, expectHandFits, ready, smallestWords, watchErrors } from './helpers';
+import { createRoom, expectApart, expectClearOf, expectHandFits, openPage, smallestWords, start, watchErrors } from './helpers';
 
 test('Dominoes in a private room: pick a tile and play it where it glows', async ({ page }) => {
   const errors = watchErrors(page);
@@ -165,11 +165,12 @@ test('after a hand you can look back at the board, and the next hand waits until
 
 test('Dominoes: the table can choose 2 players, with a boneyard to draw from', async ({ page }) => {
   const errors = watchErrors(page);
-  await createTable(page, 'Dot', 'dominoes');
+  // On your own, Dominoes' page asks how many play: the computer plays the rest.
+  await openPage(page, 'dominoes');
   await page.locator('[data-players="2"]').click();
   await expect(page.locator('[data-players="2"]')).toHaveAttribute('aria-checked', 'true');
-  await ready(page);
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'dominoes');
+  await expect(page.locator('.tb-go .tb-status')).toHaveText('You and a computer');
+  await start(page, 'dominoes');
   const view = page.locator('#dominoes-view');
   // You and the player across; the empty seats keep their place but don't show.
   await expect(view.locator('.ct-seat:visible')).toHaveCount(2);

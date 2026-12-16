@@ -68,7 +68,10 @@ them counter-clockwise (the next player is on your right).
   block reaches into that band for taller buttons (user, 2026-11-25). The players at the sides
   keep to the lower part of their edges, clear of the tabs, with their sets beside their tiles;
   the player across is one line along the top with bigger tiles, a little room between their
-  tag and tiles. The side tags are centred on their columns, which keep a full hand's room (tiles
+  tag and tiles. That line sits in the middle when it fits between the tabs, otherwise moved
+  along just enough to clear them (the mic tab counted at its widest, so it stays put as you
+  mute); where even that won't do, Invite leaves the bar while the table shows (user,
+  2026-12-15: Invite joined Messages and the menu in the corner; `fitAcross`). The side tags are centred on their columns, which keep a full hand's room (tiles
   from the top) so the tag never moves. The discards make a square round the middle as upright,
   the side ones in columns with room either side of All discards (user, 2026-11-25), and All
   discards has the tiles left and the line saying what's happening stacked under it.

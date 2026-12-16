@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GAMES, gameInfo } from '@tank/shared';
+import { GAMES, gameInfo, HERO_PICTURE, HERO_WIDE_PICTURE } from '@tank/shared';
 import { originHostname } from '../src/guard';
-import { pageMeta, serveStatic, withPageMeta, writeFingerprints } from '../src/static';
+import { pageMeta, serveStatic, withLandingPreload, withPageMeta, writeFingerprints } from '../src/static';
 
 describe('a game offered on staging only', () => {
   it('has a link preview on the staging site, and none on the live site', () => {
@@ -65,6 +65,40 @@ describe('a game offered on staging only', () => {
     expect(originHostname('http://[::1]:8790')).toBe('[::1]');
     expect(originHostname(undefined)).toBe('');
     expect(originHostname('http://')).toBe('');
+  });
+});
+
+describe('the landing’s picture, asked for from the page’s head', () => {
+  const page = '<head><title>Games Drawer</title></head><body></body>';
+
+  it('on / only: each picture with the page’s own copies and sizes, and when it’s the one shown', () => {
+    const html = withLandingPreload(page, '/');
+    const links = html.match(/<link [^>]+>/g)!;
+    expect(links).toHaveLength(2);
+    expect(links[0]).toContain(`imagesrcset="${HERO_PICTURE.srcset}" imagesizes="${HERO_PICTURE.sizes}"`);
+    expect(links[0]).toContain('media="(max-width: 1039.98px), (max-height: 499.98px)"');
+    expect(links[1]).toContain(`imagesrcset="${HERO_WIDE_PICTURE.srcset}" imagesizes="${HERO_WIDE_PICTURE.sizes}"`);
+    expect(links[1]).toContain('media="(min-width: 1040px) and (min-height: 600px)"');
+    for (const l of links) {
+      expect(l).toMatch(/^<link rel="preload" as="image" .* fetchpriority="high" \/>$/);
+      // (No href: a browser that can't choose from the copies asks for none.)
+      expect(l).not.toContain(' href=');
+    }
+    expect(html.indexOf('</head>')).toBeGreaterThan(html.indexOf('fetchpriority'));
+    for (const p of ['/hearts', '/r/BCDFGH', '/join', '/privacy', '/index.html', '/start']) expect(withLandingPreload(page, p), p).toBe(page);
+  });
+
+  it('is in the page sent for /, and not for a table’s link', async () => {
+    release = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-static-'));
+    const client = path.join(release, 'client');
+    fs.mkdirSync(client, { recursive: true });
+    fs.writeFileSync(path.join(client, 'index.html'), page);
+    server = http.createServer((req, res) => serveStatic(client, new URL(req.url!, 'http://x').pathname, req, res));
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect((await (await fetch(`${base}/`)).text()).match(/rel="preload"/g)).toHaveLength(2);
+    expect((await (await fetch(`${base}/?from=share`)).text()).match(/rel="preload"/g)).toHaveLength(2);
+    for (const p of ['/r/BCDFGH', '/hearts']) expect(await (await fetch(`${base}${p}`)).text(), p).not.toContain('rel="preload"');
   });
 });
 

@@ -48,6 +48,15 @@ export const NAME_SNACKS = [
   'Fudge', 'Toffee', 'Tamale', 'Strudel', 'Croissant', 'Hotcake', 'Pop Tart', 'Fish Stick', 'Jelly Roll', 'Cheese Puff',
 ];
 
+/**
+ * For someone who goes straight to a solitaire game with no name yet (user, 2026-12-13: card
+ * words and snacks): a card word in place of the title, "Ace Pancake", "Joker Nugget".
+ */
+export const NAME_CARD_WORDS = [
+  'Ace', 'Joker', 'Jack', 'Deuce', 'Trey', 'Lucky', 'Royal', 'Wild', 'Dealer', 'Diamond',
+  'Spade', 'Club', 'Heart', 'High', 'Shuffle', 'Wildcard', 'Trump', 'Full House', 'Flush', 'Solo',
+];
+
 /** First names, or a first name and an initial ("Mike B"), not full names (the user, 2026-11-21). */
 export const MAX_NAME_LENGTH = 15;
 
@@ -86,6 +95,15 @@ export function randomName(rng?: IntSource): string {
   }
 }
 
+/** A random "Card-word Snack" name that fits the name length limit. */
+export function randomCardName(rng?: IntSource): string {
+  const pick = <T>(list: T[]) => list[rng ? rng.int(0, list.length - 1) : Math.floor(Math.random() * list.length)];
+  for (;;) {
+    const name = `${pick(NAME_CARD_WORDS)} ${pick(NAME_SNACKS)}`;
+    if (name.length <= MAX_NAME_LENGTH) return name;
+  }
+}
+
 /** A random name nobody in `taken` (lower-case) is using. */
 export function freshName(taken: Set<string>, rng?: IntSource): string {
   for (let i = 0; i < 50; i++) {
@@ -101,8 +119,12 @@ export function nameKey(name: string): string {
   return asEnglishLetters(plain).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** Names that would pass for the site itself. */
-const RESERVED = new Set(['gamesdrawer', 'admin', 'administrator', 'moderator']);
+/**
+ * Names that would pass for the site itself, or for what the pages say in place of a name: "You"
+ * (your own tag and seat, and you, while your name is made up) and "Computer" (an empty seat).
+ * Someone called You would read as each person's own seat, and Computer as a seat anyone can take.
+ */
+const RESERVED = new Set(['gamesdrawer', 'admin', 'administrator', 'moderator', 'you', 'computer']);
 
 export function isReservedName(name: string): boolean {
   return RESERVED.has(nameKey(name).replace(/[^a-z0-9]/g, ''));

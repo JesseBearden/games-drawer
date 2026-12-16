@@ -33,10 +33,51 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   overlap"). A table too full for the usual air between them (a 20-piece upright picture with
   every piece loose) is laid again packed closer, still with none touching. The deal can still
   lay a tab on a neighbour.
-- **The picker**: sizes 6 to 500, the pictures in a new order each time with the first picked,
-  and picking only moves the tick. Finished puzzles leave "Continue a puzzle". The sizes are a
+- **The picker**: sizes 6 to 500, three rows of three pictures (user, 2026-12-15: "Having 5
+  makes it jump around a little more than I'd like"): Your photo and Surprise me, then the
+  gallery's first ones in its own order. Surprise me is picked as the page opens (user,
+  2026-12-15; it was a picture picked at random, and before the search the whole gallery in a new
+  order each time), and picking only moves the tick. Finished puzzles leave "Continue a
+  puzzle". The sizes are a
   row of buttons the same width (48 tall, at most 80 wide), one row even on a 360 px phone; a
   picture's name is Note on one line, a long one ending in "…" (user, 2026-12-06).
+- **Finding a picture** (user, 2026-12-15: A's search on the page with no tags, "'Search, like
+  dogs, animals, flowers, paintings'", and Show more pictures opening C's window, no tags, ideally
+  scrolling on and on; the directions are in jigsaw-search/): the search box under Choose a puzzle
+  shows only the gallery pictures it finds (9 at most, three rows) while something's typed, and
+  hides Your photo and Surprise me; Continue a puzzle stays (user, 2026-12-15: it disappearing
+  "makes it all jump up"); Show more pictures opens All pictures, a sheet with the
+  same search (one search, two boxes) and every picture it finds, 24 drawn at first and 24 more
+  each time the end comes near (`jigsawPicker.ts`). Searching is yours alone; tapping a picture
+  in the sheet picks it, closes the sheet and shows it on the page. The picked picture is always
+  on the page: one further along (yours or a friend's) comes first, in the last one's place, and
+  stays there while you look. On a large layout All pictures is as wide as the page, six across
+  (user, 2026-12-15: "The original mock had it wider"). Matching is `findPictures` in `packages/shared/src/puzzle.ts`: the title
+  and each picture's hidden `tags` (Photo or Painting first, then README's Dogs, Animals, Flowers,
+  Places, Bright, Space, and Cats, then plain words that are true of it by looking, like birds,
+  boats, water, fall, farm, buildings, houses, trees, sky, people, nature, Christmas), and its
+  colour words, ignoring case and accents, singular or plural, the start of a word (so it finds as
+  you type), and a short list of words that mean the same (puppy and pup find the dogs, art and
+  picture the paintings, garden and blossom the flowers, sea, ocean and lake the water, forest
+  the trees, home the houses, landscape and scenery nature); every word must match. New
+  pictures need their tags: the unit test checks each has its kind. Claude's calls are in
+  DESIGN.md's Jigsaw part.
+- **Colour words** (user, 2026-12-15: "Is there a way to analyze all of the photos and come up
+  with more search terms? 'Green', 'Buildings', 'Blue', 'Nature', etc?"): red, orange, yellow,
+  green, blue, purple, pink, brown, white and black come from each picture's pixels:
+  `scripts/puzzle-colors.ts` sorts them into those colours and gives a picture a colour's word
+  when it covers enough of it (bright colours from about 5%, green 20%, blue 15%, white 30%,
+  black 35%, brown 45%, so "blue" finds the sea and sky, not a speck), plus a few corrected by
+  looking (autumn leaves are orange, flamingos pink). It writes `packages/shared/src/puzzleColors.ts`;
+  run it again (`npx tsx scripts/puzzle-colors.ts`) whenever a picture is added or changed.
+- **The gallery** (155 pictures since 2026-12-15: the user's 8, the 48 picked 2026-11-16/17 and
+  99 more picked from docs/design/jigsaw-photos/, every one public domain or CC0, credited in
+  CREDITS.md): the first 12 are the user's choice and stay as they are; after them each kind
+  (dogs, cats, birds, other animals, flowers, food, seasons, towns, harbours, places, bright
+  things, paintings, prints, space) is spread evenly, so neighbours differ. A picture's shape must
+  let every piece count cut it into nearly square pieces (puzzle.test.ts): a nearly square one
+  can't make 6 (it's 2 by 2 or 3 by 2), so the quilts, the Tiffany window and a few others were
+  cropped a little to a shape that works (each crop is in CREDITS.md).
 - **Putting a puzzle away** asks first, saying what happens to it: a puzzle of a photo can't be
   continued later; any other is saved. One that isn't a photo, with no piece moved yet, just goes
   (user, 2026-12-06: "Just put it away. Them not losing anything makes this fine."). Pieces moved
@@ -49,3 +90,19 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   strips any that remain, has Amazon Rekognition check it, and keeps it in the table's memory
   only. Anyone at the table can add one (4 a table). Puzzles of photos are never saved. Off
   unless the server has a check (`PHOTO_CHECK`).
+- **Your photo's tile** (Claude's call, review 2026-12-15, not the user's): sky felt with the
+  camera on it in ink, where a picture would be, as Surprise me has lilac and a die. It was a
+  dashed cobalt outline, and DESIGN.md's felt has no outlines. Sky is Jigsaw's own felt and sits
+  quietly beside lilac and the pictures; the small square beside a photo being added matches it.
+- **Surprise me** (user, 2026-12-15): a tile after Your photo, in lilac felt with a die on it
+  (the die that was beside the join page's name box), picked like a picture. The line under the
+  picker says "Surprise me: a picture picked when the puzzle starts, about 100 pieces." When the
+  puzzle starts, the server picks from the gallery only (never a table's photo or a saved
+  puzzle), only pictures that have the pieces chosen (500 at most), and one this table hasn't
+  done yet while there are any; Messages names it as it names any picture. The pick is just
+  "surprise" travelling like a picture's name, so searching, filtering and pages of pictures
+  later don't change it.
+- **New puzzle** (user, 2026-12-15) puts the puzzle away with nothing picked, as leaving a game
+  does: everyone lands on Jigsaw's page with the picture and pieces they had still marked
+  (Surprise me stays Surprise me, so the next one is a new surprise; a saved puzzle isn't marked,
+  since it's been put away), and starts the next as from any game's page.

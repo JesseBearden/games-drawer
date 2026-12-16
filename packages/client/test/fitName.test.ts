@@ -107,7 +107,9 @@ class YourName extends Name {
     };
   }
   querySelector() {
-    return { getBoundingClientRect: () => (read(), { bottom: 20 * Math.ceil(this.textWidth() / this.parentElement.room) }) };
+    // (" · You", 6 characters wide, at the end of the words.)
+    const width = 6 * (this.classList.contains('is-note') ? 7 : 8);
+    return { getBoundingClientRect: () => (read(), { width, height: 20, bottom: 20 * Math.ceil(this.textWidth() / this.parentElement.room) }) };
   }
 }
 
@@ -230,6 +232,32 @@ describe("who's-here names", () => {
     fitHereNames(root);
     expect(mine.textContent).toBe('Bartholomew Montgomery-Smith · You');
     expect(mine.cls).toBe('is-note is-two');
+  });
+
+  it('your own one-word name that fits one line at Note without "· You" stays on one line, ending in "…" sooner', () => {
+    // "Bartholomew" is 77 at Note, 119 with "· You": "· You" would have had a line of its own.
+    const mine = new YourName('Bartholomew', 100);
+    names = [mine, new Name('Bo', 100)];
+    fitHereNames(root);
+    expect(mine.cls).toBe('is-note');
+    expect(mine.textContent).toBe('Barthol… · You');
+    // A redraw: cut again as before, without measuring.
+    mine.redrawn();
+    mine.firstChild!.data = 'Bartholomew';
+    measured = [];
+    fitHereNames(root);
+    expect(measured).toEqual([]);
+    expect(mine.cls).toBe('is-note');
+    expect(mine.textContent).toBe('Barthol… · You');
+  });
+
+  it('your own name of more words takes its second line instead, breaking between them, uncut', () => {
+    // "Samantha Rose" fits at Note on its own, but not with "· You": "Samantha" / "Rose · You".
+    const mine = new YourName('Samantha Rose', 100);
+    names = [mine];
+    fitHereNames(root);
+    expect(mine.cls).toBe('is-note is-two');
+    expect(mine.textContent).toBe('Samantha Rose · You');
   });
 
   it('your own name that fits two lines with "· You" is never cut', () => {

@@ -1,7 +1,8 @@
 /*
- * The way in: home, Start a table (and a game's own address, like /jigsaw), joining a table
- * (/r/CODE), and the Privacy and House rules pages. The pieces themselves (buttons, boxes you type
- * into, game tiles) are in felt.css; this file lays the pages out.
+ * The way-in pages outside a table: Join a friend (/join), joining a table (/r/CODE), and the
+ * Privacy, House rules and FAQ pages. (The landing and the games' pages are the table's own:
+ * table.css.) The pieces themselves (buttons, boxes you type into, game tiles) are in felt.css;
+ * this file lays the pages out.
  */
 
 /*
@@ -38,8 +39,9 @@
 .pc-page {
   margin: 0;
   min-height: 100dvh;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  /* The pages' linen (user, 2026-12-15). */
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
   color: var(--ink);
   font: 400 var(--type-text)/1.5 var(--font);
   -webkit-text-size-adjust: 100%;
@@ -88,6 +90,9 @@
   position: fixed;
   inset: 0;
   overflow-y: auto;
+  /* As the table's pages (table.css): the scroll bar's room is kept, so the column sits in the same
+     place whether or not the page scrolls. */
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -139,16 +144,10 @@
   flex: 1;
 }
 
-/* Back to home: under the page's own buttons, smaller and centred, so it reads as the way out. */
+/* See the games: only on a table you can't join, as the page's one button, the full-width main
+   one (user, 2026-12-15: the other way-in pages lost theirs; Games Drawer at the top goes back). */
 .entry-page > .entry-home {
-  width: auto;
-  min-width: 200px;
-  margin-top: 4px;
-}
-/* When it's the page's only button (a table you can't join), it's the full-width main one. */
-.entry-page > .entry-home.pc-btn-wide {
   width: min(100%, var(--col));
-  margin-top: 0;
 }
 .entry-form {
   display: grid;
@@ -164,25 +163,9 @@
   margin: -4px 0 0;
   text-wrap: pretty;
 }
-/* A table you can't join (closed, full, too many tries): just the message and Back to home,
-   centred like home's welcome, with its lines evened out like it too. */
-#page-join.is-closed > h1,
-#page-join.is-closed > .entry-detail {
-  text-align: center;
-  text-wrap: balance;
-}
-
-/* The name: a line with Change when we know it, a box (with a dice for a random one) when we
-   don't. (Their sizes: the top of this file.) */
-.entry-dice {
-  flex: none;
-  width: 52px;
-  padding: 0;
-}
-.entry-dice svg {
-  width: 26px;
-  height: 26px;
-}
+/* (A table you can't join, closed, full or too many tries, is just the message and See the
+   games, starting at the left like Join a friend and the landing: user, 2026-12-14. It was
+   centred.) */
 
 .entry-error {
   width: min(100%, 560px);
@@ -209,6 +192,14 @@
   margin: 28px auto 0;
   text-align: center;
 }
+/* Its links, and the landing's and the menu's, are a thumb tall (DESIGN.md: about 44), not just
+   their words' 20 (review 2026-12-15). */
+.entry-fine .entry-link,
+.menu-legal .entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 @media (max-width: 600px) {
   .entry-wrap {
     padding-top: 0;
@@ -221,7 +212,7 @@
   }
 }
 #page-home,
-#page-start,
+#page-code,
 #page-join {
   gap: clamp(8px, 2dvh, 18px);
 }
@@ -238,7 +229,7 @@
 }
 /* Start a table's and the invite page's heading: Heading (28) on a phone, as every page's is
    (user, 2026-12-06; it went down to 25.6), growing on a bigger screen. */
-#page-start .pc-h2,
+#page-code .pc-h2,
 #page-join .pc-h2 {
   font-size: clamp(var(--type-head), min(4.5vw, 5.5dvh), 2.5rem);
 }
@@ -265,9 +256,6 @@
   }
   .entry-page .pc-hero {
     width: min(100%, 980px, calc(24dvh * 1536 / 498));
-  }
-  .entry-page > .entry-home {
-    margin-top: 0;
   }
   .entry-fine {
     margin-top: clamp(8px, 1.6dvh, 16px);
@@ -315,6 +303,10 @@
 .entry-doc li,
 .entry-doc p {
   margin: 0.45em 0;
+}
+/* (No word left on a line of its own at a point's end: review 2026-12-15.) */
+.entry-doc li {
+  text-wrap: pretty;
 }
 .entry-doc li::marker {
   color: var(--ink-soft);

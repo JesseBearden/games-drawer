@@ -54,26 +54,47 @@ async function moveUntil(page: Page, dir: 'up' | 'down' | 'left' | 'right', sele
   expect(await page.evaluate((sel) => !!document.activeElement?.matches(sel), selector)).toBe(true);
 }
 
-test('a controller gets you from the home page into Hearts and plays a hand', async ({ page }) => {
+/**
+ * Press towards an element until it's highlighted, from wherever the highlight is: up or down to
+ * its row, then across. (On a busy machine a press can be held past the controller's repeat and
+ * move twice; this finds its way back.)
+ */
+async function moveTo(page: Page, selector: string, tries = 12) {
+  const way = () =>
+    page.evaluate((sel) => {
+      const at = document.activeElement as HTMLElement | null;
+      if (at?.matches(sel)) return null;
+      const to = document.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+      if (!at || at === document.body) return 'down';
+      const from = at.getBoundingClientRect();
+      const dx = to.x + to.width / 2 - (from.x + from.width / 2);
+      const dy = to.y + to.height / 2 - (from.y + from.height / 2);
+      if (Math.abs(dy) > Math.max(from.height, to.height) / 2) return dy > 0 ? 'down' : 'up';
+      return dx > 0 ? 'right' : 'left';
+    }, selector);
+  for (let i = 0; i < tries; i++) {
+    const dir = await way();
+    if (!dir) return;
+    await press(page, dir);
+  }
+  expect(await way()).toBeNull();
+}
+
+test('a controller gets you from the landing into Hearts and plays a hand', async ({ page }) => {
   await page.goto('/');
-  await moveUntil(page, 'down', '#home-start');
-  await press(page, 'a');
-  await expect(page.locator('#page-start')).toBeVisible();
-  // Typing a name is for the keyboard; the d-pad starts the table…
-  await page.locator('#start-name').fill('Pad');
-  await moveUntil(page, 'down', '#start-form button[value="off"]');
-  await press(page, 'a');
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  // …then picks Hearts on Game Choice, plays it, and says it's ready on Game Setup (A on Play
-  // leaves it on I'm ready).
+  // (Once the landing is drawn: before, the only thing to highlight is Join a friend in the
+  // corner, and on a computer's wide landing the game under that is Spades, past Hearts.)
+  await expect(page.locator('#lobby-view [data-game="hearts"]')).toBeVisible();
+  // Down to the games, across to Hearts: A opens its page, and A on Start Hearts starts it.
   await moveUntil(page, 'down', '[data-game]', 20);
-  await moveUntil(page, 'right', '[data-game="hearts"]', 6);
+  await moveTo(page, '[data-game="hearts"]');
   await press(page, 'a');
-  await expect(page.locator('[data-game="hearts"]')).toHaveAttribute('aria-pressed', 'true');
-  await moveUntil(page, 'down', '.tb-go [data-act="play"]', 20);
-  await press(page, 'a');
-  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
-  await moveUntil(page, 'down', '.tb-go [data-act="ready"]', 20);
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+  await expect(page.locator('.gs-title')).toHaveText('Hearts');
+  // Down to Start. On a computer's wide page it's at the foot of the right-hand column: down the
+  // left one, then across.
+  await moveUntil(page, 'down', '.tb-go [data-act="start"], .gp-left [data-act="invite"]', 20);
+  await moveUntil(page, 'right', '.tb-go [data-act="start"]', 6);
   await press(page, 'a');
   await expect(page.locator('#hearts-view .ct-hand .card')).toHaveCount(13);
   // Let the card pictures finish loading, as they would before a person picks up the controller.

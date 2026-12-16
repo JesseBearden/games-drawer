@@ -289,4 +289,23 @@ describe('Net (the connection to a table)', () => {
     net.close();
     expect(s.sent.map((m) => m.t)).toContain('leave');
   });
+
+  it('turned away before getting in, it leaves nothing running: no watchdog, no listeners (review 2026-12-15)', async () => {
+    const listening = new Set<string>();
+    vi.stubGlobal('document', {
+      visibilityState: 'visible',
+      addEventListener: (type: string) => void listening.add(type),
+      removeEventListener: (type: string) => void listening.delete(type),
+    });
+    const { Net } = await import('../src/net');
+    const seen: string[] = [];
+    // (Nobody calls close() on it: main.ts only says why.)
+    new Net({ kind: 'private', code: 'BCDFG' }, () => 'Liz', 'phone', { onMessage: () => {}, onFatal: (e) => void seen.push(e.t === 'error' ? e.code : ''), onReconnecting: () => {} }).connect();
+    expect(listening.has('visibilitychange')).toBe(true);
+    latest().open();
+    latest().receive({ t: 'error', code: 'room-full', message: 'Room is full.' });
+    expect(seen).toEqual(['room-full']);
+    expect(listening.has('visibilitychange')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

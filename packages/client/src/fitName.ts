@@ -3,7 +3,7 @@
  * fits; a long one shrinks to Note, and if it still doesn't fit it takes two lines. Only past two
  * lines does it end in "…" (each place's CSS; your own who's-here name a little sooner, to keep
  * its "· You": keepYou). The card table's tags (cardTable.ts) and the who's-here tags (Game
- * Choice, Game Setup and the menu: fitHereNames) both fit this way, each with its own classes for
+ * landing, a game's page and the menu: fitHereNames) both fit this way, each with its own classes for
  * Note and for two lines.
  */
 export function fitNameLines(nm: HTMLElement, note: string, two: string, oneLine = false) {
@@ -24,6 +24,13 @@ function fitAll(nms: HTMLElement[], note: string, two: string, oneLine = false) 
   let left = nms.filter((nm) => nm.textContent && !oneLineFits(nm));
   for (const nm of left) nm.classList.add(note);
   left = left.filter((nm) => !oneLineFits(nm));
+  // Your own name of one word that fits its line at Note but for its "· You" stays on that line,
+  // ending in "…" a little sooner: "You" never adds a line (DESIGN.md; review 2026-12-15, where
+  // "Samantha" took one line and "· You" a second of its own). A name of more words takes its
+  // second line as any name does, breaking between them: "Lee · You" go together (lobby.ts).
+  const oneYou = left.filter(fitsButForYou);
+  left = left.filter((nm) => !oneYou.includes(nm));
+  for (const nm of oneYou) keepYou(nm, () => oneLineFits(nm));
   for (const nm of left) nm.classList.add(two);
   for (const nm of left) keepYou(nm);
   const widths = left.map(longerLine);
@@ -35,8 +42,9 @@ function fitAll(nms: HTMLElement[], note: string, two: string, oneLine = false) 
 /**
  * Your own name on a who's-here tag ends in "· You" (lobby.ts, user 2026-12-07). Two lines of name
  * end in "…" where they run out, which would cut that off too: so the name itself is cut a little
- * sooner instead, as short as it needs to be to keep "· You" on the second line. (What it was cut
- * to, and the whole name, so it can be put back.)
+ * sooner instead, as short as it needs to be to keep "· You" on the second line. A name that fits
+ * one line without it is cut the same way to keep "· You" on that one line. (What it was cut to,
+ * and the whole name, so it can be put back.)
  */
 const cutNames = new WeakMap<HTMLElement, { cut: string; whole: string }>();
 
@@ -46,11 +54,23 @@ function nameText(nm: HTMLElement): Text | null {
   return first?.nodeType === 3 ? (first as Text) : null;
 }
 
-function keepYou(nm: HTMLElement) {
+/** Your own name of one word, too long for its one line with its "· You" but not without it. */
+function fitsButForYou(nm: HTMLElement) {
+  const you = nm.querySelector<HTMLElement>('.pc-you');
+  const text = nameText(nm);
+  if (!you || !text || /\s/.test(text.data.trim())) return false;
+  const words = textRange(nm).getBoundingClientRect();
+  const mark = you.getBoundingClientRect();
+  const box = nm.getBoundingClientRect();
+  return isVertical(nm) ? words.height - mark.height <= box.height + 0.05 : words.width - mark.width <= box.width + 0.05;
+}
+
+/** `shows`: whether "· You" is in view (on two lines, by default: not below the name's box). */
+function keepYou(nm: HTMLElement, shows?: () => boolean) {
   const you = nm.querySelector<HTMLElement>('.pc-you');
   const text = nameText(nm);
   if (!you || !text) return;
-  const shows = () => you.getBoundingClientRect().bottom <= nm.getBoundingClientRect().bottom + 0.5;
+  shows ??= () => you.getBoundingClientRect().bottom <= nm.getBoundingClientRect().bottom + 0.5;
   if (shows()) return;
   // (By letters, not UTF-16 halves, so an emoji is never cut in two.)
   const whole = text.data;
@@ -131,12 +151,12 @@ let fonts = 0;
 let watcher: ResizeObserver | undefined;
 
 /**
- * The names on the who's-here tags under `root` (Game Choice, Game Setup, Jigsaw's picker and the
- * menu: user, 2026-12-06, every tag one size): fitted now, and again whenever a list's width
- * changes (a phone turned, the menu opened) or the site's font arrives. Call it after each redraw
- * that changed the tags, since a redraw puts the name's classes back as the html has them. A name
- * whose words, room and font are as they were gets its fit back without being measured (Game
- * Setup redraws once a second while it counts down).
+ * The names on the who's-here tags under `root` (the landing, a game's page and the menu: user,
+ * 2026-12-06, every tag one size): fitted now, and again whenever a list's width changes (a phone
+ * turned, the menu opened) or the site's font arrives. Call it after each redraw that changed the
+ * tags, since a redraw puts the name's classes back as the html has them. A name whose words, room
+ * and font are as they were gets its fit back without being measured (a picked game's page redraws
+ * once a second while it counts down).
  */
 export function fitHereNames(root: ParentNode) {
   for (const list of root.querySelectorAll<HTMLElement>('.lobby-people')) {

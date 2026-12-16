@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { createRoom, joinByInvite, newPlayer, tapBar } from './helpers';
+import { createRoom, joinByInvite, newPlayer, notNow, openChat } from './helpers';
 
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
 
@@ -9,7 +9,9 @@ test('tables star out swearing by default, and anyone can switch the filter', as
   const friend = await newPlayer(browser, host);
   const code = await createRoom(host, 'Holly');
   await joinByInvite(friend, code, 'Fern');
+  await notNow(host);
   await expect(host.locator('#menu-filter [data-filter="hide"]')).toHaveAttribute('aria-checked', 'true');
+  await openChat(host);
 
   const input = host.locator('#chat-input');
   const send = host.locator('#chat-send');
@@ -20,7 +22,7 @@ test('tables star out swearing by default, and anyone can switch the filter', as
   await expect(friend.locator('#chat-log')).toContainText('well ****');
 
   // The friend switches to Block from Messages (its funnel); everyone sees the change.
-  if (!(await friend.locator('#chat-input').isVisible())) await tapBar(friend, '#btn-chat');
+  await openChat(friend);
   await friend.locator('#chat-filter-btn').click();
   await expect(friend.locator('#chat-filter-btn')).toHaveAttribute('aria-expanded', 'true');
   await friend.locator('#menu-filter [data-filter="block"]').click();
@@ -62,6 +64,8 @@ test('links, email addresses and phone numbers never leave the browser, and the 
   const friend = await newPlayer(browser, host);
   const code = await createRoom(host, 'Holly');
   await joinByInvite(friend, code, 'Fern');
+  await notNow(host);
+  await openChat(host);
 
   const input = host.locator('#chat-input');
   const send = host.locator('#chat-send');
@@ -90,6 +94,7 @@ test('links, email addresses and phone numbers never leave the browser, and the 
   await expect(hint).toBeHidden();
   await send.click();
   await expect(friend.locator('#chat-log')).toContainText('see you at 7:30');
-  expect(sent.join('\n')).not.toMatch(/555|example/);
+  // The number and address as typed: a random seat or device id can hold "555" (as in party.test.ts).
+  expect(sent.join('\n')).not.toMatch(/555-123|example/);
   await friend.context().close();
 });

@@ -11,7 +11,8 @@
  *    and the other frames' Nets take that instead of opening their own (the server lets one
  *    connection be one player), handing anything they send to the leader;
  *  - gives every computer player a 15-letter name, the longest a name can be (longRobotNames);
- *  - repeats the owner's taps, keys and typing in the other three frames, on the matching element.
+ *  - repeats the owner's taps, keys and typing in the other three frames, on the matching element;
+ *  - gives each of the three other frames a history of its own (see shareHistory).
  *
  * Net is changed from here (its connect, send and close), not from inside net.ts, so the site's
  * own files carry nothing for this page. That leans on two of Net's insides: the handlers it was
@@ -81,7 +82,9 @@ export type BusMsg =
   | { kind: 'resync' }
   | { kind: 'note'; corner: CornerId; text: string }
   | { kind: 'status'; corner: CornerId; state: 'none' | 'connecting' | 'at-table'; code: string | null; seq: number }
-  | { kind: 'ask-status' };
+  | { kind: 'ask-status' }
+  /** The browser's Back or Forward, taken in the leader frame: the others go as far in theirs. */
+  | { kind: 'go'; delta: number };
 
 function install(cfg: FrameConfig) {
   const bus = new BroadcastChannel(cfg.ch);
@@ -107,6 +110,70 @@ function install(cfg: FrameConfig) {
   holdDialogs();
   forgivePointerCapture();
   keepFocus();
+  shareHistory();
+
+  /**
+   * The four frames share the page's one history, so the site's own step back in one frame (main.ts
+   * stepOffBack, as a game ends) went back in whichever frame was last to add a step: four frames,
+   * four steps back, and the others were left at an old address that a reload opened (user,
+   * 2026-12-15: "Not found here: section data-key="games-sec"", the others back in Solitaire). So
+   * only the leader's steps go in the page's history, each marked with its place (ltStep); the
+   * others keep their own list here, and the browser's Back and Forward, which reach the leader,
+   * are passed on to them.
+   */
+  function shareHistory() {
+    const real = { push: history.pushState.bind(history), replace: history.replaceState.bind(history), go: history.go.bind(history) };
+    type Step = { state: unknown; url: string };
+    const place = (s: unknown) => (s && typeof s === 'object' && typeof (s as { ltStep?: unknown }).ltStep === 'number' ? (s as { ltStep: number }).ltStep : 0);
+    if (cfg.leader) {
+      const mark = (state: unknown, i: number) => ({ ...(state && typeof state === 'object' ? state : {}), ltStep: i });
+      let at = place(history.state);
+      real.replace(mark(history.state, at), '', location.href);
+      history.pushState = (state: unknown, unused: string, url?: string | URL | null) => real.push(mark(state, ++at), unused, url);
+      history.replaceState = (state: unknown, unused: string, url?: string | URL | null) => real.replace(mark(state, at), unused, url);
+      // (A step the site takes itself isn't passed on: the others take it themselves.)
+      let ownAt = -Infinity;
+      history.go = (delta?: number) => {
+        ownAt = performance.now();
+        real.go(delta);
+      };
+      history.back = () => history.go(-1);
+      history.forward = () => history.go(1);
+      window.addEventListener('popstate', () => {
+        const to = place(history.state);
+        const delta = to - at;
+        at = to;
+        if (delta && performance.now() - ownAt > 1000) post({ kind: 'go', delta });
+      });
+      return;
+    }
+    const steps: Step[] = [{ state: history.state, url: location.href }];
+    let at = 0;
+    history.pushState = (state: unknown, unused: string, url?: string | URL | null) => {
+      real.replace(state, unused, url);
+      steps.splice(at + 1, Infinity, { state: history.state, url: location.href });
+      at++;
+    };
+    history.replaceState = (state: unknown, unused: string, url?: string | URL | null) => {
+      real.replace(state, unused, url);
+      steps[at] = { state: history.state, url: location.href };
+    };
+    // As a browser does it: the step is taken a moment later, and popstate says so.
+    history.go = (delta?: number) => {
+      window.setTimeout(() => {
+        const to = at + (delta ?? 0);
+        if (!delta || to < 0 || to >= steps.length) return;
+        at = to;
+        real.replace(steps[at].state, '', steps[at].url);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      }, 0);
+    };
+    history.back = () => history.go(-1);
+    history.forward = () => history.go(1);
+    bus.addEventListener('message', (e: MessageEvent<BusMsg>) => {
+      if (e.data.kind === 'go') history.go(e.data.delta);
+    });
+  }
 
   /** Every message from the server this frame's site gets (from its own socket, or the leader's). */
   const heard = (msg: ServerMessage) => {
@@ -429,11 +496,15 @@ function install(cfg: FrameConfig) {
     return i < 0 ? null : els[i];
   }
 
-  /** The element here that `path` (from another frame) describes, or what couldn't be found. */
-  function resolve(path: StepInfo[]): { el: Element | null; missing?: StepInfo } {
+  /**
+   * The element here that `path` (from another frame) describes, or what couldn't be found and the
+   * nearest thing on the way to it that could (`near`).
+   */
+  function resolve(path: StepInfo[]): { el: Element | null; missing?: StepInfo; near?: Element } {
     const root = path[0];
     let cur: Element | null = root.id ? document.getElementById(root.id) : root.tag === 'html' ? document.documentElement : null;
     if (!cur) return { el: null, missing: root };
+    let skipped: StepInfo | undefined;
     for (let i = 1; i < path.length; i++) {
       const want = path[i];
       let next: Element | null = null;
@@ -448,7 +519,14 @@ function install(cfg: FrameConfig) {
       if (!next) {
         // What's left is the picture or words on it: the button or card itself does.
         if (path.slice(i).every((s) => DECORATION.has(s.tag))) return { el: cur };
-        return { el: null, missing: want };
+        // A box only that frame's layout has (a game's page, wide, holds its two columns in one):
+        // look for what's in it here without it, if that can be told apart.
+        const after = path[i + 1];
+        if (after && (after.id || Object.keys(after.attrs).length)) {
+          skipped ??= want;
+          continue;
+        }
+        return { el: null, missing: skipped ?? want, near: cur };
       }
       cur = next;
     }
@@ -469,6 +547,8 @@ function install(cfg: FrameConfig) {
     const m = e.data;
     if (m.kind !== 'in' || m.from === cfg.corner) return;
     const found = resolve(m.target);
+    // (A scroll over a box only that frame's layout has: here it goes to what holds it.)
+    if (!found.el && m.as === 'wheel' && found.near) found.el = found.near;
     if (!found.el) {
       note(`Not found here: ${stepWords(found.missing!)} (a ${m.type} in ${cornerById(m.from).name.toLowerCase()})`);
       return;

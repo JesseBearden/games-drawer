@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
-import { photoIdOf, PHOTOS_PER_TABLE, photoUrl, Rng, type GameId, type ServerMessage } from '@tank/shared';
+import { photoIdOf, PHOTOS_PER_TABLE, photoUrl, Rng, type PuzzlePick, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import type { JigsawGame } from '../src/games/jigsaw';
@@ -13,7 +13,7 @@ import { RoomManager } from '../src/manager';
 import { awsCredentials, judgeLabels, pretendChecker, RekognitionChecker, signV4, type ModerationLabel, type PhotoChecker } from '../src/photoCheck';
 import { cleanJpeg, PHOTO_LIMITS, photoRoutes } from '../src/photos';
 import { PuzzleStore } from '../src/puzzleStore';
-import type { Conn, Room, RoomDeps } from '../src/room';
+import type { Conn, RoomDeps } from '../src/room';
 
 class FakeConn implements Conn {
   sent: ServerMessage[] = [];
@@ -25,19 +25,18 @@ class FakeConn implements Conn {
 type Pz = Extract<ServerMessage, { t: 'g' }>['m'];
 const pz = <T extends Pz['t']>(c: FakeConn, t: T) => c.sent.flatMap((m) => (m.t === 'g' && m.m.t === t ? [m.m] : [])) as Extract<Pz, { t: T }>[];
 const chats = (c: FakeConn) => c.sent.flatMap((m) => (m.t === 'chat' ? [m.msg.text] : []));
-
-function play(room: Room, game: GameId) {
-  const here = [...room.players.entries()].filter(([, p]) => p.conn);
-  room.handle(here[0][0], { t: 'pick', game });
-  for (const [s] of here) room.handle(s, { t: 'ready', ready: true });
-}
+/** The table's photos, as each page is told them (on arriving, and whenever one is added). */
+const photosOf = (c: FakeConn) => c.sent.flatMap((m) => (m.t === 'photos' ? [m] : []));
 
 const servers: http.Server[] = [];
 afterEach(() => {
   for (const s of servers.splice(0)) s.close();
 });
 
-/** Two people at a jigsaw table, and the photo addresses on a real local web server. */
+/**
+ * Two people at a table on Jigsaw's page (picked, nobody ready yet: photos are added while choosing
+ * a puzzle), and the photo addresses on a real local web server. `start(pick)` starts that puzzle.
+ */
 async function table(o: { checker?: PhotoChecker | null; deps?: Partial<RoomDeps> } = {}) {
   const clock = { now: 1_000_000 };
   const rng = new Rng(5);
@@ -65,7 +64,8 @@ async function table(o: { checker?: PhotoChecker | null; deps?: Partial<RoomDeps
   };
   const a = join('session-aaaa');
   const b = join('session-bbbb', a.room.code);
-  play(a.room, 'jigsaw');
+  a.room.handle('session-aaaa', { t: 'pick', game: 'jigsaw' });
+  a.room.handle('session-aaaa', { t: 'ready', ready: false });
   const routes = photoRoutes({ rooms: mgr.rooms, checker, log, now: () => clock.now });
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -79,7 +79,31 @@ async function table(o: { checker?: PhotoChecker | null; deps?: Partial<RoomDeps
     return { status: res.status, body: (await res.json()) as { ok: boolean; image?: string; reason?: string } };
   };
   const send = (who: 'a' | 'b', m: object) => a.room.handle(`session-${who.repeat(4)}`, { t: 'g', m } as never);
-  return { clock, log, mgr, room: a.room, a, b, base, server, upload, send, game: a.room.game as JigsawGame };
+  const start = (pick: PuzzlePick, who: 'a' | 'b' = 'a') => {
+    const by = `session-${who.repeat(4)}`;
+    // (After a puzzle nothing is picked, user 2026-12-15: Play Jigsaw with everyone picks it again.)
+    if (a.room.tableSetup().pick !== 'jigsaw') a.room.handle(by, { t: 'pick', game: 'jigsaw', choices: { jigsaw: pick } });
+    else a.room.handle(by, { t: 'puzzle', pick });
+    a.room.handle(by, { t: 'ready', ready: true });
+    a.room.handle(who === 'a' ? 'session-bbbb' : 'session-aaaa', { t: 'ready', ready: true });
+    return a.room.game as JigsawGame | null;
+  };
+  return {
+    clock,
+    log,
+    mgr,
+    room: a.room,
+    a,
+    b,
+    base,
+    server,
+    upload,
+    send,
+    start,
+    get game() {
+      return a.room.game as JigsawGame;
+    },
+  };
 }
 
 /** A photo as a phone would send it (a plain JPEG), optionally with camera and location details. */
@@ -240,12 +264,12 @@ describe('cleaning a JPEG', () => {
 describe('your own photos at a table', () => {
   it('someone at the table adds one: it’s checked, kept in memory, and everyone at the table gets it', async () => {
     const t = await table();
-    expect(pz(t.b.conn, 'pz-photos').at(-1)).toEqual({ t: 'pz-photos', on: true, photos: [] });
+    expect(photosOf(t.b.conn).at(-1)).toEqual({ t: 'photos', on: true, photos: [] });
     const r = await t.upload(await photo(900, 600, true));
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
     const id = photoIdOf(r.body.image!)!;
-    const listed = pz(t.b.conn, 'pz-photos').at(-1)!.photos;
+    const listed = photosOf(t.b.conn).at(-1)!.photos;
     expect(listed).toEqual([{ image: r.body.image, url: photoUrl(t.room.code, id), title: 'aaaa’s photo', width: 900, height: 600 }]);
     expect(chats(t.b.conn).at(-1)).toBe('aaaa added a photo for a puzzle.');
     const got = await fetch(t.base + listed[0].url);
@@ -322,7 +346,7 @@ describe('your own photos at a table', () => {
     answer();
     await expect.poll(() => t.log.events.find((e) => e.type === 'photo_stopped')).toMatchObject({ while: 'checking' });
     expect(t.room.photos.size).toBe(0);
-    expect(pz(t.b.conn, 'pz-photos').at(-1)!.photos).toEqual([]);
+    expect(photosOf(t.b.conn).at(-1)!.photos).toEqual([]);
     expect(t.log.events.some((e) => e.type === 'photo_added')).toBe(false);
     // Its place is free again.
     hold = false;
@@ -350,7 +374,7 @@ describe('your own photos at a table', () => {
 
   it('is off without a check: the picker isn’t told it’s on, and uploads are refused', async () => {
     const t = await table({ checker: null });
-    expect(pz(t.a.conn, 'pz-photos').at(-1)).toMatchObject({ on: false });
+    expect(photosOf(t.a.conn).at(-1)).toMatchObject({ on: false });
     expect((await t.upload(await photo(600, 400))).body.reason).toBe('off');
   });
 
@@ -360,8 +384,7 @@ describe('your own photos at a table', () => {
       const store = new PuzzleStore(dir);
       const t = await table({ deps: { puzzles: store } });
       const { image } = (await t.upload(await photo(900, 600))).body;
-      t.send('b', { t: 'pz-new', image, pieces: 20 });
-      const s = t.game.state!;
+      const s = t.start({ image: image!, pieces: 20 }, 'b')!.state!;
       expect(s).toMatchObject({ image, imageFile: photoUrl(t.room.code, photoIdOf(image!)!), title: 'aaaa’s photo', width: 900, height: 600 });
       // Place a piece, wait past the save delay: nothing on disk.
       const pw = s.width / s.cols;
@@ -377,9 +400,13 @@ describe('your own photos at a table', () => {
       expect(chats(t.a.conn).at(-1)).toBe("bbbb put the puzzle away. Puzzles of your own photos aren't saved.");
       await store.flush();
       expect(fs.readdirSync(dir)).toEqual([]);
-      // A photo the table doesn't have can't be puzzled.
-      t.send('b', { t: 'pz-new', image: 'photo-AAAAAAAAAAAAAAAAAAAAAA', pieces: 20 });
-      expect(t.game.phase).toBe('setup');
+      // Back on Jigsaw's page, nothing picked, the photo still marked there (user, 2026-12-15).
+      expect(t.room.game).toBeNull();
+      expect(t.a.conn.sent.filter((m) => m.t === 'game').at(-1)).toEqual({ t: 'game', game: null, page: 'jigsaw', last: { image, pieces: 20 } });
+      // A photo the table doesn't have can't be picked.
+      t.room.handle('session-bbbb', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: image!, pieces: 20 } } });
+      t.room.handle('session-bbbb', { t: 'puzzle', pick: { image: 'photo-AAAAAAAAAAAAAAAAAAAAAA', pieces: 20 } });
+      expect(t.room.tableSetup().jigsaw).toEqual({ image, pieces: 20 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -389,13 +416,19 @@ describe('your own photos at a table', () => {
     const t = await table();
     const images: string[] = [];
     for (let i = 0; i < PHOTOS_PER_TABLE; i++) images.push((await t.upload(await photo(600 + i, 400))).body.image!);
-    t.send('a', { t: 'pz-new', image: images[0], pieces: 20 });
+    t.start({ image: images[0], pieces: 20 });
     const fifth = (await t.upload(await photo(700, 400))).body.image!;
-    const kept = [...t.room.photos.keys()].map((id) => `photo-${id}`);
-    expect(kept).toHaveLength(PHOTOS_PER_TABLE);
-    expect(kept).toContain(images[0]); // the one being puzzled stays
-    expect(kept).not.toContain(images[1]); // the oldest of the rest goes
-    expect(kept).toContain(fifth);
+    const kept = () => [...t.room.photos.keys()].map((id) => `photo-${id}`);
+    expect(kept()).toHaveLength(PHOTOS_PER_TABLE);
+    expect(kept()).toContain(images[0]); // the one being puzzled stays
+    expect(kept()).not.toContain(images[1]); // the oldest of the rest goes
+    expect(kept()).toContain(fifth);
+    // Back on Jigsaw's page, one picked for the next puzzle stays too.
+    t.send('a', { t: 'pz-setup' });
+    t.room.handle('session-bbbb', { t: 'puzzle', pick: { image: images[2], pieces: 20 } });
+    await t.upload(await photo(710, 400));
+    expect(kept()).toContain(images[2]);
+    expect(kept()).not.toContain(images[0]);
   });
 
   it('is deleted when the table closes', async () => {
@@ -453,15 +486,14 @@ describe('your own photos at a table', () => {
 describe('piece counts follow the picture’s size', () => {
   it('asking for more pieces than a small picture offers gets its most', async () => {
     const t = await table();
-    t.send('a', { t: 'pz-new', image: 'noodle', pieces: 500 }); // 763 x 521: up to 100
-    const s = t.game.state!;
+    const s = t.start({ image: 'noodle', pieces: 500 })!.state!; // 763 x 521: up to 100
     expect(s.cols * s.rows).toBeLessThanOrEqual(110);
     expect(Math.min(s.width / s.cols, s.height / s.rows)).toBeGreaterThanOrEqual(60);
     t.send('a', { t: 'pz-setup' });
     // A small photo of your own, too.
     const { image } = (await t.upload(await photo(640, 480))).body;
-    t.send('a', { t: 'pz-new', image, pieces: 250 });
-    expect(t.game.state!.cols * t.game.state!.rows).toBeLessThanOrEqual(55);
+    const game = t.start({ image: image!, pieces: 250 })!;
+    expect(game.state!.cols * game.state!.rows).toBeLessThanOrEqual(55);
   });
 });
 
@@ -471,8 +503,7 @@ describe('finished puzzles', () => {
     try {
       const store = new PuzzleStore(dir);
       const t = await table({ deps: { puzzles: store } });
-      t.send('a', { t: 'pz-new', image: 'dog', pieces: 6 });
-      const s = t.game.state!;
+      const s = t.start({ image: 'dog', pieces: 6 })!.state!;
       const pw = s.width / s.cols;
       const ph = s.height / s.rows;
       const place = (i: number) => {

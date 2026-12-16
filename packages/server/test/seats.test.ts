@@ -1,6 +1,6 @@
 /** Who gets a seat when a game starts, and what a game's last tile scores. */
 import { describe, expect, it } from 'vitest';
-import { DOMINOES_RULES, hasSetup, Rng, type GameId } from '@tank/shared';
+import { DOMINOES_RULES, hasSetup, Rng, type GameChoices, type GameId } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { DominoesGame } from '../src/games/dominoes';
@@ -39,15 +39,20 @@ function table() {
     conns.set(who, c);
   };
   const drop = (who: string) => room.disconnect(who, conns.get(who)!, 'disconnect');
-  const start = (game: GameId, before = () => {}) => {
-    // (A game with no Game Setup, Tanks, starts on the pick itself.)
+  /**
+   * Jesse presses Play <game> with everyone, with `choices` (or then `before` happens), and
+   * everyone here says I'm ready. (Play is Jesse's own I'm ready: on his own, the game starts there.)
+   */
+  const start = (game: GameId, before: (() => void) | GameChoices = () => {}) => {
+    const choices = typeof before === 'object' ? before : undefined;
+    // (A game that starts at once, Tanks, starts on the pick itself.)
     if (!hasSetup(game)) {
-      before();
-      room.handle('jesse', { t: 'pick', game });
+      if (typeof before === 'function') before();
+      room.handle('jesse', { t: 'pick', game, choices });
       return;
     }
-    room.handle('jesse', { t: 'pick', game });
-    before();
+    room.handle('jesse', { t: 'pick', game, choices });
+    if (typeof before === 'function') before();
     for (const p of [...room.players.values()]) if (p.conn) room.handle(p.session, { t: 'ready', ready: true });
   };
   return { clock, room, join, drop, start };
@@ -57,7 +62,7 @@ describe('Dominoes for two or three (user, 2026-11-25)', () => {
   it('two picked: two seats across from each other, 7 tiles each, 14 in the boneyard', () => {
     const t = table();
     t.join('jesse');
-    t.start('dominoes', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('dominoes', { players: 2 });
     const game = t.room.game as DominoesGame;
     expect(game.active).toEqual([0, 2]);
     expect(game.round.hands.map((h) => h.length)).toEqual([7, 0, 7, 0]);
@@ -70,7 +75,7 @@ describe('Dominoes for two or three (user, 2026-11-25)', () => {
   it('three picked by three people: everyone plays, 7 left to draw; never fewer than are here', () => {
     const t = table();
     for (const who of ['jesse', 'mom', 'sam']) t.join(who);
-    t.start('dominoes', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('dominoes', { players: 2 });
     const game = t.room.game as DominoesGame;
     expect(game.active).toHaveLength(3);
     expect(game.round.boneyard).toHaveLength(7);
@@ -93,7 +98,7 @@ describe('someone who left long ago', () => {
     for (const who of ['jesse', 'mom', 'sam']) t.join(who);
     t.drop('sam');
     t.clock.now += 5 * 60_000;
-    t.start('threethirteen', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('threethirteen', { players: 2 });
     const game = t.room.game as ThreeThirteenGame;
     expect(game.active).toHaveLength(2);
     expect(game.seatOf('sam')).toBeNull();
@@ -106,26 +111,53 @@ describe('someone who left long ago', () => {
     t.clock.now += 5000;
     t.drop('sam');
     t.clock.now += BOT_TAKEOVER_MS - 1000;
-    t.start('threethirteen', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('threethirteen', { players: 2 });
     expect((t.room.game as ThreeThirteenGame).seatOf('sam')).not.toBeNull();
   });
 
-  it('keeps a seat they picked, and takes a free one on coming back if they didn’t', () => {
+  it('keeps their seat at the table: dealt in there in a game for four, not where the table chooses how many', () => {
     for (const game of ['hearts', 'spades', 'dominoes', 'threethirteen', 'tanks'] as const) {
       const t = table();
+      // Seats as they arrive: Jesse 0, Mom across (2), Sam 1.
       for (const who of ['jesse', 'mom', 'sam']) t.join(who);
-      t.start(game, () => {
-        t.room.handle('mom', { t: 'sit', seat: 2 });
-        t.drop('mom');
-        t.drop('sam');
-        t.clock.now += 5 * 60_000;
-      });
+      t.drop('mom');
+      t.drop('sam');
+      t.clock.now += 5 * 60_000;
+      t.start(game);
       const g = t.room.game!;
       const seat = (who: string) => (game === 'tanks' ? t.room.tanks!.tankIdOf(who) : g.seatOf!(who));
-      if (game !== 'tanks') expect(seat('mom'), game).toBe(2);
+      if (game === 'hearts' || game === 'spades') {
+        // (The computer plays their seats until they're back.)
+        expect(seat('mom'), game).toBe(2);
+        expect(seat('sam'), game).toBe(1);
+        continue;
+      }
+      expect(seat('mom'), game).toBeNull();
       expect(seat('sam'), game).toBeNull();
+      // Coming back, they take a free one.
       t.join('sam');
       expect(seat('sam'), game).not.toBeNull();
+    }
+  });
+
+  it('coming back, they’re dealt in at their own seat at the table if it’s free, so the table and the game agree (review 2026-12-15)', () => {
+    for (const game of ['dominoes', 'threethirteen'] as const) {
+      const t = table();
+      // Seats as they arrive: Jesse 0, Samantha 2, Penny 1, Judy 3.
+      for (const who of ['jesse', 'samantha', 'penny', 'judy']) t.join(who);
+      t.drop('penny');
+      t.drop('judy');
+      t.clock.now += BOT_TAKEOVER_MS;
+      t.start(game);
+      const g = t.room.game as DominoesGame | ThreeThirteenGame;
+      // Four play: the computer has Penny's seat and Judy's.
+      expect(g.active, game).toEqual([0, 1, 2, 3]);
+      expect(g.seatOf('judy'), game).toBeNull();
+      // Judy is back first: her own seat, not the first free one (Penny's).
+      t.join('judy');
+      expect(g.seatOf('judy'), game).toBe(3);
+      t.join('penny');
+      expect(g.seatOf('penny'), game).toBe(1);
     }
   });
 });
@@ -152,7 +184,7 @@ describe('the computers’ colours (their felts on the page: client felts.ts)', 
   it('Dominoes for two: the computer playing is the first colour nobody has (the empty seats take none)', () => {
     const t = table();
     t.join('jesse');
-    t.start('dominoes', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('dominoes', { players: 2 });
     expect(computers(t.room.game as DominoesGame)).toEqual([1]);
   });
 
@@ -163,13 +195,14 @@ describe('the computers’ colours (their felts on the page: client felts.ts)', 
     const g = t.room.game as unknown as Seated;
     const colours = () => g.viewFor('jesse').seats.map((s) => s.color);
     expect(colours()).toEqual([0, 1, 2, 3]);
-    // Mom arrives (colour 1) and takes the first computer's seat; the others don't change.
+    // Mom arrives (colour 1) and takes the seat the table gives her, across from Jesse; the
+    // computers keep theirs. (The page gives the one in her colour another felt: felts.ts seatFelts.)
     t.join('mom');
-    expect(g.seatOf('mom')).toBe(1);
-    expect(colours()).toEqual([0, 1, 2, 3]);
+    expect(g.seatOf('mom')).toBe(2);
+    expect(colours()).toEqual([0, 1, 1, 3]);
     // Jesse leaves for good: a computer takes his seat in the next colour nobody had.
     t.room.game!.removePlayer(t.room.players.get('jesse')!);
-    expect(g.viewFor('mom').seats.map((s) => s.color)).toEqual([4, 1, 2, 3]);
+    expect(g.viewFor('mom').seats.map((s) => s.color)).toEqual([4, 1, 1, 3]);
   });
 });
 
@@ -215,7 +248,7 @@ describe('coming back in a new tab while someone watches (review 2026-11-25)', (
       };
       joinOn('jesse', 'Jesse');
       joinOn('mom', 'Mom', device);
-      t.start(game, () => t.room.handle('jesse', { t: 'players', n: 2 }));
+      t.start(game, { players: 2 });
       const g = t.room.game as DominoesGame | ThreeThirteenGame;
       const seat = g.seatOf('mom')!;
       expect(seat).not.toBeNull();
@@ -292,10 +325,9 @@ describe('two players sit across, whichever seat was picked (review 2026-11-25)'
     it(`picking seat ${picked} puts the other player across: seats ${across.join(' and ')}`, () => {
       const t = table();
       t.join('jesse');
-      t.start('dominoes', () => {
-        t.room.handle('jesse', { t: 'players', n: 2 });
-        t.room.handle('jesse', { t: 'sit', seat: picked });
-      });
+      // (Seats are the table's: he moves before anything is picked.)
+      t.room.handle('jesse', { t: 'sit', seat: picked });
+      t.start('dominoes', { players: 2 });
       expect((t.room.game as DominoesGame).active).toEqual(across);
     });
   }
@@ -354,7 +386,7 @@ describe('a watcher takes a seat the computer is playing (user, 2026-11-26)', ()
     const t = table();
     t.join('jesse');
     t.join('mom');
-    t.start('dominoes', () => t.room.handle('jesse', { t: 'players', n: 2 }));
+    t.start('dominoes', { players: 2 });
     const g = t.room.game as DominoesGame;
     const momSeat = g.seatOf('mom')!;
     t.clock.now += 5000;
@@ -375,6 +407,8 @@ describe('River Game: the table picks 1 to 4, computers make up the rest (user, 
   it('starts at just the people here, and goes from 1 to 4', () => {
     const t = table();
     t.join('jesse', { onStaging: true });
+    // (Someone else here, so Play isn't the start straight away.)
+    t.join('mom', { onStaging: true });
     t.room.handle('jesse', { t: 'pick', game: 'river' });
     expect(t.room.tableSetup().players).toBe(1);
     t.room.handle('jesse', { t: 'players', n: 3 });
@@ -390,7 +424,7 @@ describe('River Game: the table picks 1 to 4, computers make up the rest (user, 
   it('three picked by one person: a race against two computers', () => {
     const t = table();
     t.join('jesse', { onStaging: true });
-    t.start('river', () => t.room.handle('jesse', { t: 'players', n: 3 }));
+    t.start('river', { players: 3 });
     const game = t.room.game as RiverGame;
     expect(game.world.boats.size).toBe(3);
     expect(game.round().mode).toBe('round');

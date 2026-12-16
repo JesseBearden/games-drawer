@@ -1,7 +1,7 @@
 /** The cheaper ways of updating the screen, as a browser sees them. */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { at, createRoom, createTable, joinByInvite, newPlayer, passThree, pickGame, ready, toLobby, watchErrors } from './helpers';
+import { at, createRoom, createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, start, toLobby, watchErrors } from './helpers';
 
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
 test.skip(() => !!process.env.E2E_BASE_URL, 'local only');
@@ -21,11 +21,13 @@ function watchWire(page: Page) {
   return { sent, got };
 }
 
+/** On Jigsaw's page on your own: the dog in 50 pieces, and Start puzzle. */
 async function startPuzzle(page: Page) {
+  const lobby = page.locator('#lobby-view');
+  await lobby.locator('.pz-image[data-image="dog"]').click();
+  await lobby.locator('[data-count="50"]').click();
+  await start(page, 'jigsaw');
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="50"]').click();
-  await view.locator('.pz-start').click();
   await expect(view.locator('.pz-loading')).toBeHidden();
   await expect(view.locator('.pz-canvas')).toBeVisible();
 }
@@ -33,7 +35,7 @@ async function startPuzzle(page: Page) {
 test('puzzling alone sends no pointers; with company, pointers move without redrawing the table', async ({ page, browser }) => {
   const errors = watchErrors(page);
   const wire = watchWire(page);
-  const code = await createRoom(page, 'Ida', 'jigsaw');
+  const code = await createTable(page, 'Ida', 'jigsaw');
   await startPuzzle(page);
   const box = (await page.locator('.pz-canvas').boundingBox())!;
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -44,6 +46,7 @@ test('puzzling alone sends no pointers; with company, pointers move without redr
 
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Ned');
+  await notNow(page);
   await expect(friend.locator('.pz-loading')).toBeHidden();
   await page.waitForTimeout(800); // (settled: joining redraws)
   await page.evaluate(() => {
@@ -76,7 +79,7 @@ test('puzzling alone sends no pointers; with company, pointers move without redr
 });
 
 test('the puzzle’s cloth still follows a zoom, though its position no longer restyles the whole page', async ({ page }) => {
-  await createRoom(page, 'Fern', 'jigsaw');
+  await createTable(page, 'Fern', 'jigsaw');
   await startPuzzle(page);
   const size = () => page.locator('#game').evaluate((el) => getComputedStyle(el).backgroundSize);
   const before = await size();
@@ -90,7 +93,7 @@ test('the puzzle’s cloth still follows a zoom, though its position no longer r
 });
 
 test('a held piece’s shadow is blurred once as it’s picked up, not on every frame of the drag', async ({ page }) => {
-  await createRoom(page, 'Sol', 'jigsaw');
+  await createTable(page, 'Sol', 'jigsaw');
   await startPuzzle(page);
   await page.waitForTimeout(500);
   await page.evaluate(() => {
@@ -146,39 +149,95 @@ test('the table changes around a button you’re about to tap, without replacing
   const mark = (el: Element) => ((el as HTMLElement & { same?: boolean }).same = true);
   const same = (el: Element) => (el as HTMLElement & { same?: boolean }).same;
   const code = await createTable(page, 'Lou', 'hearts');
-  const button = page.locator('.tb-go [data-act="ready"]');
-  await button.evaluate(mark);
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Max');
-  await expect(page.locator('#lobby-view .lobby-people li[data-alias]')).toHaveCount(2);
-  expect(await button.evaluate(same)).toBe(true);
+  await notNow(page);
+  // (Start Hearts becoming Play Hearts with everyone is a new button on purpose: it does something
+  // else, so a tap begun on one never ends as the other.)
+  await expect(page.locator('.tb-go [data-act="play"]')).toHaveText('Play Hearts with everyone');
 
-  // On Game Choice, looking at another game changes its card and the strip, not the tiles or Play.
-  await page.locator('[data-act="change"]').click();
-  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-  const game = page.locator('.lobby-games [data-game="spades"]');
-  const play = page.locator('.tb-go [data-act="play"]');
+  // On the landing, someone arriving changes who's here, not the games.
+  await page.locator('#btn-back').click();
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  const game = page.locator('.lobby-games [data-game="hearts"]');
   await game.evaluate(mark);
-  await play.evaluate(mark);
-  await game.click();
-  await expect(play).toHaveText('Play Spades');
+  const third = await newPlayer(browser, page);
+  await joinByInvite(third, code, 'Ada');
+  await expect(page.locator('#lobby-view .lobby-people li[data-alias]')).toHaveCount(3);
   expect(await game.evaluate(same)).toBe(true);
-  expect(await play.evaluate(same)).toBe(true);
-  await friend.context().close();
+
+  // With Hearts picked for everyone, someone arriving changes the seats, not I'm ready. (Not
+  // ready first, so the countdown doesn't start Hearts under the test.)
+  await pickGame(page, 'hearts');
+  await page.locator('.tb-go [data-act="unready"]').click();
+  const button = page.locator('.tb-go [data-act="ready"]');
+  await button.evaluate(mark);
+  const fourth = await newPlayer(browser, page);
+  await joinByInvite(fourth, code, 'Bo');
+  await expect(page.locator('#lobby-view .tb-seat[data-alias]')).toHaveCount(4);
+  expect(await button.evaluate(same)).toBe(true);
+  for (const p of [friend, third, fourth]) await p.context().close();
 });
 
-test('the first page leaves the chat filter and the games’ own pictures for later', async ({ page }) => {
+test('the first page leaves the chat filter and the games’ own pictures for later', async ({ page, isMobile }) => {
   const asked: string[] = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await page.goto(at('/'));
   await page.waitForLoadState('networkidle');
   expect(asked.filter((p) => /chat-filter|chatCheck|card-stock|windsock/.test(p))).toEqual([]);
-  // The smaller picture, on this screen.
-  expect(asked.filter((p) => p.includes('together'))).toEqual(['/art/together-1024.webp']);
+  // Only the picture on screen, in one size: the join pages' copies, hidden, wait until they're
+  // shown (loading="lazy"; review 2026-12-15: they fetched a copy nobody saw). A computer with
+  // room has the wide landing (user, 2026-12-14) and its own wider picture: one size of that, not
+  // the biggest, and none of the narrow one.
+  const together = asked.filter((p) => p.includes('together') && !p.includes('together-wide'));
+  expect(together).toHaveLength(isMobile ? 1 : 0);
+  const wide = asked.filter((p) => p.includes('together-wide'));
+  expect(wide).toEqual(isMobile ? [] : ['/art/together-wide-960.webp']);
+  // The games' tiles below the screen are their felt's colour, and ask for their felt as they
+  // come into view (review 2026-12-15: all twelve came with the first page).
+  const felts = await page.locator('#lobby-view .pc-choice.felt-later').evaluateAll((els) => els.map((el) => (el as HTMLElement).className.split(' ').find((c: string) => c.startsWith('paper-'))!.slice(6)));
+  const later = felts.filter((f) => !asked.includes(`/art/felt/${f}.webp`));
+  expect(later.length).toBeGreaterThan(0);
+  await page.locator(`#lobby-view .pc-choice.paper-${later[0]}`).first().scrollIntoViewIfNeeded();
+  await expect.poll(() => asked).toContain(`/art/felt/${later[0]}.webp`);
   // (A card game: the cards are card stock. Dominoes are ceramic, drawn by the page.)
   await createRoom(page, 'Wren', 'hearts');
   await expect.poll(() => asked.some((p) => p.includes('chat-filter'))).toBe(true);
   await expect.poll(() => asked).toContain('/art/card-stock.webp');
+});
+
+test('the copy of the landing’s picture shown comes once, asked for from the page’s head; a game’s page doesn’t ask', async ({ browser }) => {
+  // (static.ts LANDING_PRELOAD, review 2026-12-15: a phone, an iPad's one column, a computer's wide
+  // landing. Only the copy shown is counted: at some sizes, 1024 among them, Chrome also fetches
+  // the join pages' hidden copies (loading="lazy", index.html), with or without this.)
+  const phone = { viewport: { width: 393, height: 711 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
+  const screens = [phone, { viewport: { width: 1024, height: 768 }, hasTouch: true, deviceScaleFactor: 2 }, { viewport: { width: 1280, height: 800 } }];
+  /** A fresh browser session on `path`, and the pictures of the landing it asked for. */
+  const open = async (screen: (typeof screens)[number], path: string) => {
+    const page = await (await browser.newContext(screen)).newPage();
+    const asked: string[] = [];
+    page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+    await page.goto(at(path));
+    await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', path === '/' ? 'landing' : 'game');
+    await page.waitForLoadState('networkidle');
+    return { page, together: asked.filter((p) => p.includes('together')) };
+  };
+  const game = await open(phone, '/hearts');
+  expect(game.together).toEqual([]);
+  await game.page.context().close();
+  const seen: string[] = [];
+  for (const screen of screens) {
+    const { page, together } = await open(screen, '/');
+    const shown = await page.locator('#lobby-view .lobby-hero img').evaluate((img: HTMLImageElement) => ({
+      src: new URL(img.currentSrc).pathname,
+      from: (performance.getEntriesByName(img.currentSrc)[0] as PerformanceResourceTiming | undefined)?.initiatorType,
+    }));
+    expect(together.filter((p) => p === shown.src)).toEqual([shown.src]);
+    expect(shown.from).toBe('link');
+    seen.push(shown.src);
+    await page.context().close();
+  }
+  expect(seen).toEqual(['/art/together-1024.webp', '/art/together-1024.webp', '/art/together-wide-960.webp']);
 });
 
 test('each game’s screen downloads when it’s picked, and works again after switching', async ({ page }) => {
@@ -190,10 +249,11 @@ test('each game’s screen downloads when it’s picked, and works again after s
   await createRoom(page, 'Pia', 'hearts');
   await expect(page.locator('.ct-hand .card')).toHaveCount(13);
   expect(scripts.filter((s) => /tankView|jigsawView|dominoesView|spadesView/.test(s))).toEqual([]);
+  // On your own, Switch game ends it, back to the games; then Dominoes.
   await toLobby(page);
-  await pickGame(page, 'dominoes');
-  await ready(page);
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'dominoes');
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  await page.locator('.lobby-games [data-game="dominoes"]').click();
+  await start(page, 'dominoes');
   await expect(page.locator('.dm-mine').first()).toBeVisible();
   await expect.poll(() => scripts.some((s) => s.includes('dominoesView'))).toBe(true);
   expect(errors).toEqual([]);
@@ -205,7 +265,7 @@ test('Jigsaw downloads the sounds it plays, not the card games’', async ({ pag
     const path = new URL(r.url()).pathname;
     if (path.startsWith('/sfx/')) sounds.add(path);
   });
-  await createRoom(page, 'Juno', 'jigsaw');
+  await createTable(page, 'Juno', 'jigsaw');
   // (Sounds load once a tap has let the page play them.)
   await startPuzzle(page);
   await expect.poll(() => [...sounds].some((p) => p.startsWith('/sfx/cards/'))).toBe(true);

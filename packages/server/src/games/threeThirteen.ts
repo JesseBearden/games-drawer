@@ -122,9 +122,9 @@ export class ThreeThirteenGame implements ServerGame {
     return true;
   }
 
-  reconnect(m: Member): boolean {
+  reconnect(m: Member, seat?: number): boolean {
     const had = this.seatOf(m.session) !== null;
-    if (!had) this.addPlayer(m);
+    if (!had) this.addPlayer(m, seat);
     this.sync();
     return had;
   }

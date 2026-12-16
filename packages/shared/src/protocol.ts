@@ -7,8 +7,9 @@ import type { SpadesView } from './spades';
 import { isTileId, type DominoesView } from './dominoes';
 import { isTTCard, type ThreeThirteenView } from './threeThirteen';
 import { isMjTile, type MahjongView, type MjRules } from './mahjong';
-import { isPuzzleId, type PuzzleState, type PuzzleSummary, type TablePhotoInfo } from './puzzle';
+import { isPuzzleId, PIECE_COUNTS, type PuzzleState, type PuzzleSummary, type TablePhotoInfo } from './puzzle';
 import { isRiverMinutes, RIVER, type RiverBoatDyn, type RiverEvent, type RiverObjDyn, type RiverPlayerView, type RiverRound } from './river';
+import { isSolPile, isSolSuitCount, parseSolRules, type SolitaireView, type SolRules } from './solitaire';
 
 /**
  * WebSocket message contract. Bump PROTOCOL_VERSION on any breaking change; the server
@@ -19,7 +20,7 @@ import { isChatFilterMode, type ChatFilterMode } from './chatModes';
 import { isGameId, type GameId } from './games';
 import { isBrowserProblem, isProblemWhere, type BrowserProblem } from './problems';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 7;
 
 /** Private room codes: consonants only (they never spell words), this many letters. */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -79,11 +80,42 @@ export const DEVICE_KINDS: readonly DeviceKind[] = ['phone', 'tablet', 'computer
 export const isDeviceKind = (v: unknown): v is DeviceKind => (DEVICE_KINDS as readonly unknown[]).includes(v);
 
 /**
+ * A game page's choices, as they were when Start (or Play <game> with everyone) was pressed: how
+ * many play (games in CHOOSE_PLAYERS), Mahjong's type, River Game's minutes, Spider's suits, the
+ * solitaire games' optional rules (`sol`), Jigsaw's puzzle. Each is left out when the game doesn't
+ * have it.
+ */
+export interface GameChoices {
+  players?: number;
+  mahjong?: MjRules;
+  river?: number;
+  spider?: number;
+  sol?: SolRules;
+  jigsaw?: PuzzlePick;
+}
+
+/**
+ * Jigsaw's puzzle, picked on its page (user, 2026-12-14: the puzzle picker is part of Jigsaw's
+ * page): a picture (one of the site's, or a photo someone at the table added) and how many pieces
+ * (PIECE_COUNTS), or a saved puzzle to continue (`resume`, its id), with its picture, its pieces
+ * and how far along it is (`progress`, 0 to 1) for the page to say. Continuing, the puzzle itself
+ * comes from the save: the rest is only for showing. The image SURPRISE_IMAGE is Surprise me
+ * (user, 2026-12-15): the server picks the picture as the puzzle starts.
+ */
+export interface PuzzlePick {
+  image: string;
+  pieces: number;
+  resume?: string;
+  progress?: number;
+}
+
+/**
  * Which table a hello asks for: a new one, or one already open (by its code). A new table
- * opens with the game already picked when one is named (a game's own page).
+ * opens with the game already picked when one is named. With `start` too (Start on a game's page,
+ * on your own), that game starts at once, with those choices, once you're at the table.
  */
 export type RoomRequest =
-  | { kind: 'create-private'; game?: GameId }
+  | { kind: 'create-private'; game?: GameId; start?: GameChoices }
   | { kind: 'private'; code: string };
 
 // ------------------------------------------------------------------ games
@@ -138,20 +170,18 @@ export type MahjongInput =
   | { t: 'again' };
 
 /**
- * Input for the jigsaw: pick a picture and piece count (or continue a saved puzzle), pick up a
- * piece (its whole group comes with it), drag it, drop it, show where your pointer is, tidy the
- * loose pieces, go back to choosing, or look up saved puzzles. Positions are board coordinates.
+ * Input for the jigsaw: pick up a piece (its whole group comes with it), drag it, drop it, show
+ * where your pointer is, tidy the loose pieces, or go back to Jigsaw's page for another (New
+ * puzzle). Positions are board coordinates. (The puzzle itself is picked on Jigsaw's page: the
+ * table's `puzzle`, and /api/puzzles for which saves are still there.)
  */
 export type PuzzleInput =
-  | { t: 'pz-new'; image: string; pieces: number }
-  | { t: 'pz-resume'; id: string }
   | { t: 'pz-setup' }
   | { t: 'pz-grab'; piece: number }
   | { t: 'pz-drag'; x: number; y: number }
   | { t: 'pz-drop'; x: number; y: number }
   | { t: 'pz-cursor'; x: number; y: number }
-  | { t: 'pz-tidy' }
-  | { t: 'pz-saves'; ids: string[] };
+  | { t: 'pz-tidy' };
 
 /**
  * Input for River Game: paddle to a spot on the river (river units), or after a piece of litter
@@ -160,7 +190,20 @@ export type PuzzleInput =
  */
 export type RiverInput = { t: 'rv-go'; x: number; y: number; obj: number | null } | { t: 'rv-again' };
 
-export type GameInput = TankInput | HeartsInput | SpadesInput | DominoesInput | ThreeThirteenInput | MahjongInput | PuzzleInput | RiverInput;
+/**
+ * Input for the solitaire games (Solitaire, Spider, FreeCell, Pyramid), each person on their own deal: move a
+ * card (and what's on it) from one pile to another, tap the pile (turn cards over, or Spider's deal of
+ * a row), take back your last move (with Undo on), deal yourself a new game, or watch someone else's
+ * (their alias; null: back to your own).
+ */
+export type SolitaireInput =
+  | { t: 'sol-move'; from: string; at: number; to: string }
+  | { t: 'sol-draw' }
+  | { t: 'sol-undo' }
+  | { t: 'sol-new' }
+  | { t: 'sol-watch'; who: string | null };
+
+export type GameInput = TankInput | HeartsInput | SpadesInput | DominoesInput | ThreeThirteenInput | MahjongInput | PuzzleInput | RiverInput | SolitaireInput;
 
 // ------------------------------------------------------------------ client -> server
 
@@ -172,7 +215,11 @@ export type ClientMessage =
    */
   /** auto: the browser is run by a program (an automated test), so it's left out of the site's counts. */
   /** kind: phone, tablet or computer (pages from before it don't say). */
-  | { t: 'hello'; v: number; session: string | null; name: string; room: RoomRequest; device: Device; kind?: DeviceKind; deviceId?: string; batch?: boolean; auto?: boolean }
+  /**
+   * madeUp: the name is one the page made up, not one you chose (the way in, 2026-12-14). Only a
+   * new table takes it: the table can't be joined, and nothing names you, until you choose one.
+   */
+  | { t: 'hello'; v: number; session: string | null; name: string; room: RoomRequest; device: Device; kind?: DeviceKind; deviceId?: string; batch?: boolean; auto?: boolean; madeUp?: boolean }
   | { t: 'chat'; text: string }
   | { t: 'name'; name: string }
   | { t: 'ping'; at: number }
@@ -188,14 +235,28 @@ export type ClientMessage =
   /** WebRTC set-up for one other voice member, relayed by the server. */
   | { t: 'rtc'; to: string; data: RtcSignal }
   /**
-   * At the table between games: Play <game> on Game Choice picks it for the whole table, and
-   * everyone moves to its Game Setup (a game without one, Tanks, starts at once). Null is Change
-   * game: no game picked, everyone back on Game Choice. (Pages from before Change game never
-   * send null.)
+   * At the table between games: Play <game> with everyone on a game's page picks it for the whole
+   * table, with that page's choices, and counts as your I'm ready, so the countdown starts. Everyone
+   * is brought to that game's page (a game that starts at once, Tanks, starts). Before the game
+   * starts, another game picked this way takes the table's pick over: ready starts again, seats
+   * stay. Null lets the pick go (on your own, Back from a picked game's page).
    */
-  | { t: 'pick'; game: GameId | null }
-  /** At the table: sit at a seat (0-3) for the picked game (Hearts, Spades, Dominoes). */
+  | { t: 'pick'; game: GameId | null; choices?: GameChoices }
+  /**
+   * Start on a game's page, at a table where you're on your own (after Invite, before anyone
+   * came): that game starts at once, with the page's choices.
+   */
+  | { t: 'start'; game: GameId; choices: GameChoices }
+  /** At the table between games: move to an empty seat (0-3). Seats are the table's, kept from game to game. */
   | { t: 'sit'; seat: number }
+  /**
+   * At the table between games, on the page of a game played in seats (`game`): ask someone
+   * sitting there (`to`, their alias) to swap seats with you, take your ask back, or answer one
+   * made to you: Swap seats or Stay here (user, 2026-12-15). SwapAsk has the rest.
+   */
+  | { t: 'swap-ask'; to: string; game: GameId }
+  | { t: 'swap-withdraw' }
+  | { t: 'swap-answer'; swap: boolean }
   /** At the table: you're ready to start the picked game (or not, any more). */
   | { t: 'ready'; ready: boolean }
   /** At the table: how many play the picked game (2 to 4), for games that let the table choose. */
@@ -204,8 +265,29 @@ export type ClientMessage =
   | { t: 'mj-rules'; points: boolean; full: boolean; learning?: boolean }
   /** At the table, for River Game: how long a timed round lasts (2, 3 or 5 minutes). */
   | { t: 'rv-rules'; minutes: number }
+  /** At the table, for Spider: how many suits (1, 2 or 4). */
+  | { t: 'sp-rules'; suits: number }
+  /** At the table, for the solitaire games: the optional rules (Draw 1 or 3, trips through the pile, Undo). */
+  | { t: 'sol-rules'; rules: SolRules }
+  /** At the table, for Jigsaw: the puzzle (anyone can change it while Jigsaw is picked). */
+  | { t: 'puzzle'; pick: PuzzlePick }
   /** End the current game and take everyone back to the table. */
   | { t: 'lobby' }
+  /**
+   * Switch game in a running game with friends (user, 2026-12-14): only you step out to look at
+   * the games. The game goes on; your turns wait BOT_TAKEOVER_MS, then the computer plays them,
+   * as for someone whose phone dropped out. `step-in` is Back to <game>.
+   */
+  | { t: 'step-out' }
+  | { t: 'step-in' }
+  /**
+   * Stepped out of a running game: Propose <game> asks everyone to switch to it, with that game's
+   * page's choices (GameVote). `answer`: Okay, or Keep playing (no answer counts as Okay).
+   * `withdraw`: the proposer's Cancel.
+   */
+  | { t: 'propose'; game: GameId; choices?: GameChoices }
+  | { t: 'answer'; okay: boolean }
+  | { t: 'withdraw' }
   /** Private rooms: change how swearing in chat is handled (anyone in the room can). */
   | { t: 'filter'; mode: ChatFilterMode }
   /** Make an invite link from you, optionally for one person by name (their name is filled in for them). */
@@ -328,6 +410,13 @@ export interface ChatMessage {
   notice?: { kind: 'arrive' | 'leave'; alias: string };
   /** Caught by the chat filter: only the sender sees it (shown dimmed, marked as not sent). */
   hidden?: boolean;
+  /**
+   * The alias of whoever this is said for: a note to them alone (a refusal, a wait), or why what
+   * they asked for didn't happen (a puzzle that wouldn't start). It's for their page to pop up as
+   * well as put in Messages: on your own Messages isn't shown, and a system line never pops up, so
+   * it went unseen (review 2026-12-15).
+   */
+  popFor?: string;
 }
 
 /** Someone in the room (the "party"), whatever game is on. */
@@ -338,7 +427,25 @@ export interface MemberInfo {
   /** Colour index (TANK_COLORS) used for their name in chat and in every game. */
   color: number;
   connected: boolean;
+  /**
+   * Not connected for a while (BOT_TAKEOVER_MS, the server's leftLongAgo): a game starting now
+   * where the table chooses how many play leaves them out, though their seat waits for them. The
+   * page counts the seats in play the same way. Left out while they're here or only just gone.
+   */
+  gone?: true;
+  /**
+   * Gone a minute (AWAY_SHOWN_MS): pages leave them out of who's here, and show their seat at the
+   * table as open. The server keeps it for them until someone here takes it (user, 2026-12-15: "it
+   * clutters things up a bit too much").
+   */
+  hidden?: true;
 }
+
+/**
+ * How long someone who dropped out (the page closed, a phone put away) still shows, with their
+ * "zzz", before pages leave them out (user, 2026-12-15: "drop them after ~1 minute from the UI").
+ */
+export const AWAY_SHOWN_MS = 60_000;
 
 export interface Snapshot {
   tick: number;
@@ -382,6 +489,13 @@ export type ThreeThirteenServerMessage = { t: 'threethirteen'; view: ThreeThirte
 
 export type MahjongServerMessage = { t: 'mahjong'; view: MahjongView };
 
+/**
+ * The solitaire games: the deal you're looking at (yours, or someone's you're watching), sent
+ * whenever it changes; and a note about what just happened on it (`note`: Spider can't deal with
+ * an empty column).
+ */
+export type SolitaireServerMessage = { t: 'solitaire'; view: SolitaireView } | { t: 'sol-note'; note: 'gap' };
+
 export type PuzzlePhase = 'setup' | 'playing' | 'done';
 
 export type PuzzleServerMessage =
@@ -393,11 +507,7 @@ export type PuzzleServerMessage =
   | { t: 'pz-drag'; g: number; piece: number; x: number; y: number; by: string }
   /** A group was picked up (by someone's alias) or let go (null). */
   | { t: 'pz-held'; g: number; by: string | null }
-  | { t: 'pz-cursor'; by: string; x: number; y: number }
-  /** Saved puzzles you asked about; `gone` are ones that no longer exist (forget them). */
-  | { t: 'pz-saves'; saves: PuzzleSummary[]; gone: string[] }
-  /** Photos people at this table uploaded, and whether uploading is on at all. */
-  | { t: 'pz-photos'; on: boolean; photos: TablePhotoInfo[] };
+  | { t: 'pz-cursor'; by: string; x: number; y: number };
 
 /** Messages from River Game. */
 export type RiverServerMessage =
@@ -413,11 +523,12 @@ export type RiverServerMessage =
   | { t: 'rv-state'; tick: number; objs: RiverObjDyn[]; boats: RiverBoatDyn[]; players?: RiverPlayerView[]; round?: RiverRound; events: RiverEvent[] };
 
 /**
- * At the table between games: the game picked to play next (null on Game Choice; Game Setup
- * once it's picked), who sits where (seated games only: an alias or null per seat; empty
- * otherwise) and who is ready. The first one ready starts a countdown (READY_COUNTDOWN_MS); the
- * game starts when it runs out, or sooner once everyone here is ready. Empty seats are played by
- * the computer.
+ * At the table between games: the game picked to play next (null while nothing is), who sits
+ * where (an alias or null for each of the SEAT_COUNT seats: seats belong to the table, given out
+ * as people arrive, and kept from game to game; the seated games use them) and who is ready. Play
+ * <game> with everyone picks it and counts as that person's I'm ready, which starts a countdown
+ * (READY_COUNTDOWN_MS); the game starts when it runs out, or sooner once everyone here is ready.
+ * Empty seats are played by the computer.
  */
 export interface TableSetup {
   pick: GameId | null;
@@ -432,6 +543,12 @@ export interface TableSetup {
   mahjong: MjRules;
   /** River Game's round length (only while River Game is picked). */
   river?: { minutes: number };
+  /** Spider's suits (only while Spider is picked). */
+  spider?: { suits: number };
+  /** A solitaire game's optional rules (only while one is picked). */
+  sol?: SolRules;
+  /** Jigsaw's puzzle (only while Jigsaw is picked). */
+  jigsaw?: PuzzlePick;
   /**
    * While the countdown runs: how long it had left when this was sent, in ms. Pages count down
    * from when it arrives, on their own clock, so a phone's clock being off doesn't matter.
@@ -447,7 +564,58 @@ export type GameServerMessage =
   | ThreeThirteenServerMessage
   | MahjongServerMessage
   | PuzzleServerMessage
-  | RiverServerMessage;
+  | RiverServerMessage
+  | SolitaireServerMessage;
+
+/**
+ * A vote to switch games (user, 2026-12-14): someone who stepped out of the running game proposed
+ * another, and everyone here when it started answers within VOTE_MS. It switches if more than half
+ * are Okay; no answer counts as Okay, a tie keeps the game, and computers don't vote.
+ */
+export interface GameVote {
+  /** Who proposed it (alias): Okay from the start. */
+  by: string;
+  /** The game proposed, and the one that would end. */
+  game: GameId;
+  ending: GameId;
+  /** Everyone who votes (aliases): the people here when it started, less any who've gone. */
+  voters: string[];
+  /** Answers so far, by alias: true is Okay, false is Keep playing. */
+  answers: Record<string, boolean>;
+  /** How long it had left when this was sent, in ms (pages count down on their own clock). */
+  leftMs: number;
+}
+
+/** How long a vote to switch games lasts. */
+export const VOTE_MS = 15_000;
+
+/**
+ * An ask to swap seats (user, 2026-12-15): someone seated (`by`) tapped the seat of someone else
+ * seated (`to`) on a game's page (`game`, one played in seats), full table or not. The one asked
+ * gets a sheet: Swap seats or Stay here. It's only ever sent to those two. It ends when it's
+ * answered, either of them leaves, drops out or moves seat, the game starts or the pick changes,
+ * or after SWAP_ASK_MS. One open ask per person, in it either way.
+ */
+export interface SwapAsk {
+  by: string;
+  to: string;
+  game: GameId;
+}
+/** How long an ask to swap seats waits for an answer. */
+export const SWAP_ASK_MS = 30_000;
+/** Asks to swap from one person at most this often (taking one back doesn't count). */
+export const SWAP_ASK_GAP_MS = 3_000;
+/** After Stay here, the same person can't ask the same person again for this long. */
+export const SWAP_AGAIN_MS = 30_000;
+/**
+ * How an ask to swap ended, for the asker's note: swapped, Stay here, no answer in time, or
+ * nothing to say (taken back, someone left or moved, the game started). Turned down before it
+ * was made: the other person is in another ask (`busy`), said Stay here a moment ago (`again`), or
+ * you asked a moment ago (`wait`).
+ */
+export type SwapEnd = 'swapped' | 'stay' | 'timeout' | 'off' | 'busy' | 'again' | 'wait';
+/** After most wanted to keep playing, how long before the same person may propose again (user, 2026-12-14). */
+export const PROPOSE_AGAIN_MS = 60_000;
 
 export type ServerMessage =
   | {
@@ -470,16 +638,31 @@ export type ServerMessage =
       chatFilter: ChatFilterMode;
       /** Between games: what the table is setting up. */
       table: TableSetup;
+      /** You'd stepped out of the game to look at the others (Switch game with friends): still out. */
+      out?: true;
     }
-  /** The room switched games (null: back to the lobby). */
-  | { t: 'game'; game: GameId | null }
+  /**
+   * The room switched games (null: back to the lobby). `page`, with null: the game's page to land
+   * on, though nothing is picked (Jigsaw's New puzzle, user 2026-12-15), with `last`, the puzzle
+   * that was being played, to show marked in the picker.
+   */
+  | { t: 'game'; game: GameId | null; page?: GameId; last?: PuzzlePick }
   /** Between games: the pick, seats or who's ready changed. */
   | { t: 'table'; table: TableSetup }
+  /**
+   * Photos people at this table added for a jigsaw, and whether adding them is on at all: sent
+   * after the welcome and whenever one is added, for Jigsaw's page (its puzzle picker).
+   */
+  | { t: 'photos'; on: boolean; photos: TablePhotoInfo[] }
   | { t: 'members'; members: MemberInfo[] }
   /** A message from the current game. */
   | { t: 'g'; m: GameServerMessage }
   | { t: 'chat'; msg: ChatMessage }
-  | { t: 'name'; name: string }
+  /**
+   * Your name as the table has it, after you asked to change it. `refused`: it stayed as it was;
+   * with `wait`, only because you changed it a moment ago (the name itself may be fine).
+   */
+  | { t: 'name'; name: string; refused?: true; wait?: true }
   | { t: 'pong'; at: number }
   /** Several messages as one frame (fewer frames is most of the server's cost), in order. Only for pages that asked. */
   | { t: 'batch'; msgs: ServerMessage[] }
@@ -494,6 +677,19 @@ export type ServerMessage =
   | { t: 'invite'; token: string; for: string | null }
   /** Nobody at the table has played or talked for a while: it closes in this long (null: someone's back). */
   | { t: 'idle'; closesInMs: number | null }
+  /**
+   * A vote to switch games started, or someone answered (`vote`), or it's over (null, with how it
+   * ended). `againInMs`, to the proposer after most wanted to keep playing, or to someone whose
+   * proposal was turned down for coming too soon (null, no `result`: that wait, or a fourth in a
+   * minute, review 2026-12-15): how long before they may propose again.
+   */
+  | { t: 'vote'; vote: GameVote | null; result?: 'switch' | 'keep' | 'cancel'; againInMs?: number }
+  /**
+   * An ask to swap seats you're in (`ask`), or none now (null), with how yours ended (`ended`)
+   * and who it was with (`with`, their alias) for the note (user, 2026-12-15). A new ask turned
+   * down before it was made (busy, again, wait) leaves the one you had open: `ask` is still it.
+   */
+  | { t: 'swap'; ask: SwapAsk | null; ended?: SwapEnd; with?: string }
   | { t: 'error'; code: ErrorCode; message: string };
 
 export type ErrorCode =
@@ -579,7 +775,14 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       let req: RoomRequest;
       if (room.game !== undefined && !isGameId(room.game)) return null;
       const game = room.game as GameId | undefined;
-      if (room.kind === 'create-private') req = game ? { kind: 'create-private', game } : { kind: 'create-private' };
+      if (room.kind === 'create-private') {
+        req = game ? { kind: 'create-private', game } : { kind: 'create-private' };
+        if (game && room.start !== undefined) {
+          const start = parseGameChoices(room.start);
+          if (!start) return null;
+          req.start = start;
+        }
+      }
       else if (room.kind === 'private' && str(room.code, 12)) req = { kind: 'private', code: room.code };
       else return null;
       // A device number that isn't one of ours is just left off (it only feeds the admin counts).
@@ -597,6 +800,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         ...(deviceId && { deviceId }),
         ...(o.batch === true && { batch: true }),
         ...(o.auto === true && { auto: true }),
+        ...(o.madeUp === true && { madeUp: true }),
       };
     }
     case 'problem': {
@@ -631,8 +835,17 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       const data = parseRtcSignal(o.data);
       return str(o.to, 32) && data ? { t: 'rtc', to: o.to, data } : null;
     }
-    case 'pick':
-      return o.game === null ? { t: 'pick', game: null } : isGameId(o.game) ? { t: 'pick', game: o.game } : null;
+    case 'pick': {
+      if (o.game === null) return { t: 'pick', game: null };
+      if (!isGameId(o.game)) return null;
+      if (o.choices === undefined) return { t: 'pick', game: o.game };
+      const choices = parseGameChoices(o.choices);
+      return choices ? { t: 'pick', game: o.game, choices } : null;
+    }
+    case 'start': {
+      const choices = parseGameChoices(o.choices ?? {});
+      return isGameId(o.game) && choices ? { t: 'start', game: o.game, choices } : null;
+    }
     case 'players':
       return Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
     case 'mj-rules':
@@ -640,12 +853,42 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return { t: 'mj-rules', points: o.points, full: o.full, learning: o.learning === true };
     case 'rv-rules':
       return isRiverMinutes(o.minutes) ? { t: 'rv-rules', minutes: o.minutes } : null;
+    case 'sp-rules':
+      return isSolSuitCount(o.suits) ? { t: 'sp-rules', suits: o.suits } : null;
+    case 'sol-rules': {
+      const rules = parseSolRules(o.rules);
+      return rules ? { t: 'sol-rules', rules } : null;
+    }
     case 'sit':
       return Number.isInteger(o.seat) && (o.seat as number) >= 0 && (o.seat as number) < 4 ? { t: 'sit', seat: o.seat as number } : null;
+    case 'swap-ask':
+      return str(o.to, 32) && o.to && isGameId(o.game) ? { t: 'swap-ask', to: o.to, game: o.game } : null;
+    case 'swap-withdraw':
+      return { t: 'swap-withdraw' };
+    case 'swap-answer':
+      return typeof o.swap === 'boolean' ? { t: 'swap-answer', swap: o.swap } : null;
+    case 'puzzle': {
+      const pick = parsePuzzlePick(o.pick);
+      return pick ? { t: 'puzzle', pick } : null;
+    }
     case 'ready':
       return typeof o.ready === 'boolean' ? { t: 'ready', ready: o.ready } : null;
     case 'lobby':
       return { t: 'lobby' };
+    case 'step-out':
+      return { t: 'step-out' };
+    case 'step-in':
+      return { t: 'step-in' };
+    case 'propose': {
+      if (!isGameId(o.game)) return null;
+      if (o.choices === undefined) return { t: 'propose', game: o.game };
+      const choices = parseGameChoices(o.choices);
+      return choices ? { t: 'propose', game: o.game, choices } : null;
+    }
+    case 'answer':
+      return typeof o.okay === 'boolean' ? { t: 'answer', okay: o.okay } : null;
+    case 'withdraw':
+      return { t: 'withdraw' };
     case 'filter':
       return isChatFilterMode(o.mode) ? { t: 'filter', mode: o.mode } : null;
     case 'invite':
@@ -661,6 +904,58 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     default:
       return null;
   }
+}
+
+/** A game page's choices from an untrusted client, rebuilt from known fields (null if any is wrong). */
+export function parseGameChoices(v: unknown): GameChoices | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const c: GameChoices = {};
+  if (o.players !== undefined) {
+    if (!(Number.isInteger(o.players) && (o.players as number) >= 1 && (o.players as number) <= 4)) return null;
+    c.players = o.players as number;
+  }
+  if (o.mahjong !== undefined) {
+    const m = o.mahjong as Record<string, unknown> | null;
+    if (!m || typeof m !== 'object' || typeof m.points !== 'boolean' || typeof m.full !== 'boolean' || (m.learning !== undefined && typeof m.learning !== 'boolean')) return null;
+    c.mahjong = { points: m.points, full: m.full, learning: m.learning === true };
+  }
+  if (o.river !== undefined) {
+    if (!isRiverMinutes(o.river)) return null;
+    c.river = o.river;
+  }
+  if (o.spider !== undefined) {
+    if (!isSolSuitCount(o.spider)) return null;
+    c.spider = o.spider;
+  }
+  if (o.sol !== undefined) {
+    const rules = parseSolRules(o.sol);
+    if (!rules) return null;
+    c.sol = rules;
+  }
+  if (o.jigsaw !== undefined) {
+    const pick = parsePuzzlePick(o.jigsaw);
+    if (!pick) return null;
+    c.jigsaw = pick;
+  }
+  return c;
+}
+
+/**
+ * Jigsaw's puzzle as a page sent it: a picture's id, and a piece count from PIECE_COUNTS, or for a
+ * saved puzzle its id with its own count and how far along it is. Null if it isn't one.
+ */
+export function parsePuzzlePick(v: unknown): PuzzlePick | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.image !== 'string' || !o.image || o.image.length > 40) return null;
+  if (o.resume === undefined) {
+    if (o.progress !== undefined || !(PIECE_COUNTS as readonly unknown[]).includes(o.pieces)) return null;
+    return { image: o.image, pieces: o.pieces as number };
+  }
+  if (!isPuzzleId(o.resume) || !(Number.isInteger(o.pieces) && (o.pieces as number) >= 1 && (o.pieces as number) <= 2000)) return null;
+  if (o.progress !== undefined && !(typeof o.progress === 'number' && o.progress >= 0 && o.progress <= 1)) return null;
+  return { image: o.image, pieces: o.pieces as number, resume: o.resume, ...(o.progress !== undefined && { progress: o.progress as number }) };
 }
 
 /** Validate game input from an untrusted client, rebuilding it from known fields. */
@@ -686,10 +981,6 @@ export function parseGameInput(v: unknown): GameInput | null {
       return isCard(o.card) ? { t: 'play', card: o.card } : null;
     case 'again':
       return { t: 'again' };
-    case 'pz-new':
-      return typeof o.image === 'string' && o.image.length <= 40 && num(o.pieces) ? { t: 'pz-new', image: o.image, pieces: o.pieces } : null;
-    case 'pz-resume':
-      return isPuzzleId(o.id) ? { t: 'pz-resume', id: o.id } : null;
     case 'pz-setup':
       return { t: 'pz-setup' };
     case 'pz-grab':
@@ -700,8 +991,6 @@ export function parseGameInput(v: unknown): GameInput | null {
       return num(o.x) && num(o.y) && Math.abs(o.x) < 1e6 && Math.abs(o.y) < 1e6 ? { t: o.t, x: o.x, y: o.y } : null;
     case 'pz-tidy':
       return { t: 'pz-tidy' };
-    case 'pz-saves':
-      return Array.isArray(o.ids) && o.ids.length <= 40 && o.ids.every(isPuzzleId) ? { t: 'pz-saves', ids: [...(o.ids as string[])] } : null;
     case 'place':
       return isTileId(o.tile) && typeof o.arm === 'string' && /^[ewns][+-]?$/.test(o.arm) ? { t: 'place', tile: o.tile, arm: o.arm } : null;
     case 'draw':
@@ -741,6 +1030,16 @@ export function parseGameInput(v: unknown): GameInput | null {
     }
     case 'rv-again':
       return { t: 'rv-again' };
+    case 'sol-move':
+      return isSolPile(o.from) && isSolPile(o.to) && Number.isInteger(o.at) && (o.at as number) >= 0 && (o.at as number) < 104 ? { t: 'sol-move', from: o.from, at: o.at as number, to: o.to } : null;
+    case 'sol-draw':
+      return { t: 'sol-draw' };
+    case 'sol-undo':
+      return { t: 'sol-undo' };
+    case 'sol-new':
+      return { t: 'sol-new' };
+    case 'sol-watch':
+      return o.who === null || (typeof o.who === 'string' && o.who.length <= 32) ? { t: 'sol-watch', who: o.who as string | null } : null;
     case 'bid':
       return Number.isInteger(o.bid) && (o.bid as number) >= 0 && (o.bid as number) <= 13 ? { t: 'bid', bid: o.bid as number } : null;
     default:

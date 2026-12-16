@@ -1,7 +1,8 @@
 /*
  * At the table, around the games: the game screen's frame, the bar across the top (the mic tab,
  * Messages and the menu), what opens over the table (the menu, invite, help, Game Rules, "Still
- * playing?", the reconnect card), Messages, toasts, and Your table (Game Choice and Game Setup).
+ * playing?", the reconnect card), Messages, toasts, and the pages between games (the landing and
+ * each game's page).
  */
 
 /* ------------------------------------------------------------------ the page */
@@ -20,10 +21,10 @@
   background: var(--mat) var(--mat-img) 0 0 / var(--paper-size);
   font-family: var(--font);
 }
-/* The game picker is a page, not a table: it sits on the cream felt, like home. */
+/* The game picker is a page, not a table: it sits on the pages' linen, like home. */
 #game[data-view='lobby'] {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
 }
 @media (orientation: landscape) {
   html.tuck-bars .arena {
@@ -48,10 +49,11 @@
   /* How far in from the screen's edge the tabs reach, plus a gap of 6, for words that run up
      level with them (the Scores sheet's heading on a phone on its side, below). Left: 10 from the
      edge, then the mic tab at its widest, "Unmute mic": 159.5, so 160 ("Turn on mic" is 158.8,
-     "Mute mic" 138.8). Right: 10 from the edge, then Messages and the menu, 64 each with 8
-     between. Fixed numbers, not measured on the page: change them with the tabs. */
-  --tabs-l: calc(10px + 160px + 6px + var(--safe-l));
-  --tabs-r: calc(10px + 64px + 8px + 64px + 6px + var(--safe-r));
+     "Mute mic" 138.8). Right: 10 from the edge, then Invite, Messages and the menu, 64 each with 8
+     between (Invite since 2026-12-15). Fixed numbers, not measured on the page: change them with
+     the tabs (--mic-widest and --tabs-right-w, below; smaller on a phone). */
+  --tabs-l: calc(10px + var(--mic-widest) + 6px + var(--safe-l));
+  --tabs-r: calc(10px + var(--tabs-right-w) + 6px + var(--safe-r));
 }
 /* Phones on their side: height is precious, so the game runs to the top and each game keeps its
    top corners clear for the tabs (below). On its side means short and wider than tall: a short
@@ -92,7 +94,9 @@
   align-items: flex-start;
   gap: 8px;
   height: auto;
-  padding: 0 calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l));
+  /* (--bar-gutter: the scroll bar of the page under the tabs, on a computer while it scrolls, so
+     the tabs on the right stop at its edge. lobby.ts, tabsClearOfScrollbar.) */
+  padding: 0 calc(10px + var(--safe-r) + var(--bar-gutter, 0px)) 0 calc(10px + var(--safe-l));
   background: none;
   box-shadow: none;
   pointer-events: none;
@@ -118,10 +122,40 @@
   -webkit-mask: var(--ico) center / contain no-repeat;
   mask: var(--ico) center / contain no-repeat;
 }
-#btn-mic {
+#btn-mic,
+.menu-mic-btn {
   --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E");
 }
-/* Messages and the menu: the same size, side by side in the corner. */
+/* Whenever the table can't hear you (not on yet, off, muted, not working): tomato, and the mic
+   struck through, as on the name tags (user, 2026-12-15). */
+#btn-mic.is-struck,
+.menu-mic-btn.is-struck {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3M4 3l16 18'/%3E%3C/svg%3E");
+}
+/* ‹, in the top-left corner on a game's page: a paper tab like Messages' and the menu's. With
+   the mic tab showing, it sits beside it, and the mic keeps the space after them. */
+#game .toolbar.pc-toolbar #btn-back {
+  margin-right: auto;
+}
+#game .toolbar.pc-toolbar #btn-back:has(~ #btn-mic:not([hidden])) {
+  margin-right: 0;
+}
+/* Join a friend, in the top-right corner of the landing: a word tab, white felt hanging from the
+   edge like the mic's (user, 2026-12-14: "Join a friend at the top is great actually"). */
+#game .toolbar.pc-toolbar #btn-join {
+  flex: none;
+  min-height: calc(46px + var(--safe-t));
+  padding: var(--safe-t) clamp(10px, 3.2vw, 16px) 0;
+  border-radius: 0 0 var(--corner-m) var(--corner-m);
+  font-size: var(--type-text);
+}
+/* The tabs that are an icon (‹, Invite, Messages and the menu): the same size, side by side in
+   the corners. --tabs-right-w: Invite, Messages and the menu together, for the games that keep
+   clear of them (Tanks' wind on a phone on its side, the Scores heading). */
+#game {
+  --tabs-right-w: calc(3 * 64px + 2 * 8px);
+  --mic-widest: 160px;
+}
 #game .toolbar .bar-tab {
   position: relative;
   flex: none;
@@ -144,6 +178,36 @@
 }
 #game .toolbar .bar-tab:active {
   box-shadow: var(--laid);
+}
+/* On a phone, held either way (user, 2026-12-15: Invite joined Messages and the menu): the tabs
+   that are an icon are 48 wide (still a full finger) and 6 apart, and the mic's words have a
+   little less room round them. So the widest row, ‹, Unmute mic, Invite, Messages and the menu,
+   fits a 390 phone, and in a game (no ‹) a 360 one; and held sideways the top-right corner is
+   only 20 wider than Messages and the menu were, so each game's own top row still fits between
+   the corners. (--mic-widest: the mic tab saying Unmute mic, its widest.) */
+#game:is(.phone, .compact) {
+  --tabs-right-w: calc(3 * 48px + 2 * 6px);
+  --mic-widest: 152px;
+}
+#game:is(.phone, .compact) .toolbar.pc-toolbar {
+  gap: 6px;
+}
+#game:is(.phone, .compact) .toolbar .bar-tab {
+  width: 48px;
+}
+#game:is(.phone, .compact) .toolbar.pc-toolbar #btn-mic {
+  padding-inline: 12px;
+}
+/* A phone on its side under 600 wide (the 2016 iPhone SE, 568): in a game, Invite leaves the bar
+   (it's in the menu), so the player across in the card games and Tanks' wind keep clear of the
+   tabs (user, 2026-12-15: where it truly can't fit, say where). */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 599px) {
+  #game:has(> .arena > .view:not(.lobby-view):not([hidden])) {
+    --tabs-right-w: calc(2 * 48px + 6px);
+  }
+  #game:has(> .arena > .view:not(.lobby-view):not([hidden])) #btn-invite {
+    display: none;
+  }
 }
 /* Something new in Messages while it's closed: a dot on its tab. */
 #game .toolbar .bar-dot {
@@ -262,7 +326,7 @@
 .sheet ul {
   margin: 0;
 }
-/* A sheet's title is Subheading (Invite someone, Still playing?: user, 2026-12-06). */
+/* A sheet's title is Subheading (Invite a friend, Still playing?: user, 2026-12-06). */
 .sheet .pc-h2 {
   font-size: var(--type-sub);
 }
@@ -305,9 +369,79 @@
   font-size: var(--type-text);
   font-weight: 800;
 }
-.invite-code b {
+/* Invite a friend (user, 2026-12-14). "Optional" beside Their name: a Note, not bold. */
+.invite-optional {
+  font-weight: 400;
+}
+/* Why Send didn't send yet (no name, or one the table turned down), under the name box: the way
+   in's complaint strip (entry.css), in the sheet's column. */
+.sheet .invite-note {
+  width: 100%;
+  margin: 2px 0 0;
+  font-size: var(--type-text);
+}
+.sheet .invite-cut {
+  margin: 4px 0;
+}
+/* A phone held sideways (under 420 tall): Your name and Their name side by side, so Send the
+   invite shows without scrolling, with the note under your name too (review 2026-12-15: at 568
+   by 320 it was cut off at the bottom, and the note pushed it off at 740 by 360). */
+@media (max-height: 419px) and (orientation: landscape) {
+  #invite .sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  #invite .sheet > * {
+    grid-column: 1 / -1;
+  }
+  #invite .sheet > #invite-you:not([hidden]),
+  #invite .sheet > #invite-you:not([hidden]) + .pc-field {
+    grid-column: auto;
+  }
+}
+.invite-or {
+  margin: 0;
+}
+.invite-or a {
+  font-weight: 800;
+  color: var(--cobalt);
+  overflow-wrap: anywhere;
+}
+/* The table code: cut into the sheet like a box you type into (you can select it), with Copy
+   standing up inside it at the right. Until the table knows your name it says "Add your name
+   first" in the code's place, and Copy lies flat. */
+.invite-codebox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--corner-m);
+  background: var(--table-words);
+  box-shadow: var(--cut-in);
+}
+.invite-codebox .pc-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 10px;
+  background: none;
+  box-shadow: none;
   font-size: var(--type-sub);
-  letter-spacing: 0.18em;
+}
+/* "Add your name first", in the code's place, as tall as the code's box: soft ink, as a note. */
+.invite-code-wait {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 10px;
+  color: var(--ink-soft);
+}
+.invite-codebox .pc-btn {
+  flex: none;
+  min-height: 46px;
+  padding-inline: 18px;
 }
 .help-steps {
   display: grid;
@@ -370,8 +504,16 @@
 .menu-mic:empty {
   display: none;
 }
-.menu-name-row {
-  width: 100%;
+/* Its mic button, as the tab: the mic before the words, struck while the table can't hear you
+   (user, 2026-12-15, decision A). */
+.menu-mic-btn::before {
+  content: '';
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
 }
 
 /* The menu's heading and Close stay at the top while it scrolls (user, 2026-11-25), on a strip of
@@ -419,7 +561,18 @@
   overscroll-behavior: contain;
   padding: 18px 20px 22px;
 }
-/* (Its scroll bar is the site's one, felt.css, with its thumb in --line.) */
+/* (Its scroll bar is the site's one, felt.css, with its thumb in --line.) The body carries the
+   sheet's felt as it scrolls, as the sheets without a header do (felt.css), instead of the words
+   and pictures sliding over a cloth that stays put (user, 2026-12-15: "Can the background move
+   with it? In general that's preferable for all dialogs that scroll"). Its bar lies on a strip of
+   that felt (felt.css says why); the sheet's round corner clips it. */
+#game .sheet.has-top .sheet-body {
+  --fc: var(--body);
+  background: var(--body) var(--body-img) 0 0 / var(--paper-size);
+  background-attachment: local;
+  overscroll-behavior-y: none;
+  --scroll-strip: var(--body) var(--body-img) 0 0 / var(--paper-size);
+}
 /* Between the menu's parts: a narrow trench cut into the felt, in place of headings (user,
    2026-11-25: "Sound" seemed to head Full screen and Game Rules too). Cut the way the volume
    slider's groove is, a shadow along its top wall and light catching its bottom lip, so the
@@ -443,13 +596,24 @@
 .menu-fullscreen {
   display: grid;
 }
+/* Nothing at the menu's top (a page has no game actions; Leave table is at the bottom: user,
+   2026-12-15): Who's here starts the menu, with no cut over it. */
+.sheet-actions:not(:has(button:not([hidden]))) {
+  display: none;
+}
+.has-top .sheet-actions:not(:has(button:not([hidden]))) + .sheet-part {
+  padding-top: 0;
+}
+.has-top .sheet-actions:not(:has(button:not([hidden]))) + .sheet-part::before {
+  display: none;
+}
 /* Close: 44 tall, as Messages' Close is (user, 2026-12-06). */
 .sheet-top .pc-btn {
   min-height: 44px;
   padding: 6px 16px;
 }
 
-/* The game's own menu actions sit in the same column as Switch game and Leave table. */
+/* The game's own menu actions sit in the same column as Switch game. */
 .menu-game {
   display: contents;
 }
@@ -739,6 +903,15 @@
     width: min(380px, 62%);
   }
 }
+/* A phone held upright (or a window as narrow as one): Messages takes the whole width. Beside it
+   the page showed as a strip 38 to 52 px wide, too thin to read or use, and still tappable (user,
+   2026-12-15, agreed from Claude's recommendation). Every upright phone is under 480 wide; held
+   sideways it keeps the page beside it. */
+@media (max-width: 479px) {
+  #game:is(.phone, .compact) .chat {
+    width: 100%;
+  }
+}
 
 /* Someone's message, tapped: Mute and Report stay on one line each (a long name ends in "…") and
    are big enough to tap. */
@@ -783,6 +956,55 @@
   background: none;
 }
 
+/* ------------------------------------------------------------------ the vote to switch games */
+
+/* Everyone else's sheet and the proposer's (user, 2026-12-14, from pictures): the time left is a
+   pie of sky blue felt cut into the sheet, beside the seconds in bold and "No answer counts as
+   Okay." (Sky, not sunflower: sunflower is whose turn it is. DESIGN.md, Colour.) */
+.vote-timer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: var(--type-note);
+  color: var(--ink-soft);
+}
+.vote-timer b {
+  display: block;
+  color: var(--ink);
+  font-size: var(--type-text);
+}
+.vote-pie {
+  /* The pie's felt, in this one place (the user is still choosing between sky, peach, mint and
+     butter, 2026-12-14): a felt's colour and its sheet, as in var(--peach) var(--peach-img). */
+  --vote-felt: var(--sky) var(--sky-img);
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgb(var(--shade) / 0.08);
+  box-shadow: var(--cut-deep);
+}
+.vote-pie::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--vote-felt) 0 0 / var(--paper-size);
+  -webkit-mask: conic-gradient(#000 0 var(--left, 100%), transparent 0);
+  mask: conic-gradient(#000 0 var(--left, 100%), transparent 0);
+  box-shadow: inset 0 0 0 1px rgb(var(--shade) / 0.15);
+}
+.vote-sheet .lobby-people {
+  margin: 4px 0;
+}
+/* The proposer's Cancel stays in view at the sheet's foot while everyone's tags scroll under it
+   (review 2026-12-15: with five or six here, on a phone held sideways it was below the fold). */
+.vote-sheet #vote-cancel {
+  position: sticky;
+  bottom: 0;
+}
+
 /* ------------------------------------------------------------------ toasts */
 
 .toasts {
@@ -805,6 +1027,8 @@
   font-weight: 800;
   animation: fade 3.5s forwards;
   text-align: center;
+  /* A long word (a link someone typed, a run of letters) breaks rather than runs off the screen. */
+  overflow-wrap: anywhere;
 }
 
 @keyframes fade {
@@ -868,7 +1092,8 @@
 }
 /* Both pages are one column: a phone's, held upright, which is the design. A tablet or a
    computer shows the same column, centred, no wider than 480 (user, 2026-12-05: "That keeps
-   things consistent and easy"), so the tiles stay three across there too. */
+   things consistent and easy"), so the tiles stay three across there too. With room, the landing
+   and a game's page go wide: two such columns side by side (below, the wide pages). */
 .lobby-paper {
   display: grid;
   gap: 16px;
@@ -907,6 +1132,11 @@
   font: 800 var(--type-strong)/1.2 var(--font);
   letter-spacing: 0;
 }
+/* A tile not yet near the screen: its felt's colour alone, the felt's sheet once it nears
+   (gameTileHtml's `later`, lobby.ts; review 2026-12-15). */
+.lobby-games .pc-choice.felt-later {
+  background-image: none;
+}
 .lobby-games .pc-choice img {
   width: 44px;
   height: 44px;
@@ -924,8 +1154,8 @@
     box-shadow: var(--lift-2);
   }
 }
-/* A line cut into the felt (user, 2026-12-07, from pictures): under who's here, on Game Choice
-   and every Game Setup (CUT_HTML), and over the games still being built. 24 above it and 16
+/* A line cut into the felt (user, 2026-12-07, from pictures): between the people and the game on
+   the landing and a game's page (CUT_HTML), and over the games still being built. 24 above it and 16
    below, wherever it is. */
 .lobby-cut {
   height: 4px;
@@ -1014,13 +1244,13 @@
   text-wrap: pretty;
 }
 
-/* Each page's heading ("Your table"; Game Setup's game) is Heading, 28, as on a phone: the
+/* Each page's heading ("Your table"; a game's name on its page) is Heading, 28, as on a phone: the
    column is a phone's on every screen. (pc-h2 grows with the window, through sizes between 28
    and 40 that aren't on the list.) */
 .lobby-paper > h1 {
   font-size: var(--type-head);
 }
-/* Game Setup's heading: the game's icon and name. */
+/* A game page's heading: the game's name. */
 .gs-title {
   display: flex;
   align-items: center;
@@ -1031,7 +1261,7 @@
   width: 44px;
   height: 44px;
 }
-/* Who's here (Game Choice, Game Setup, Jigsaw's picker and the menu): every tag one size (user,
+/* Who's here (the landing, a game's page and the menu): every tag one size (user,
    2026-12-06, from pictures). Two to a row on every screen, in the page's own column, as on a
    phone (user, 2026-12-07), every row as tall as the tallest tag in the list, the + tag too. A
    long name shrinks to Note, then takes a second line (fitHereNames, fitName.ts). Your "· You" is
@@ -1068,11 +1298,13 @@
 }
 /* Away: a small "zzz" in the mic mark's place (user, 2026-12-07), as on the card tables
    (cardTable.css), never a third line of words. It stays in view when a long name is cut. */
-.pc-tag .pc-zzz {
+.pc-tag .pc-zzz,
+.tb-seat .pc-zzz {
   display: inline-flex;
   flex: none;
 }
-.pc-tag .pc-zzz svg {
+.pc-tag .pc-zzz svg,
+.tb-seat .pc-zzz svg {
   width: 1.15em;
   height: 0.9em;
 }
@@ -1085,6 +1317,8 @@
 }
 .lobby-paper .tb-seats .tb-sub {
   margin-top: 0;
+  /* (No last word on a line of its own: "to swap with / them." on a computer, 2026-12-15.) */
+  text-wrap: pretty;
 }
 /* Mahjong's choices at the table (points, and how long): each with its line under it. */
 .lobby-paper .tb-mj .tb-sub {
@@ -1145,6 +1379,11 @@
   display: flex;
   gap: 10px;
 }
+/* Under a choice's heading (How many suits?, Game type…), the page's usual 10 between a heading
+   and what follows (user, 2026-12-14: it sat tight against the buttons). */
+.lobby-paper .pc-h3 + .tb-count {
+  margin-top: 10px;
+}
 .tb-count .pc-btn {
   min-width: 64px;
 }
@@ -1156,10 +1395,21 @@
     gap: 8px;
   }
 }
+/* A narrow phone (360): the buttons closer in round their words, so River's "2 minutes, 3 minutes,
+   5 minutes" fit across rather than push the page wider than the screen (review 2026-12-15);
+   narrower still, the last goes under rather than off the side. (They fit as they are from 375.) */
+@media (max-width: 370px) {
+  .tb-count {
+    flex-wrap: wrap;
+  }
+  .tb-count .pc-btn {
+    padding-inline: 12px;
+  }
+}
 
 /* The strip held up at the bottom of the screen while you look around: the game's name and the
-   page's button (Play on Game Choice, I'm ready on Game Setup), one line (user, 2026-12-05). While
-   Game Setup's countdown runs, a second line under the name says so. */
+   page's button (Start or Play, then I'm ready once the game is picked), one line (user,
+   2026-12-05). While the countdown runs, a second line under the name says so. */
 .tb-go {
   position: sticky;
   bottom: calc(10px + var(--safe-b));
@@ -1171,9 +1421,52 @@
   padding: 12px 12px 12px 18px;
   border-radius: var(--corner-l);
   --fc: var(--white);
+}
+/* Its felt and shadow, a layer of their own so the page's felt can lie beneath them. */
+.tb-go::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
-  background-attachment: local;
   box-shadow: var(--lift-3);
+  pointer-events: none;
+}
+/* The page's own felt under the strip, from below its top corners down to the bottom of the
+   screen, the page's padding wide each side (2026-12-14): what scrolls past under the strip no
+   longer shows beneath it (what was above it peeked out under I'm ready). It lines up with the page's
+   felt (holdStripFelt in lobby.ts sets where, and marks the strip), so it can't be seen. */
+.tb-go.felt-under::before {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  left: -16px;
+  right: -16px;
+  /* (From its very top: under the strip's round top corners too, so what scrolls by doesn't show
+     in them; review 2026-12-15.) */
+  top: 0;
+  bottom: calc(-1 * var(--under-h));
+  /* Set on the strip, and not passed on to what's in it (the @property rules below): only this. */
+  --under-x: inherit;
+  --under-y: inherit;
+  --under-h: inherit;
+  background: var(--linen) var(--linen-img) var(--under-x) var(--under-y) / var(--paper-size);
+  pointer-events: none;
+}
+/* Where the felt under the strip lines up, set as the page scrolls (holdStripFelt). Not inherited,
+   so each scroll restyles the strip alone, not everything in it (review 2026-12-15). */
+@property --under-x {
+  syntax: '*';
+  inherits: false;
+}
+@property --under-y {
+  syntax: '*';
+  inherits: false;
+}
+@property --under-h {
+  syntax: '*';
+  inherits: false;
 }
 .tb-go p {
   display: grid;
@@ -1209,8 +1502,78 @@
   }
 }
 
-/* Invite someone, as the next name tag: empty, with a big +, standing up as a button does. The
-   same size as the others. */
+/* Stepped out of a running game (user, 2026-12-14, from pictures). On another game's page, Back
+   to Hearts and Propose Spades share the strip half and half, with no name, side by side on a
+   390-wide phone. Their words fit on one line there for most games; a long name (Back to Three
+   Thirteen) takes two lines in its button, as Play Three Thirteen does, never widening the page
+   (width 0: the words don't size the strip). On the running game's own page, just Back to
+   Hearts, the strip's width. */
+.tb-go.tb-go-two,
+.tb-go.tb-go-one {
+  gap: 10px;
+  padding: 10px;
+}
+.tb-go.tb-go-two .pc-btn {
+  flex: 1 1 0;
+  width: 0;
+  max-width: none;
+  min-width: 0;
+  padding-inline: 8px;
+}
+.tb-go.tb-go-one .pc-btn {
+  flex: 1;
+  max-width: none;
+}
+/* Back to Hearts beside Play Three Thirteen with everyone (a game picked, another game's page):
+   shared by their words rather than half and half, so the longer one has the room it needs and
+   neither takes a third line on a phone. Both stay as tall as each other. */
+.tb-go.tb-go-two.tb-go-fit .pc-btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: min-content;
+}
+/* After most wanted to keep playing: a line above the strip, centred over its two buttons as in
+   the picture, saying when you can propose again (it counts down). */
+.tb-wait {
+  margin: 0;
+  color: var(--ink-soft);
+  text-align: center;
+  text-wrap: balance;
+}
+/* A game picked for everyone, and you're on another game's page while its countdown runs (review
+   2026-12-15, Claude's call): the line on top, the strip's width, and Back to Hearts beside Play
+   Spades with everyone under it, by their words (tb-go-fit). (Not ready was beside Back to Hearts
+   once you were ready; the user dropped it here, 2026-12-15.) */
+.tb-go.tb-go-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+}
+.tb-go-stack p {
+  padding-inline: 6px;
+}
+.tb-go-row {
+  display: flex;
+  gap: 10px;
+}
+.tb-go-stack .pc-btn {
+  max-width: none;
+  min-width: 0;
+  padding-inline: 8px;
+}
+.tb-go-row .pc-btn {
+  flex: 1 1 0;
+  width: 0;
+}
+.tb-go-row.tb-go-fit .pc-btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: min-content;
+}
+
+/* Invite a friend, as the next name tag: white, with a cobalt + and the words (user,
+   2026-12-14), standing up as a button does. The same size as the others. */
 .pc-tag.pc-tag-add {
   padding: 0;
   --fc: var(--white);
@@ -1221,15 +1584,29 @@
   box-shadow: var(--laid);
 }
 .pc-tag-add .pc-tag-btn {
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 100%;
   min-height: 56px;
-  padding: 6px 16px;
+  padding: 6px 10px;
   color: var(--cobalt);
 }
+.pc-tag-add .pc-tag-btn span {
+  font: 800 var(--type-text)/1.2 var(--font);
+  white-space: nowrap;
+}
+/* On the narrowest phones (360 wide) the words alone fit: the + goes. */
+@media (max-width: 379px) {
+  .pc-tag-add svg {
+    display: none;
+  }
+}
 .pc-tag-add svg {
-  width: 32px;
-  height: 32px;
+  flex: none;
+  width: 22px;
+  height: 22px;
   fill: none;
   stroke: currentColor;
   stroke-width: 3;
@@ -1255,25 +1632,292 @@
     padding: 6px 8px calc(6px + var(--safe-b)) 16px;
     border-radius: var(--corner-l) var(--corner-l) 0 0;
   }
+  /* (Flush with the bottom edge: nothing beneath it.) */
+  #game:is(.phone, .compact) .tb-go.felt-under::before {
+    display: none;
+  }
   #game:is(.phone, .compact) .tb-go .pc-btn {
     min-height: 44px;
     padding-block: 4px;
   }
+  /* (A strip with a line over its buttons is one band here too: the line, then the buttons.) */
+  #game:is(.phone, .compact) .tb-go.tb-go-stack {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  #game:is(.phone, .compact) .tb-go-stack p {
+    flex: 1;
+    padding-inline: 0;
+  }
+  #game:is(.phone, .compact) .tb-go-stack .tb-go-row {
+    flex: none;
+    gap: 8px;
+  }
+  #game:is(.phone, .compact) .tb-go-stack .tb-go-row .pc-btn {
+    flex: none;
+    width: auto;
+  }
 }
 
+/* The scroll bar's room is kept whether or not the page scrolls, so opening How to play (or going
+   from a page that scrolls to one that doesn't) doesn't move everything sideways (user,
+   2026-12-15: "everything jumps slightly left ... Is there a way to ignore the scroll bar width").
+   Only computers' bars take room; a phone's floats over the page. */
 #game .lobby-view {
+  scrollbar-gutter: stable;
   padding-left: 16px;
   padding-right: 16px;
   padding-top: 18px;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
   background-attachment: local;
+}
+
+/* ------------------------------------------------------------------ the landing (user, 2026-12-14) */
+
+/* On your own at the landing only Join a friend hangs in a corner (the top right), so the page
+   runs up to the top, and Games Drawer sits beside the tab. With tabs on both sides, the page's
+   own room at the top comes back and everything sits under them. */
+#game[data-bare] .arena > #lobby-view {
+  top: 0;
+}
+#game[data-bare] .lobby-view {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+}
+
+/* The pages (user, 2026-12-15: "the menu, messages, mute button need to move down too, so it'd
+   need to blend together when you scroll"; the landing too: "things should scroll under them"): at
+   the top the tabs sit down in the page as buttons, ‹ beside a game's name, and as it scrolls they
+   rise and hang as tabs (dockTabs.ts moves them). The page runs up to the top and scrolls under
+   them, 12 below the top (DOCK_DROP) its first row. data-dock="two": the mic showing, the mic,
+   Messages and the menu over ‹ and the name (Games Drawer); "one": a row. */
+#game {
+  --dock-back-w: 64px;
+}
+#game:is(.phone, .compact) {
+  --dock-back-w: 48px;
+}
+#game[data-dock] .arena > #lobby-view {
+  top: 0;
+}
+#game[data-dock] .lobby-view {
+  --dock-gap: 12px;
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+#game[data-dock] .lobby-view.is-wide {
+  --dock-gap: 16px;
+}
+/* The name's row: room for ‹ before it (and, in one row, Messages and the menu after it), as tall
+   as a tab. */
+#game[data-dock] .lobby-paper > .gs-title {
+  min-height: 46px;
+  padding-left: calc(var(--dock-back-w) + var(--dock-gap));
+  padding-right: var(--dock-end, 0px);
+}
+#game[data-dock='two'] .lobby-paper > :is(.gs-title, .lobby-brand) {
+  margin-top: calc(46px + 12px);
+}
+/* Down in the page a tab is a button, round all round; as it reaches the top edge its top corners
+   square off and it grows down over the notch (--dock-k: 0 down in the page, 1 a tab). */
+#game[data-dock] .toolbar .bar-tab,
+#game[data-dock] .toolbar.pc-toolbar :is(#btn-mic, #btn-join) {
+  --dock-t: var(--dock-k, 1);
+  padding-top: calc(var(--safe-t) * var(--dock-t));
+  border-top-left-radius: calc(var(--corner-m) * (1 - var(--dock-t)));
+  border-top-right-radius: calc(var(--corner-m) * (1 - var(--dock-t)));
+}
+#game[data-dock] .toolbar .bar-tab {
+  height: calc(46px + var(--safe-t) * var(--dock-t));
+}
+#game[data-dock] .toolbar.pc-toolbar :is(#btn-mic, #btn-join) {
+  min-height: calc(46px + var(--safe-t) * var(--dock-t));
+}
+.lobby-paper .lobby-brand {
+  justify-self: start;
+  min-height: 56px;
+}
+.lobby-hero {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1536 / 498;
+}
+.lobby-hero img {
+  object-fit: contain;
+}
+/* The welcome starts at the left, like everything under it (user, 2026-12-14, from pictures). */
+.lobby-welcome {
+  display: grid;
+  gap: 8px;
+}
+.lobby-welcome .pc-h1 {
+  margin: 0;
+  font-size: clamp(2rem, 9vw, 2.75rem);
+}
+/* (It wraps where the column ends, like the rest of the page: no narrower measure, user 2026-12-14.)
+   Plain wrapping, so every line runs full to the column's edge, as wide as the cut lines under it:
+   felt.css's balanced lines broke it early, and `pretty` can still pull a word down (user,
+   2026-12-14: "Let it wrap naturally", then "On a computer it should stretch the same width as the
+   cut in lines below it. On a phone it should go to the edge if possible"). */
+.lobby-welcome .pc-lead {
+  margin: 0;
+  font-size: var(--type-strong);
+  text-wrap: wrap;
+}
+/* A part of the page: its heading (Subheading), then what's in it. */
+.lobby-sec {
+  display: grid;
+  gap: 10px;
+}
+.lobby-sec > .pc-h3 {
+  margin: 0;
+}
+.lobby-paper .lobby-fine {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ the wide pages (user, 2026-12-14) */
+
+/* The landing and a game's page on a computer, or an iPad held sideways, with room on the page
+   itself (WIDE_PX in shared landingPicture.ts, measured on the page: Messages open beside it on
+   a 1280 laptop takes it back to one column): two phone columns side by side, 960 across
+   (pictures: docs/design/wide/). The join pages, sheets and the games keep their width. */
+.lobby-view.is-wide .lobby-paper {
+  width: min(100%, 960px);
+}
+/* The landing: its own wider picture across the whole column, in its own shape (the trimmed
+   source's, scripts/hero-wide.cjs: about 224 tall), then Your table's tags and the games four
+   across, every row still as tall as the tallest (gameTilesHtml sets the rows for four). */
+.lobby-view.is-wide .lobby-hero {
+  aspect-ratio: 2000 / 467;
+}
+.lobby-view.is-wide .lobby-games.pc-choices,
+.lobby-view.is-wide[data-page='landing'] .lobby-people {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* A game's page: its name over both columns, at Heading's size for a large layout (40: DESIGN.md,
+   Type and size). */
+.lobby-view.is-wide .lobby-paper > .gs-title {
+  font-size: 2.5rem;
+}
+/* Two columns, each starting under the name. Each only as tall as what's in it (start), so the
+   strip can be held at the bottom inside the right. */
+.gp-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+/* On the left the clip (its lines go right) and, for a game without seats, Who's here, two tags
+   to a row as on a phone so "Jesse · You" stays on one line. The whole page scrolls together
+   (user, 2026-12-15: with the left held in view, the paper slid under it and looked odd). */
+.gp-left {
+  display: grid;
+  gap: 16px;
+}
+/* On the right: the game's line and who plays it, How to play, its choices, the seats for a game
+   played in seats (Jigsaw: its puzzle picker; user, 2026-12-14), then the strip, last (held at
+   the bottom of the window while the column runs past it, its felt under it as on every page:
+   holdStripFelt; under the rest when the column is short). */
+.gp-right {
+  display: grid;
+  gap: 16px;
+}
+.gc-about {
+  display: grid;
+  gap: 10px;
+}
+
+/* ------------------------------------------------------------------ the fold (user, 2026-12-14) */
+
+/* Closed: a white felt button the width of the page, standing up, its name and a ▾. */
+.lobby-paper .fold-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+/* Open: it lies down as one flat piece of white felt. Its head (the name and a ▴) is still what
+   you tap to close it, but it lies flat with the rest: only buttons stand up, and the open fold
+   is the thing you opened, not a new button. A score line is cut in under the head, then the
+   words. */
+.fold-open {
+  display: grid;
+  border-radius: var(--corner-l);
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
+}
+.fold-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--corner-l) var(--corner-l) 0 0;
+  background: none;
+  color: var(--cobalt);
+  font: 800 var(--type-text)/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.fold-head:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -3px;
+}
+.fold-score {
+  height: 4px;
+  margin: 0 12px;
+  border-radius: var(--corner-round);
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: var(--cut-line);
+}
+.fold-body {
+  padding: 14px 20px 18px;
+}
+.fold-chev {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* How to play in a fold: the same short parts as the Game Rules sheet (#help-body). */
+.rules-text {
+  display: grid;
+  gap: 20px;
+}
+.rules-text .rules-part {
+  display: grid;
+  gap: 6px;
+}
+.rules-text h3 {
+  margin: 0;
+  font: 800 var(--type-text)/1.3 var(--font);
+}
+.rules-text p,
+.rules-text ul {
+  margin: 0;
+}
+.rules-text ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 1.25em;
 }
 
 /* ------------------------------------------------------------------ seats at the little table */
 
-/* Seats: four places around a small piece of the green table. Nearest you at the bottom, then on
-   round the way play goes (left, across, right), as the game will show it. */
+/* Seats: Who's here for a game played in seats (user, 2026-12-14): four places around a small
+   piece of the green table, drawn from your own seat, nearest you at the bottom, then on round the
+   way play goes (left, across, right), as the game will show it. */
 .tb-seats {
   display: grid;
   gap: 12px;
@@ -1309,6 +1953,14 @@
     font-size: var(--type-note);
   }
 }
+/* The name, one line ("…" when it runs out), with the mic's mark (or Away's) after it. */
+.tb-seat-nm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
 .tb-seat.s-near {
   grid-area: near;
 }
@@ -1321,8 +1973,8 @@
 .tb-seat.s-right {
   grid-area: right;
 }
-/* An empty seat is a button (tap it to sit there), so it stands up off the page like one: white
-   felt with cobalt words. A taken seat isn't one: it lies flat in its person's own felt. */
+/* An empty seat is a button (Computer: tap it to move there), so it stands up off the page like
+   one: white felt with cobalt words. A taken seat isn't one: it lies flat in its person's own felt. */
 .tb-seat.is-open {
   color: var(--cobalt);
 }
@@ -1339,6 +1991,15 @@
 }
 .tb-seat[data-felt] small {
   color: var(--ink);
+}
+/* Your own seat is a button (tap it to change your name: user, 2026-12-15): it stands up off the
+   felt with the pencil by your name, as your own name tag does. Someone else's stays flat, though
+   tapping it asks them to swap (the user's picture of it). */
+.tb-seat[data-felt].is-editable {
+  box-shadow: var(--lift-1);
+}
+.tb-seat[data-felt].is-editable:active {
+  box-shadow: var(--laid);
 }
 /* A seat not in play (the table chose fewer players): faded, but you can still sit there. */
 .tb-seat.is-off {

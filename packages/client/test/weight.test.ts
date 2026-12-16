@@ -23,12 +23,17 @@ describe('the first visit’s weight', () => {
     expect(html).not.toContain('src="/sprites/windsock.png"');
   });
 
-  it('the Jigsaw picker’s thumbnails are 240 px', async () => {
+  it('the Jigsaw picker’s thumbnails are 240 px, and light', async () => {
     let total = 0;
     for (const img of PUZZLE_IMAGES) {
       expect((await sharp(`${client}/public${img.thumb}`).metadata()).width, img.id).toBe(240);
+      expect(size(img.thumb), img.id).toBeLessThan(16_000);
       total += size(img.thumb);
     }
-    expect(total).toBeLessThan(500_000); // all come when the picker opens
+    // Only a page's worth come when the picker opens, and All pictures draws 24 at a time as it
+    // scrolls (jigsawPicker.ts), so the first 24 are what opening it costs.
+    expect(PUZZLE_IMAGES.slice(0, 24).reduce((n, img) => n + size(img.thumb), 0)).toBeLessThan(250_000);
+    // Scrolling through every one stays light too (155 pictures, 2026-12-15: about 1.1 MB).
+    expect(total).toBeLessThan(1_500_000);
   });
 });

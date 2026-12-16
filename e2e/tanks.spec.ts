@@ -20,11 +20,10 @@ test('a table playing Tanks shows the battle @smoke', async ({ page }) => {
   await expect(page.locator('#wind-speed')).not.toBeEmpty();
   // Sideways on a phone the battlefield runs to the top of the screen, under the tabs.
   if (phone) expect((await page.locator('#canvas').boundingBox())!.y).toBe(0);
-  // The bar: the mic and the menu (and Messages); Invite and Help are in the menu.
-  for (const id of ['#btn-mic', '#btn-menu']) await expect(page.locator(id)).toBeVisible();
-  await expect(page.locator('#btn-help')).toBeHidden();
-  // Messages: its button, or the panel itself when it's open (computers start with it open).
-  await expect(page.locator('#btn-chat:visible, #chat-input:visible').first()).toBeVisible();
+  // The bar, on your own: the menu, with Invite and Game Rules in it. The mic and Messages come
+  // with the first friend.
+  await expect(page.locator('#btn-menu')).toBeVisible();
+  for (const id of ['#btn-mic', '#btn-chat', '#btn-help']) await expect(page.locator(id)).toBeHidden();
   await page.locator('#btn-menu').click();
   await page.locator('#btn-help').click();
   await expect(page.locator('#help')).toBeVisible();

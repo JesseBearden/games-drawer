@@ -49,8 +49,12 @@ import { LEAK_LEVEL, LINK_WAIT_MS, VoiceWatch } from './voiceWatch';
 export interface VoiceHooks {
   send(msg: ClientMessage): void;
   toast(text: string): void;
-  /** The browser is blocking the mic: show how to allow it. */
-  micHelp(): void;
+  /**
+   * The browser is blocking the mic: say so, with how to allow it. `first`: the first no to a tap,
+   * which may have been a slip on the browser's question, so Try again comes first and the steps
+   * wait behind Show me how.
+   */
+  micHelp(first?: boolean): void;
   /** Membership, mute or connection state changed: redraw the voice UI. */
   changed(): void;
   /** Aliases of whoever is talking right now (including you). */
@@ -322,7 +326,10 @@ export class Voice {
       // For the problem feed: what kind of no it was (the browser's name for it), nothing more.
       // Once, not again for each tap that asks again.
       if (this.micProblem !== before) problems.report(this.micProblem === 'missing' ? 'mic-missing' : 'mic-blocked', { detail: typeof name === 'string' ? name : undefined });
-      if (this.micProblem === 'blocked' && opts.helpIfBlocked) this.hooks.micHelp();
+      // A tap that the browser said no to: "Your mic is blocked." with Show me how, straight away
+      // (PRODUCT.md; review 2026-12-15: the first no was a note saying to tap again). Arriving
+      // with the mic on, a note, the sheet waiting for a tap.
+      if (this.micProblem === 'blocked' && !opts.auto) this.hooks.micHelp(!opts.helpIfBlocked);
       else this.hooks.toast(this.micProblem === 'missing' ? 'No microphone found on this device.' : 'Your mic is blocked. Tap Turn on mic to try again.');
       opts.ctx?.close().catch(() => {});
       this.hooks.changed();

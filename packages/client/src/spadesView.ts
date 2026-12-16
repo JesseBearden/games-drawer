@@ -6,7 +6,7 @@ import { showHand, showTrick } from './heartsView';
 import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
 import { SUIT_NAME, type Suit } from './paperArt';
 import { nameHtml } from './html';
-import { focusForPad, type PadPress } from './gamepad';
+import { focusForPad, moveFocus, type PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { brokenHtml, CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
 import { GAME_RULES } from './gameRules';
@@ -85,9 +85,54 @@ export function bidButtonsHtml(disabled: boolean): string {
 }
 
 /**
+ * Who has bid so far this hand, in the order they bid, for the bid sheet (safe HTML): "Samantha,
+ * your partner, bid 4. Penny bid 2.", or "You bid first." The sheet covers the side players' tags
+ * (and on a phone held sideways your partner's), where their bids show (user, 2026-12-15: agreed
+ * from Claude's recommendation).
+ */
+export function bidsSoFarHtml(v: Pick<SpadesView, 'seat' | 'seats' | 'dealer'>): string {
+  const said: string[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const seat = (v.dealer + i) % 4;
+    const s = v.seats[seat];
+    if (seat === v.seat || !s || s.bid === null) continue;
+    const bid = s.bid === 0 ? 'Nil' : String(s.bid);
+    const partner = v.seat !== null && seat === (v.seat + 2) % 4;
+    said.push(partner ? `${nameHtml(s.name)}, your partner, bid ${bid}.` : `${nameHtml(s.name)} bid ${bid}.`);
+  }
+  // (Each a sentence of its own: on a phone held sideways each takes a line, cardTable.css.)
+  return (said.length ? said : ['You bid first.']).map((t) => `<span class="sp-said">${t}</span>`).join(' ');
+}
+
+/**
+ * The bid sheet's insides (safe HTML): the question as its title, Nil and 1 to 13, and who has bid
+ * so far (bidsSoFarHtml). User, 2026-12-15: "For the bidding on Spades, can we pop that up as a
+ * modal dialog? I'm realizing we spent a lot of time trying to make it fit the game board, but
+ * popping it out allows us to make the space a little less cramped."
+ */
+export function bidSheetHtml(soFar: string, disabled: boolean): string {
+  return `<h2 class="sp-bid-q" id="sp-bid-q">How many tricks will you take?</h2><div class="ct-bids" role="group" aria-label="Your bid">${bidButtonsHtml(disabled)}</div><p class="sp-so-far">${soFar}</p>`;
+}
+
+/**
+ * The bid sheet and the shade behind it: pieces of the table (cardTable.css lays the sheet out in
+ * each design, over the table above your hand, so it grows and shrinks with the table), hidden
+ * until it's your turn to bid. Everything but your cards dims behind it.
+ */
+/** A controller's highlight on the bid sheet: on 3, a likely bid in the middle of the first row. */
+function padToBids(sheet: HTMLElement) {
+  const start = sheet.querySelector<HTMLElement>('[data-bid="3"]') ?? sheet.querySelector<HTMLElement>('button');
+  if (start) focusForPad(start);
+}
+
+const BID_PIECES =
+  '<div class="sp-bid-shade" hidden></div><div class="sp-bid-room" hidden><div class="sp-bid pc-sheet" role="dialog" aria-modal="true" aria-labelledby="sp-bid-q"></div></div>';
+
+/**
  * Spades on the fixed card table (cardTable.ts), as Hearts is: one of four designs, scaled to fit
- * the screen. You sit at the bottom and your partner across the top. Bidding happens in the middle
- * of the table, and each team's score is a cell in the table's bar: Us and Them.
+ * the screen. You sit at the bottom and your partner across the top. You bid on a sheet over the
+ * table, your cards bright under it, and each team's score is a cell in the table's bar: Us and
+ * Them.
  */
 export class SpadesTable implements View {
   readonly landscape = false;
@@ -102,8 +147,8 @@ export class SpadesTable implements View {
   /** The card a controller has highlighted. */
   private cursor: Card | null = null;
   /**
-   * The table every card game shares (cardTable.ts): the trick in the middle, the bid buttons
-   * under the line, and Us and Them in the bar.
+   * The table every card game shares (cardTable.ts): the trick in the middle, the bid sheet over
+   * the table, and Us and Them in the bar.
    */
   private table: CardTable;
 
@@ -112,7 +157,7 @@ export class SpadesTable implements View {
       this.el,
       {
         middle: TRICK_HTML,
-        under: '<div class="ct-bids" role="group" aria-label="Your bid" hidden></div>',
+        pieces: BID_PIECES,
         bar: BAR_CELLS,
       },
       () => this.layoutHand(),
@@ -148,8 +193,8 @@ export class SpadesTable implements View {
 
   /**
    * Controller: left/right moves a highlight through your hand and A plays that card; up moves to
-   * the buttons, down comes back. While it's your turn to bid, the controller moves between the
-   * bid buttons and A bids. View shows the scores.
+   * the buttons, down comes back. While it's your turn to bid, the controller stays on the bid
+   * sheet: it moves between the bids (starting on 3) and A bids. View shows the scores.
    */
   onPad(p: PadPress, down: boolean): boolean {
     if (!down || !this.view) return false;
@@ -160,16 +205,23 @@ export class SpadesTable implements View {
       return true;
     }
     if (this.padScope()) return false;
-    // Bidding: the controller moves between the bid buttons (starting on 3) and A bids.
-    const bids = this.q('.ct-bids');
-    if (!bids.hidden && !bids.contains(document.activeElement)) {
-      const start = bids.querySelector<HTMLElement>('[data-bid="3"]') ?? bids.querySelector<HTMLElement>('button');
-      if (start) focusForPad(start);
-      return true;
+    // Bidding: the first press lands on 3, the rest move between the bids, and A (the shell)
+    // presses the one highlighted; B lets go of it, as anywhere.
+    const sheet = this.bidSheet();
+    if (sheet) {
+      if (!sheet.contains(document.activeElement)) {
+        padToBids(sheet);
+        return true;
+      }
+      if (b === 'up' || b === 'down' || b === 'left' || b === 'right') {
+        moveFocus(sheet, b);
+        return true;
+      }
+      return false;
     }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     if (focused) {
-      if (b === 'down' && this.el.contains(focused) && bids.hidden) {
+      if (b === 'down' && this.el.contains(focused)) {
         focused.blur();
         this.moveCursor(0);
         return true;
@@ -209,6 +261,12 @@ export class SpadesTable implements View {
     return o && !o.hidden ? o : null;
   }
 
+  /** The bid sheet, while it's open (your turn to bid). */
+  private bidSheet(): HTMLElement | null {
+    const room = this.el.querySelector<HTMLElement>('.sp-bid-room');
+    return room && !room.hidden ? room.querySelector<HTMLElement>('.sp-bid') : null;
+  }
+
   // ------------------------------------------------------------------ rendering
 
   /** Screen position (0 bottom, 1 left, 2 top, 3 right) of a seat. */
@@ -243,19 +301,30 @@ export class SpadesTable implements View {
     showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
     this.q('.ct-trick').dataset.taker = v.trickWinner !== null ? String(this.pos(v.trickWinner)) : '';
 
-    // Bidding: the buttons show in the middle while it's your turn.
-    const bids = this.q('.ct-bids');
+    // Bidding: the sheet opens over the table on your turn, and closes once you've bid (the next
+    // view says it's someone else's turn). Nothing else closes it: there's no Close, and tapping
+    // the dimmed table does nothing (user, 2026-12-15). After a tap it stays, its bids greyed,
+    // until the server answers.
     const myBidTurn = v.phase === 'bidding' && v.seat !== null && v.turn === v.seat;
-    bids.hidden = !myBidTurn;
-    if (myBidTurn) patchHtml(bids, bidButtonsHtml(this.pending));
+    const room = this.q('.sp-bid-room');
+    const wasOpen = !room.hidden;
+    room.hidden = !myBidTurn;
+    this.q('.sp-bid-shade').hidden = !myBidTurn;
+    this.q('.ct-stage').toggleAttribute('data-bid-open', myBidTurn);
+    if (myBidTurn) {
+      patchHtml(this.q('.sp-bid'), bidSheetHtml(bidsSoFarHtml(v), this.pending));
+      // A controller in use: the highlight goes straight to 3, as the first press would put it.
+      if (!wasOpen && document.body.classList.contains('pad-mode')) padToBids(this.q('.sp-bid'));
+    } else if (wasOpen && this.q('.sp-bid').contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
 
     let text = '';
     let mark = '';
     if (v.seat === null) text = 'Watching. You’ll get a seat when one frees up.';
     else if (v.phase === 'bidding') {
-      // (Your partner's bid is on their tag, across the table.)
-      if (myBidTurn) text = 'How many tricks will you take?';
-      else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn to bid`;
+      // (Your partner's bid is on their tag, across the table. On your turn the sheet asks.)
+      if (!myBidTurn && v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn to bid`;
     } else if (v.phase === 'playing') {
       if (v.trickWinner !== null) text = v.trickWinner === v.seat ? 'You take the trick' : `${nameHtml(this.name(v.trickWinner))} takes the trick`;
       else if (v.turn === v.seat) text = this.shell.device.touch ? (this.lifted ? 'Tap it again to play' : 'Your turn: tap a card') : 'Your turn';

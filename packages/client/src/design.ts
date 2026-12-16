@@ -27,13 +27,13 @@ import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } fr
 import { fitHereNames } from './fitName';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
 import { leftOver, ttCardHtml, wildCellHtml } from './threeThirteenView';
-import { bidButtonsHtml, teamCellHtml } from './spadesView';
+import { bidSheetHtml, teamCellHtml } from './spadesView';
 import { barHtml as cardBarHtml } from './cardTable';
 import { feltBackHtml } from './paperArt';
 import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
-import { CHANGE_GAME_HTML, CUT_HTML, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml } from './lobby';
+import { CUT_HTML, backStripHtml, micMarkHtml, otherGameStripHtml, pickedStripHtml, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml, proposeStripHtml } from './lobby';
 import { GAME_RULES } from './gameRules';
 import { colorCss, escapeHtml } from './html';
 
@@ -54,7 +54,7 @@ const TEXT_SIZES = [
   },
   { token: '--type-strong', name: 'Strong', for: 'The big main button, a game’s name on its tile, the line over a game', sample: 'Start with mic on' },
   { token: '--type-sub', name: 'Subheading', for: 'A sheet’s title, a section’s heading', sample: 'Pick a game' },
-  { token: '--type-head', name: 'Heading', for: 'A page’s heading (Your table, Start a table); 40 px on a large layout', sample: 'Your table' },
+  { token: '--type-head', name: 'Heading', for: 'A page’s heading (a game’s name on its page, Join a friend’s table); 40 px on a large layout', sample: 'Hearts' },
 ];
 const HEADLINE = { token: '--type-headline', name: 'Headline', for: 'The home page’s title only', sample: 'Play a game together.' };
 const CORNERS = [
@@ -282,17 +282,19 @@ interface Group {
 const classes = (c: string) => `The site’s classes: ${c}.`;
 const copiedFrom = (where: string) => `Markup copied from ${where}: not yet a shared piece.`;
 
-// Copied from main.ts (renderName).
-const DICE_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><g fill="currentColor"><circle cx="8" cy="8" r="1.7"/><circle cx="16" cy="8" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8" cy="16" r="1.7"/><circle cx="16" cy="16" r="1.7"/></g></svg>';
 // Copied from index.html (the bar).
+const INVITE_SVG =
+  '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="8" r="3.6" /><path d="M3 20a6.5 6.5 0 0 1 13 0M19 7.5v6M16 10.5h6" /></g></svg>';
 const CHAT_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" /></svg>';
 const MENU_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>';
 const FUNNEL_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4V18l-3.6 2v-7.6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" /></svg>';
 
-function barHtml(mic: 'Mute mic' | 'Unmute mic') {
+function barHtml(mic: 'Mute mic' | 'Unmute mic' | 'Turn on mic') {
+  // (Cobalt only while the table hears you; otherwise tomato, struck through: shell.ts renderMic.)
+  const look = mic === 'Mute mic' ? 'pc-btn-main' : 'pc-btn-alert is-struck';
   return `<nav class="toolbar pc-toolbar" aria-label="Table">
-    <button id="btn-mic" class="pc-btn ${mic === 'Mute mic' ? 'pc-btn-main' : 'pc-btn-alert'}" type="button">${mic}</button>
+    <button id="btn-mic" class="pc-btn ${look}" type="button">${mic}</button>
+    <button class="bar-tab invite-tab" type="button" aria-label="Invite a friend" title="Invite a friend">${INVITE_SVG}</button>
     <button class="bar-tab chat-toggle" type="button" aria-label="Messages" title="Messages">${CHAT_SVG}<span class="bar-dot"></span></button>
     <button class="bar-tab" type="button" aria-label="Menu" title="Menu">${MENU_SVG}</button>
   </nav>`;
@@ -301,6 +303,8 @@ function barHtml(mic: 'Mute mic' | 'Unmute mic') {
 const person = (name: string, color: number, connected = true): MemberInfo => ({ id: name.toLowerCase().replace(/\W+/g, '-'), name, color, connected });
 const PEOPLE = ['Jesse', 'Mom', 'Sam', 'Liz', 'Mory', 'Penny', 'Grandpa', 'Ana'].map((n, i) => person(n, i));
 const tags = (html: string) => `<section class="tb-here"><ul class="lobby-people">${html}</ul></section>`;
+/** A seat's mic marks (on, and off), as on the name tags. */
+const SEAT_MIC = { on: micMarkHtml('on'), off: micMarkHtml('off') };
 const TAG_PART: Part = { label: 'Name tag', sel: '.pc-tag', text: [['Name', '.pc-nm'], ['Note', '.pc-note']], corner: '' };
 
 /** A name tag at a card table: seatNameHtml inside the tag the views wrap it in (copied). */
@@ -337,10 +341,10 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Main button, big',
-        about: 'Home, Start a table, the join page and I’m ready.',
+        about: 'Start and Play … with everyone on a game’s page, I’m ready, and the invite’s Send.',
         from: classes('pc-btn pc-btn-main pc-btn-big'),
         stage: 'pc-page',
-        html: '<button class="pc-btn pc-btn-main pc-btn-big" type="button">Start a table</button>',
+        html: '<button class="pc-btn pc-btn-main pc-btn-big" type="button">Start Hearts</button>',
         parts: [{ label: 'Big button', sel: '.pc-btn', text: [['Words', '']], corner: '' }],
       },
       {
@@ -353,10 +357,10 @@ const GROUPS: Group[] = [
       },
       {
         title: 'Tomato button',
-        about: 'Something is off: the mic, and leaving.',
+        about: 'Something is off: a mic the table can’t hear (not on, muted, or not working), and leaving.',
         from: classes('pc-btn pc-btn-alert'),
         stage: 'pc-page',
-        html: '<div class="ds-row"><button class="pc-btn pc-btn-alert" type="button">Turn on mic</button><button class="pc-btn pc-btn-alert" type="button">Leave table</button></div>',
+        html: '<div class="ds-row"><button class="pc-btn pc-btn-alert" type="button">Unmute mic</button><button class="pc-btn pc-btn-alert" type="button">Leave table</button></div>',
         parts: [{ label: 'Tomato button', sel: '.pc-btn', text: [['Words', '']], corner: '' }],
       },
       {
@@ -384,15 +388,6 @@ const GROUPS: Group[] = [
         parts: [{ label: 'Disabled button', sel: '.pc-btn', text: [['Words', '']], corner: '' }],
       },
       {
-        title: 'With an icon',
-        about: 'The dice beside Your name, for a random name. The only button with an icon today, and it has no words, which DESIGN.md says a button should have.',
-        from: copiedFrom('main.ts (renderName)'),
-        copied: true,
-        stage: 'pc-page',
-        html: `<div class="entry-row"><input class="pc-input" value="Mike B" aria-label="Your name" /><button type="button" class="pc-btn pc-btn-plain entry-dice" aria-label="Pick a random name" title="Pick a random name">${DICE_SVG}</button></div>`,
-        parts: [{ label: 'Dice button', sel: '.entry-dice', corner: '' }],
-      },
-      {
         title: 'Link',
         about: 'A button that reads as a link, in a line of words.',
         from: classes('pc-link'),
@@ -418,8 +413,8 @@ const GROUPS: Group[] = [
     title: 'The bar',
     specs: [
       {
-        title: 'Mic, Messages and the menu',
-        about: 'The same on every screen: your mic hangs from the top-left corner, Messages (a dot means something new) and the menu from the top-right. The tomato mic tab is on the phone further down.',
+        title: 'Mic, Invite, Messages and the menu',
+        about: 'The same on every screen: your mic hangs from the top-left corner, Invite (a person with a plus: user, 2026-12-15, in a game too), Messages (a dot means something new) and the menu from the top-right. On a phone the three are 48 wide, 6 apart. The tomato mic tab is on the phone further down.',
         from: copiedFrom('index.html (the mic tab is styled by its id, #btn-mic)'),
         copied: true,
         stage: 'ds-baize ds-bar-stage',
@@ -427,10 +422,21 @@ const GROUPS: Group[] = [
         html: barHtml('Mute mic'),
         parts: [
           { label: 'Mic tab', sel: '#btn-mic', text: [['Words', '']], corner: '' },
+          { label: 'Invite tab', sel: '.invite-tab', corner: '' },
           { label: 'Messages tab', sel: '.chat-toggle', corner: '' },
           { label: 'Unread dot', sel: '.bar-dot', corner: '' },
-          { label: 'Menu tab', sel: '.bar-tab:not(.chat-toggle)', corner: '' },
+          { label: 'Menu tab', sel: '.bar-tab:not(.chat-toggle, .invite-tab)', corner: '' },
         ],
+      },
+      {
+        title: 'Mic off',
+        about: 'Not on yet, or turned off: tomato with the mic struck through, as when muted or not working, since the table can’t hear you (user, 2026-12-15; it was white felt, 2026-12-14). Cobalt only while it can.',
+        from: copiedFrom('index.html (the mic tab is styled by its id, #btn-mic)'),
+        copied: true,
+        stage: 'ds-baize ds-bar-stage',
+        wide: true,
+        html: barHtml('Turn on mic'),
+        parts: [{ label: 'Mic tab', sel: '#btn-mic', text: [['Words', '']], corner: '' }],
       },
     ],
   },
@@ -442,7 +448,7 @@ const GROUPS: Group[] = [
         title: 'Empty',
         from: classes('pc-field, pc-input'),
         stage: 'pc-page',
-        html: '<div class="pc-field"><label for="ds-name-1">Your name</label><input id="ds-name-1" class="pc-input" placeholder="First name, like Mike or Mike B" autocomplete="off" /></div>',
+        html: '<div class="pc-field"><label for="ds-name-1">Your name</label><input id="ds-name-1" class="pc-input" placeholder="First name, like Penny or Penny B" autocomplete="off" /></div>',
         parts: [
           { label: 'Box', sel: '.pc-input', text: [['Words', '']], corner: '' },
           { label: 'Its label', sel: 'label', text: [['Words', '']] },
@@ -465,11 +471,11 @@ const GROUPS: Group[] = [
       },
       {
         title: 'A table code',
-        about: 'On home, with Join beside it.',
-        from: copiedFrom('index.html (home)'),
+        about: 'On Join a friend (/join), with Join beside it: that page’s main button.',
+        from: copiedFrom('index.html (Join a friend)'),
         copied: true,
         stage: 'pc-page',
-        html: '<label class="pc-field" for="ds-code">Have a table code?</label><div class="entry-row"><input id="ds-code" class="pc-input pc-input-code" maxlength="120" placeholder="6 letters" value="BCDFGH" autocomplete="off" /><button class="pc-btn pc-btn-plain" type="button">Join</button></div>',
+        html: '<label class="pc-field" for="ds-code">Table code</label><div class="entry-row"><input id="ds-code" class="pc-input pc-input-code" maxlength="120" placeholder="6 letters" value="BCDFGH" autocomplete="off" /><button class="pc-btn pc-btn-main" type="button">Join</button></div>',
         parts: [
           { label: 'Code box', sel: '.pc-input-code', text: [['Letters', '']], corner: '' },
           { label: 'Its label', sel: '.pc-field', text: [['Words', '']] },
@@ -477,7 +483,7 @@ const GROUPS: Group[] = [
       },
       {
         title: 'A name we already know',
-        about: 'Shown as a line with Change, instead of a box.',
+        about: 'On the join page: shown as a line with Change, instead of a box.',
         from: copiedFrom('main.ts (renderName)'),
         copied: true,
         stage: 'pc-page',
@@ -501,44 +507,42 @@ const GROUPS: Group[] = [
       },
       {
         title: 'The home page’s title',
-        about: 'Headline, the only one: it grows with the window. Under it, a line of Text.',
-        from: copiedFrom('index.html (home)'),
+        about: 'On the landing, under the picture: Headline, the only one, starting at the left like everything under it. Under it, a line of Strong. The words are placeholders until the user writes them (2026-12-14).',
+        from: copiedFrom('lobby.ts (the landing)'),
         copied: true,
-        stage: 'pc-page',
-        wide: true,
-        html: '<section id="page-home" class="entry-page"><div class="entry-welcome"><h1 class="pc-h1">Play a game together.</h1><p class="pc-lead">Talk and play at your own private table. Just you and the people you invite, up to six in all.</p></div></section>',
-        parts: [{ label: 'Title', sel: '.entry-welcome', text: [['Title', '.pc-h1'], ['Line', '.pc-lead']] }],
+        stage: 'ds-linen',
+        html: '<div class="lobby-paper"><div class="lobby-welcome"><h1 class="pc-h1">Play a game together.</h1><p class="pc-lead">From across the couch or across the country. Share a link and catch up over a game with built-in voice chat. It’s free: no apps, no logins, no ads.</p></div></div>',
+        parts: [{ label: 'Title', sel: '.lobby-welcome', text: [['Title', '.pc-h1'], ['Line', '.pc-lead']] }],
       },
       {
         title: 'A way-in page’s heading',
-        about: 'Start a table and Join the table: Heading, 28 on a phone, growing with the window to 40 on a large one.',
-        from: copiedFrom('index.html (Start a table)'),
+        about: 'Join a friend and Join the table: Heading, 28 on a phone, growing with the window to 40 on a large one.',
+        from: copiedFrom('index.html (Join a friend)'),
         copied: true,
         stage: 'pc-page',
-        html: '<section id="page-start" class="entry-page"><h1 class="pc-h2">Start a table</h1></section>',
+        html: '<section id="page-code" class="entry-page"><h1 class="pc-h2">Join a friend’s table</h1></section>',
         parts: [{ label: 'Heading', sel: '.pc-h2', text: [['Words', '']] }],
       },
       {
-        title: 'A table page’s heading',
-        about: 'Your table, and Game Setup’s game (with its icon, further down): Heading, 28, on every screen, as the column is a phone’s.',
-        from: copiedFrom('lobby.ts (Game Choice)'),
-        copied: true,
-        stage: 'paper-paper',
-        html: '<div class="lobby-paper"><h1 class="pc-h2">Your table</h1></div>',
-        parts: [{ label: 'Heading', sel: '.lobby-paper > h1', text: [['Words', '']] }],
+        title: 'A game’s page heading',
+        about: 'A game’s page: the game’s name, in words only (user, 2026-12-14). Heading, 28, on every screen, as the column is a phone’s.',
+        from: 'Built by gameTitleHtml() in lobby.ts.',
+        stage: 'ds-linen',
+        html: `<div class="lobby-paper">${gameTitleHtml('hearts')}</div>`,
+        parts: [{ label: 'Heading', sel: '.gs-title', text: [['Words', 'span']] }],
       },
     ],
   },
   {
     title: 'Name tags at the table',
-    intro: 'Who’s here, on Game Choice and Game Setup (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row on every screen; a long name shrinks to Note, then takes a second line. Your own says “· You” after the name, on its line.',
+    intro: 'Who’s here, under Your table on the landing, on the page of a game played without seats (and in the menu): each person’s own felt, laid flat (a name tag isn’t a button), with a mark for their mic. Every tag is one size, two to a row on every screen; a long name shrinks to Note, then takes a second line. Your own says “· You” after the name, on its line.',
     specs: [
       {
         title: 'Each person’s felt',
         about: 'Sky, lilac, peach and mint first, then blush, kraft, white and dove.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
         html: tags(PEOPLE.map((m) => memberTagHtml(m, [], false, { mic: 'on' })).join('')),
         parts: [{ label: 'All eight', sel: '.pc-tag', text: [['Name', '.pc-nm']], corner: '' }],
@@ -547,7 +551,7 @@ const GROUPS: Group[] = [
         title: 'You',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(PEOPLE[0], [], false, { mic: 'on', you: true })),
         parts: [TAG_PART],
       },
@@ -556,25 +560,34 @@ const GROUPS: Group[] = [
         about: 'Struck through: grey when off, tomato when it’s your own and muted.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(PEOPLE[1], [], false, { mic: 'off' }) + memberTagHtml(PEOPLE[0], [], false, { mic: 'muted', you: true })),
         parts: [TAG_PART],
       },
       {
         title: 'Ready',
-        about: 'On Game Setup, a cobalt tick on the tag’s corner.',
+        about: 'Once the game is picked for everyone, a cobalt tick on the tag’s corner.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(PEOPLE[2], ['Ready'], false, { mic: 'on', extraClass: ' is-ready' })),
         parts: [TAG_PART, { label: 'The tick', sel: '.pc-tag', corner: '::after' }],
+      },
+      {
+        title: 'Keep playing, in a vote',
+        about: 'On the proposer’s vote sheet (user, 2026-12-14): an ink cross where the tick goes, for Keep playing. The tick is Okay; no mark, no answer yet.',
+        from: 'Built by memberTagHtml() in lobby.ts.',
+        after: fitHereNames,
+        stage: 'ds-linen',
+        html: tags(memberTagHtml(PEOPLE[1], [], false, { mic: 'on', extraClass: ' is-ready' }) + memberTagHtml(PEOPLE[2], [], false, { mic: 'on', extraClass: ' is-no' })),
+        parts: [TAG_PART, { label: 'The cross', sel: '.pc-tag.is-no', corner: '::after' }],
       },
       {
         title: 'Talking',
         about: 'Rings of the tag’s own colour ripple out.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(PEOPLE[3], [], true, { mic: 'on' })),
         parts: [TAG_PART],
       },
@@ -583,16 +596,16 @@ const GROUPS: Group[] = [
         about: 'Still there, faded, with a small “zzz” in the mic mark’s place.',
         from: 'Built by memberTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(person('Mory', 4, false), [], false, { mic: 'off' })),
         parts: [TAG_PART],
       },
       {
-        title: 'Invite someone',
-        about: 'The next tag along: empty, with a big cobalt +. A button, so it stands up.',
+        title: 'Invite a friend',
+        about: 'The next tag along: white, with a cobalt + and the words (the + goes on the narrowest phones). A button, so it stands up.',
         from: 'Built by inviteTagHtml() in lobby.ts.',
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         html: tags(memberTagHtml(PEOPLE[0], [], false, { mic: 'on', you: true }) + inviteTagHtml()),
         parts: [{ label: 'Invite tag', sel: '.pc-tag-add', corner: '' }],
       },
@@ -742,20 +755,18 @@ GROUPS.push(
     ],
   },
   {
-    title: 'Game Choice',
-    intro: 'Your table before a game is picked: the games three across, each in its own colour, then a card for the one you’re looking at, and Play in a strip held at the bottom of the screen.',
+    title: 'The landing and a game’s page',
+    intro: 'Your table’s own pages (user, 2026-12-14). The landing: Your table, then the games three across, each in its own colour. Tapping one opens its page: the card, How to play in a fold, its choices, who’s here, and Start in a strip held at the bottom of the screen.',
     specs: [
       {
-        title: 'Game tiles: plain, shown and not available',
-        about: 'The icon over the name, centred. The one you’re looking at is lifted, with a cobalt tick (yours alone: nobody else’s screen changes). With more people here than a game takes, its tile lies flat and faded, with “Up to 4”. Games still being built sit below the rest, under a line cut into the felt and a small heading, Under construction.',
+        title: 'Game tiles: plain and not available',
+        about: 'The icon over the name, centred; tapping one opens that game’s page. With more people here than a game takes, its tile lies flat and faded, with “Up to 4”. Games still being built sit below the rest, under a line cut into the felt and a small heading, Under construction.',
         from: 'Built by gameTileHtml() and gameTilesHtml() in lobby.ts.',
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
-        html: `<div class="lobby-paper">${gameTilesHtml([gameTileHtml('jigsaw', false, false), gameTileHtml('dominoes', true, false), gameTileHtml('hearts', false, true), gameTileHtml('threethirteen', false, false)], [gameTileHtml('mahjong', false, false), gameTileHtml('river', false, false)])}</div>`,
+        html: `<div class="lobby-paper">${gameTilesHtml([gameTileHtml('jigsaw', false, false), gameTileHtml('dominoes', false, false), gameTileHtml('hearts', false, true), gameTileHtml('threethirteen', false, false)], [gameTileHtml('mahjong', false, false), gameTileHtml('river', false, false)])}</div>`,
         parts: [
-          { label: 'Plain', sel: '.pc-choice:not(.is-picked):not(.is-locked)', text: [['Name', 'span']], corner: '' },
-          { label: 'Shown', sel: '.pc-choice.is-picked', text: [['Name', 'span']], corner: '' },
-          { label: 'The tick', sel: '.pc-choice.is-picked', corner: '::after' },
+          { label: 'Plain', sel: '.pc-choice:not(.is-locked)', text: [['Name', 'span']], corner: '' },
           { label: 'Not available', sel: '.pc-choice.is-locked', text: [['Name', 'span'], ['Up to 4', 'small']], corner: '' },
           { label: 'The cut line', sel: '.lobby-cut', corner: '' },
           { label: 'Under construction', sel: '.lobby-sub', text: [['Words', '']], corner: '' },
@@ -763,50 +774,98 @@ GROUPS.push(
       },
       {
         title: 'The game’s card',
-        about: 'White felt, laid down. The clip (a game without one yet shows its felt and icon in the same rectangle), the icon and name, a line on the game, who plays it as a small note, and Game Rules for it.',
+        about: 'Under the game’s name on its page: the clip (a game without one yet shows its felt and icon in the same rectangle), a line on the game, and who plays it as a small note. How to play is a fold under it.',
         from: 'Built by gameCardHtml() and clipHtml() in lobby.ts.',
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
         html: `<div class="lobby-paper">${gameCardHtml('hearts')}</div>`,
         parts: [
-          { label: 'Card', sel: '.gc-card', text: [['Name', '.gc-name span'], ['Line', '.gc-line'], ['Who plays', '.gc-players']], corner: '' },
+          { label: 'Card', sel: '.gc-card', text: [['Line', '.gc-line'], ['Who plays', '.gc-players']], corner: '' },
           { label: 'The clip', sel: '.gc-clip', corner: '' },
-          { label: 'Game Rules', sel: '.gc-card .pc-btn', text: [['Words', '']], corner: '' },
         ],
       },
       {
-        title: 'The Play strip',
-        about: 'Held at the bottom of the screen: just the game you’re looking at and Play, which takes everyone at the table to its Game Setup.',
+        title: 'The Start strip',
+        about: 'Held at the bottom of a game’s page: the game, who plays it, and its main button. On your own, Start <game> starts it at once; with friends, Play <game> with everyone picks it for the whole table and counts as your I’m ready: everyone is brought to the page, and the countdown starts.',
         from: 'Built by playStripHtml() in lobby.ts.',
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
-        html: `<div class="ds-col">${playStripHtml('threethirteen')}</div>`,
+        html: `<div class="ds-col">${playStripHtml('threethirteen', 'You and 3 computers')}</div>`,
         parts: [
           { label: 'Strip', sel: '.tb-go', text: [['Game', '.tb-next']], corner: '' },
           { label: 'Its button', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Stepped out: the landing’s strip',
+        about: 'The in-game menu’s Switch game, in a running game with friends, takes only you out (user, 2026-12-14). The landing holds the way back: the game, Still going, and Back to Hearts. On the running game’s own page, just the button, the strip’s width.',
+        from: 'Built by backStripHtml() in lobby.ts.',
+        stage: 'ds-linen',
+        wide: true,
+        html: `<div class="ds-col">${backStripHtml('hearts', true)}</div><div class="ds-col">${backStripHtml('hearts', false)}</div>`,
+        parts: [
+          { label: 'Strip', sel: '.tb-go', text: [['Game', '.tb-next'], ['Line', '.tb-status']], corner: '' },
+          { label: 'Back to Hearts', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Stepped out: another game’s page',
+        about: 'Back to Hearts (plain) beside Propose Spades, half and half, side by side on a phone, with no name (user, 2026-12-14); a long game name takes two lines in its button. After most wanted to keep playing, a line above it counts down to when you can propose again, and Propose is off.',
+        from: 'Built by proposeStripHtml() in lobby.ts.',
+        stage: 'ds-linen',
+        wide: true,
+        html: `<div class="ds-col">${proposeStripHtml('hearts', 'spades', false, 0)}</div><div class="ds-col">${proposeStripHtml('hearts', 'spades', true, 48)}</div>`,
+        parts: [
+          { label: 'Strip', sel: '.tb-go-two', corner: '' },
+          { label: 'Its buttons', sel: '.tb-go-two .pc-btn', text: [['Words', '']], corner: '' },
+          { label: 'The wait line', sel: '.tb-wait', text: [['Words', '']] },
+        ],
+      },
+      {
+        title: 'A game picked: the landing’s strip',
+        about: '‹ takes only you back to the games (user, 2026-12-14); the game stays picked for everyone. The landing holds the way back: the game, its countdown, and Back to Hearts. No Not ready here (user, 2026-12-15): it’s on the game’s own page.',
+        from: 'Built by pickedStripHtml() in lobby.ts.',
+        stage: 'ds-linen',
+        wide: true,
+        html: `<div class="ds-col">${pickedStripHtml('hearts', '<b class="pc-nw">Mom</b> is ready. Starting in 12 seconds.')}</div><div class="ds-col">${pickedStripHtml('hearts', 'You’re ready. Starting in 12 seconds.')}</div>`,
+        parts: [
+          { label: 'Strip', sel: '.tb-go', text: [['Game', '.tb-next'], ['Countdown', '.tb-status']], corner: '' },
+          { label: 'Back to Hearts', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'A game picked: another game’s page',
+        about: 'Back to Hearts (plain) beside Play Spades with everyone, half and half (user, 2026-12-14): before Hearts starts, playing Spades with everyone moves the table to Spades. Ready starts over; the seats stay. While Hearts counts down, a line over them says so (review 2026-12-15, Claude’s call). No Not ready here (user, 2026-12-15): it’s on Hearts’ page.',
+        from: 'Built by otherGameStripHtml() in lobby.ts.',
+        stage: 'ds-linen',
+        wide: true,
+        html: `<div class="ds-col">${otherGameStripHtml('hearts', 'spades')}</div><div class="ds-col">${otherGameStripHtml('hearts', 'spades', false, '<b class="pc-nw">Samantha</b> is ready for Hearts. It starts in 12 seconds.')}</div><div class="ds-col">${otherGameStripHtml('hearts', 'spades', false, 'You’re ready for Hearts. It starts in 12 seconds.')}</div>`,
+        parts: [
+          { label: 'Strip', sel: '.tb-go-two', corner: '' },
+          { label: 'Its buttons', sel: '.tb-go-two .pc-btn', text: [['Words', '']], corner: '' },
         ],
       },
     ],
   },
   {
     title: 'Seats',
-    intro: 'Four places round a small piece of the green table. An open seat is a button: tap it to sit. A taken one lies flat in its person’s felt.',
+    intro: 'Who’s here, for a game played in seats: four places round a small piece of the green table, drawn from your own seat (you nearest). Seats are the table’s, given out as people arrive and kept from game to game. An empty seat is a button (Computer, Tap to sit): tap it to move there. A taken one lies flat in its person’s felt, with their mic’s mark.',
     specs: [
       {
         title: 'Open, taken, ready, talking and not playing',
         from: copiedFrom('lobby.ts (LobbyView)'),
         copied: true,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
         html: `<div class="lobby-paper"><section class="tb-seats"><div class="tb-ring">
-          <button class="tb-seat s-near is-mine is-ready" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="pc-nm">Jesse</span><small>You · Ready</small></button>
-          <button class="tb-seat s-left is-open" data-seat="1" type="button"><span class="pc-nm">Open seat</span><small>Tap to sit</small></button>
-          <button class="tb-seat s-far is-talking" data-seat="2" data-alias="mom" data-felt="lilac" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="pc-nm">Mom</span></button>
-          <button class="tb-seat s-right is-open is-off" data-seat="3" type="button"><span class="pc-nm">Empty</span><small>Not playing</small></button>
+          <button class="tb-seat s-near is-mine is-ready" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="tb-seat-nm"><span class="pc-nm">Jesse</span>${SEAT_MIC.on}</span><small>You · Ready</small></button>
+          <button class="tb-seat s-left is-open" data-seat="1" type="button"><span class="tb-seat-nm"><span class="pc-nm">Computer</span></span><small>Tap to sit</small></button>
+          <button class="tb-seat s-far is-talking" data-seat="2" data-alias="mom" data-felt="lilac" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="tb-seat-nm"><span class="pc-nm">Mom</span>${SEAT_MIC.off}</span></button>
+          <button class="tb-seat s-right is-open is-off" data-seat="3" type="button"><span class="tb-seat-nm"><span class="pc-nm">Empty</span></span><small>Not playing</small></button>
           <div class="tb-mat" aria-hidden="true"><img src="/art/games/hearts.webp" alt="" width="52" height="52" /></div>
         </div></section></div>`,
         parts: [
-          { label: 'Open seat', sel: '.tb-seat.s-left', text: [['Words', '.pc-nm'], ['Note', 'small']], corner: '' },
+          { label: 'Empty seat', sel: '.tb-seat.s-left', text: [['Words', '.pc-nm'], ['Note', 'small']], corner: '' },
           { label: 'Taken seat', sel: '.tb-seat.s-near', text: [['Name', '.pc-nm'], ['Note', 'small']], corner: '' },
           { label: 'The ready tick', sel: '.tb-seat.s-near', corner: '::after' },
           { label: 'Not playing', sel: '.tb-seat.s-right', text: [['Words', '.pc-nm'], ['Note', 'small']], corner: '' },
@@ -816,40 +875,32 @@ GROUPS.push(
     ],
   },
   {
-    title: 'Game Setup',
-    intro: 'Once someone presses Play, everyone at the table is here together: the game, who’s here, its choices, the seats, Change game, and the I’m ready strip held at the bottom of the screen.',
+    title: 'A game picked for everyone',
+    intro: 'Once someone presses Play … with everyone, everyone at the table is on the game’s page together: the same page as before (user, 2026-12-14), with the table’s choices, the seats in Who’s here, and the I’m ready strip held at the bottom of the screen.',
     specs: [
       {
         title: 'Counting down',
-        about: 'Three Thirteen with three people here (so 2 players can’t be picked) and a computer to make four. Sam is ready, so the strip counts down.',
-        from: `Built by gameTitleHtml(), hereHtml() and CHANGE_GAME_HTML in lobby.ts. ${copiedFrom('lobby.ts (LobbyView: How many players?, the seats and the strip)')}`,
+        about: 'Three Thirteen with three people here (so 2 players can’t be picked) and a computer to make four. Sam pressed Play, so Sam is ready and the strip counts down.',
+        from: copiedFrom('lobby.ts (LobbyView: How many players?, Who’s here with the seats, and the strip)'),
         copied: true,
         after: fitHereNames,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
-        html: `<div class="lobby-paper">${gameTitleHtml('threethirteen')}${hereHtml(
-          PEOPLE.slice(0, 3),
-          PEOPLE[0].id,
-          new Set(),
-          (alias) => (alias === PEOPLE[1].id ? 'off' : 'on'),
-          new Set([PEOPLE[2].id]),
-        )}${CUT_HTML}<section class="tb-seats">
-          <h2 class="pc-h3">How many players?</h2><div class="tb-count" role="radiogroup" aria-label="How many players"><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button" disabled>2</button><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button">3</button><button class="pc-btn pc-btn-main" role="radio" aria-checked="true" type="button">4</button></div><p class="tb-sub">4 players: the 3 people here and a computer.</p>
-          <h2 class="pc-h3">Pick your seat</h2><div class="tb-ring">
-          <button class="tb-seat s-near is-mine" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="pc-nm">Jesse</span><small>You</small></button>
-          <button class="tb-seat s-left is-open" data-seat="1" type="button"><span class="pc-nm">Open seat</span><small>Tap to sit</small></button>
-          <button class="tb-seat s-far is-ready" data-seat="2" data-alias="sam" data-felt="peach" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="pc-nm">Sam</span><small>Ready</small></button>
-          <button class="tb-seat s-right is-open" data-seat="3" type="button"><span class="pc-nm">Open seat</span><small>Tap to sit</small></button>
+        html: `<div class="lobby-paper">${gameTitleHtml('threethirteen')}<section class="tb-mj">
+          <h2 class="pc-h3">How many players?</h2><div class="tb-count" role="radiogroup" aria-label="How many players"><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button" disabled>2</button><button class="pc-btn pc-btn-plain" role="radio" aria-checked="false" type="button">3</button><button class="pc-btn pc-btn-main" role="radio" aria-checked="true" type="button">4</button></div><p class="tb-sub">4 players: the 3 people here and a computer.</p></section>${CUT_HTML}<section class="lobby-sec tb-seats">
+          <h2 class="pc-h3">Who’s here</h2><div class="tb-ring">
+          <button class="tb-seat s-near is-mine" data-seat="0" data-alias="jesse" data-felt="sky" type="button"><span class="pc-talk"></span><span class="tb-seat-nm"><span class="pc-nm">Jesse</span>${SEAT_MIC.on}</span><small>You</small></button>
+          <button class="tb-seat s-left" data-seat="1" data-alias="mom" data-felt="lilac" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="tb-seat-nm"><span class="pc-nm">Mom</span>${SEAT_MIC.off}</span></button>
+          <button class="tb-seat s-far is-ready" data-seat="2" data-alias="sam" data-felt="peach" type="button" aria-disabled="true"><span class="pc-talk"></span><span class="tb-seat-nm"><span class="pc-nm">Sam</span>${SEAT_MIC.on}</span><small>Ready</small></button>
+          <button class="tb-seat s-right is-open" data-seat="3" type="button"><span class="tb-seat-nm"><span class="pc-nm">Computer</span></span><small>Tap to sit</small></button>
           <div class="tb-mat" aria-hidden="true"><img src="/art/games/threethirteen.webp" alt="" width="52" height="52" /></div>
-        </div><p class="tb-sub">Tap a seat to sit there. Anyone who doesn’t pick gets a free seat in play.</p></section>${CHANGE_GAME_HTML}<div class="tb-go"><p><span class="tb-next">Three Thirteen</span><span class="tb-status"><b class="pc-nw">Sam</b> is ready. Starting in 12 seconds.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>`,
+        </div><ul class="lobby-people">${inviteTagHtml()}</ul><p class="tb-sub">Everyone has a seat. Tap an empty one to move there; the computer plays the rest.</p></section><div class="tb-go"><p><span class="tb-next">Three Thirteen</span><span class="tb-status"><b class="pc-nw">Sam</b> is ready. Starting in 12 seconds.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>`,
         parts: [
           { label: 'Heading', sel: '.gs-title', text: [['Name', 'span']] },
-          TAG_PART,
-          { label: 'Section headings', sel: '.tb-seats .pc-h3', text: [['Words', '']] },
+          { label: 'Section headings', sel: '.lobby-paper .pc-h3', text: [['Words', '']] },
           { label: 'How many players', sel: '.tb-count .pc-btn', text: [['Number', '']], corner: '' },
           { label: 'Lines under the choices', sel: '.tb-sub', text: [['Words', '']] },
           { label: 'Seats', sel: '.tb-seat', text: [['Name', '.pc-nm'], ['Note', 'small']], corner: '' },
-          { label: 'Change game', sel: '[data-act="change"]', text: [['Words', '']], corner: '' },
           { label: 'Strip, counting down', sel: '.tb-go', text: [['Game', '.tb-next'], ['Countdown', '.tb-status']], corner: '' },
           { label: 'I’m ready', sel: '.tb-go .pc-btn', text: [['Words', '']], corner: '' },
         ],
@@ -876,7 +927,7 @@ GROUPS.push(
             </div>
             <section class="sheet-part tb-here menu-here" aria-label="At the table">
               <ul class="lobby-people">${memberTagHtml(PEOPLE[0], [], false, { mic: 'on', edit: true, you: true })}${memberTagHtml(PEOPLE[1], [], false, { mic: 'on' })}${memberTagHtml(PEOPLE[2], [], false, { mic: 'off' })}${inviteTagHtml()}</ul>
-              <div class="menu-mic"><button class="pc-btn pc-btn-plain" type="button">Turn my mic off</button><p class="pc-small">Headphones keep game sounds out of your mic.</p></div>
+              <div class="menu-mic"><button class="pc-btn pc-btn-main menu-mic-btn" type="button">Mute mic</button><button class="pc-btn pc-btn-plain" type="button">Turn my mic off</button><p class="pc-small">Headphones keep game sounds out of your mic.</p></div>
             </section>
             <section class="sheet-part menu-sound">
               <label class="sound-row"><span class="sound-name">Game sounds</span><input type="range" min="0" max="100" step="5" value="80" style="--fill: 80%" /></label>
@@ -901,39 +952,103 @@ GROUPS.push(
       },
       {
         title: 'The invite sheet',
-        about: 'From the + tag or the menu: a felt sheet with its title (Subheading), a box for their name, Send the invite, and the table code (Subheading, spaced out).',
+        about: 'From the Invite a friend tag (user, 2026-12-14): a felt sheet with its title (Subheading), your name while you have none, their name (optional), Send the invite, a cut line, then the table code in a box cut in, with Copy (the code waits for your name).',
         from: copiedFrom('index.html (#invite)'),
         copied: true,
         stage: 'ds-baize is-flush',
-        html: `<div class="sheet-wrap"><div class="pc-sheet sheet" role="dialog" aria-label="Invite someone">
-          <h2 class="pc-h2">Invite someone</h2>
-          <p>Send them a link. When they open it, they come straight to this table.</p>
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet" role="dialog" aria-label="Invite a friend">
+          <h2 class="pc-h2">Invite a friend</h2>
           <div class="pc-field">
-            <label for="ds-invite-name">Their name <span class="pc-small">(you can leave it blank)</span></label>
+            <label for="ds-invite-you">Your name</label>
+            <input id="ds-invite-you" class="pc-input" maxlength="15" placeholder="Like Jesse" autocomplete="off" />
+          </div>
+          <div class="pc-field">
+            <label for="ds-invite-name">Their name <span class="pc-small invite-optional">Optional</span></label>
             <input id="ds-invite-name" class="pc-input" maxlength="15" placeholder="Like Penny" autocomplete="off" />
           </div>
-          <p class="pc-small sheet-note">With a name, it’s filled in for them, so they just tap Join.</p>
           <button class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Send the invite</button>
-          <p class="invite-code">Or tell them the table code: <b>BCDFGH</b></p>
+          <hr class="lobby-cut invite-cut" />
+          <p class="invite-or">Or have them join you at <a href="/join">gamesdrawer.com/join</a> with this code:</p>
+          <div class="invite-codebox"><input class="pc-input pc-input-code" readonly aria-label="Table code" value="BCDFGH" /><button class="pc-btn pc-btn-plain" type="button">Copy</button></div>
           <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Done</button>
         </div></div>`,
         parts: [
-          { label: 'Sheet', sel: '.sheet', text: [['Words', ':scope > p:not(.pc-small)'], ['Small print', '.pc-small']], corner: '' },
+          { label: 'Sheet', sel: '.sheet', text: [['Words', '.invite-or'], ['Small print', '.pc-small']], corner: '' },
           { label: 'Title', sel: '.sheet .pc-h2', text: [['Words', '']] },
           { label: 'Label by the box', sel: '.pc-field label', text: [['Words', '']] },
-          { label: 'Box', sel: '.pc-input', text: [['Words', '']], corner: '' },
+          { label: 'Box', sel: '.pc-field .pc-input', text: [['Words', '']], corner: '' },
           { label: 'Buttons', sel: '.sheet .pc-btn', text: [['Words', '']], corner: '' },
-          { label: 'Table code', sel: '.invite-code b', text: [['Letters', '']] },
+          { label: 'Table code', sel: '.invite-codebox', text: [['Letters', '.pc-input']], corner: '' },
+        ],
+      },
+      {
+        title: 'When the first friend arrives',
+        about: 'Over the dimmed page, wherever you are (user, 2026-12-14): who arrived (Subheading), a line about the mic, Turn on mic and Not now. Once per table.',
+        from: copiedFrom('index.html (#arrive)'),
+        copied: true,
+        stage: 'ds-baize is-flush',
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet" role="dialog" aria-label="Samantha is here.">
+          <h2 class="pc-h2">Samantha is here.</h2>
+          <p>Turn on your mic to talk while you play.</p>
+          <button class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Turn on mic</button>
+          <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Not now</button>
+        </div></div>`,
+        parts: [
+          { label: 'Sheet', sel: '.sheet', text: [['Words', 'p']], corner: '' },
+          { label: 'Title', sel: '.sheet .pc-h2', text: [['Words', '']] },
+          { label: 'Buttons', sel: '.sheet .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'A vote to switch games',
+        about: 'Everyone but the proposer, over whatever they’re on, nothing paused (user, 2026-12-14): the ask (Subheading), what would end, the pie of sky felt with the seconds left over No answer counts as Okay., then Okay and Keep playing Hearts.',
+        from: copiedFrom('index.html (#vote)'),
+        copied: true,
+        stage: 'ds-baize is-flush',
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet vote-sheet" role="dialog" aria-label="Jesse wants to play Spades.">
+          <h2 class="pc-h2">Jesse wants to play Spades.</h2>
+          <p>This game of Hearts would end.</p>
+          <div class="vote-timer"><span class="vote-pie" style="--left: 80%" aria-hidden="true"></span><span><b>12 seconds left</b>No answer counts as Okay.</span></div>
+          <button class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Okay</button>
+          <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Keep playing Hearts</button>
+        </div></div>`,
+        parts: [
+          { label: 'Sheet', sel: '.sheet', text: [['Words', 'p']], corner: '' },
+          { label: 'Title', sel: '.sheet .pc-h2', text: [['Words', '']] },
+          { label: 'The pie', sel: '.vote-pie', corner: '::before' },
+          { label: 'Time left', sel: '.vote-timer', text: [['Seconds', 'b'], ['Words', '']] },
+          { label: 'Buttons', sel: '.sheet .pc-btn', text: [['Words', '']], corner: '' },
+        ],
+      },
+      {
+        title: 'Your own vote',
+        about: 'The proposer’s sheet (user, 2026-12-14): You proposed Spades, the same pie, everyone who votes with their answer on their tag (the tick Okay, the cross Keep playing, none yet), and Cancel, which ends it with no wait. Tapping outside or Esc is Cancel too (user, 2026-12-14).',
+        from: `${copiedFrom('index.html (#vote)')} The name tags are built by memberTagHtml() in lobby.ts.`,
+        copied: true,
+        after: fitHereNames,
+        stage: 'ds-baize is-flush',
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet vote-sheet" role="dialog" aria-label="You proposed Spades">
+          <h2 class="pc-h2">You proposed Spades</h2>
+          <div class="vote-timer"><span class="vote-pie" style="--left: 80%" aria-hidden="true"></span><span><b>12 seconds left</b>No answer counts as Okay.</span></div>
+          <ul class="lobby-people">${memberTagHtml(PEOPLE[0], [], false, { mic: 'on', you: true, extraClass: ' is-ready' })}${memberTagHtml(PEOPLE[1], [], false, { mic: 'on', extraClass: ' is-ready' })}${memberTagHtml(PEOPLE[2], [], false, { mic: 'off', extraClass: ' is-no' })}${memberTagHtml(PEOPLE[3], [], false, { mic: 'on' })}</ul>
+          <button class="pc-btn pc-btn-plain pc-btn-wide" type="button">Cancel</button>
+        </div></div>`,
+        parts: [
+          { label: 'Sheet', sel: '.sheet', corner: '' },
+          { label: 'Title', sel: '.sheet .pc-h2', text: [['Words', '']] },
+          { label: 'The pie', sel: '.vote-pie', corner: '::before' },
+          { label: 'Name tags', sel: '.lobby-people .pc-tag', corner: '' },
+          { label: 'Cancel', sel: '.sheet .pc-btn', text: [['Words', '']], corner: '' },
         ],
       },
       {
         title: 'Game Rules',
-        about: 'From the menu in a game, or Game Rules on Game Choice’s card: short parts, each with a bold heading (Text) on its own line, then its sentences and lists.',
+        about: 'From Game Rules in the menu during a game (on a game’s page, the same words are in the How to play fold): short parts, each with a bold heading (Text) on its own line, then its sentences and lists.',
         from: `The rules are GAME_RULES in gameRules.ts. ${copiedFrom('index.html (#help)')}`,
         copied: true,
         stage: 'ds-baize is-flush',
-        html: `<div class="sheet-wrap"><div class="pc-sheet sheet has-top help-sheet" role="dialog" aria-label="How to play Hearts">
-          <div class="sheet-top"><h2 class="pc-h3">How to play Hearts</h2><button class="pc-btn pc-btn-plain" type="button">Close</button></div>
+        html: `<div class="sheet-wrap"><div class="pc-sheet sheet has-top help-sheet" role="dialog" aria-label="Game Rules">
+          <div class="sheet-top"><h2 class="pc-h3">Game Rules</h2><button class="pc-btn pc-btn-plain" type="button">Close</button></div>
           <div class="sheet-body">
             <div id="help-body">${GAME_RULES.hearts}</div>
             <p class="pc-small">On a keyboard: Enter for messages, M for game sounds, F for full screen, Esc for the menu.</p>
@@ -949,10 +1064,10 @@ GROUPS.push(
       },
       {
         title: 'The I’m ready strip',
-        about: 'It stays at the bottom of Game Setup: the game and the button. Once someone is ready, a second line says who and counts down (shown here); before that there’s none.',
+        about: 'It stays at the bottom of the page of the game picked for everyone: the game and the button. While the countdown runs, a second line says who’s ready and counts down.',
         from: copiedFrom('lobby.ts (LobbyView)'),
         copied: true,
-        stage: 'paper-paper',
+        stage: 'ds-linen',
         wide: true,
         html: '<div class="ds-col"><div class="tb-go"><p><span class="tb-next">Hearts</span><span class="tb-status"><b class="pc-nw">Mom</b> and <b class="pc-nw">Sam</b> are ready. Starting in 12 seconds.</span></p><button class="pc-btn pc-btn-main pc-btn-big" type="button">I’m ready</button></div></div>',
         parts: [
@@ -1037,16 +1152,22 @@ GROUPS.push(
     specs: [
       {
         title: 'Spades: your bid',
-        about: 'In the middle of the table while you bid: the question (Strong, near-white on the green) over Nil and 1 to 13. Here at each design’s own size: a phone held upright (rows of five, Nil two wide), a phone on its side, and a tablet or computer on its side.',
-        from: `Built by bidButtonsHtml() in spadesView.ts. ${copiedFrom('spadesView.ts (the question and where the buttons go)')}`,
+        about: 'A cream felt sheet over the table on your turn to bid, above your cards, with everything but your cards dimmed behind it (user, 2026-12-15). Its title is the question (Subheading); then Nil and 1 to 13; then who has bid so far (Note). It closes when you’ve bid. Here at each design’s own size: a phone held upright (rows of five, Nil two wide), a phone on its side (the bids so far beside the buttons, under the tabs), and a tablet or computer.',
+        from: `Built by bidSheetHtml() and bidsSoFarHtml() in spadesView.ts. ${copiedFrom('spadesView.ts (the sheet round them)')}`,
         copied: true,
         stage: 'ds-baize',
         wide: true,
         html: `<div class="ds-row is-top">${(['small-upright', 'small-sideways', 'large-sideways'] as const)
-          .map((d) => `<div class="ds-bids" data-design="${d}"><p class="ct-status">How many tricks will you take?</p><div class="ct-bids">${bidButtonsHtml(false)}</div></div>`)
+          .map(
+            (d) =>
+              `<div class="ds-bids" data-design="${d}"><div class="sp-bid pc-sheet">${bidSheetHtml(
+                '<span class="sp-said"><span class="pc-nw">Samantha</span>, your partner, bid 4.</span> <span class="sp-said"><span class="pc-nw">Judy</span> bid 2.</span>',
+                false,
+              ).replace(' id="sp-bid-q"', '')}</div></div>`,
+          )
           .join('')}</div>`,
         parts: [
-          { label: 'The question', sel: '.ct-status', text: [['Words', '']] },
+          { label: 'Sheet, phone upright', sel: '[data-design="small-upright"] .sp-bid', text: [['Title', '.sp-bid-q'], ['Bids so far', '.sp-so-far']], corner: '' },
           { label: 'Bids, phone upright', sel: '[data-design="small-upright"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
           { label: 'Bids, phone on its side', sel: '[data-design="small-sideways"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
           { label: 'Bids, tablet or computer', sel: '[data-design="large-sideways"] .ct-bids .pc-btn', text: [['Number', '']], corner: '' },
@@ -1054,11 +1175,11 @@ GROUPS.push(
       },
       {
         title: 'Jigsaw: how many pieces',
-        about: 'On Jigsaw’s Game Setup: one row, all the same width (at most 80), so all six fit on a 360 px phone. The picked one is cobalt; one the picture is too small for is greyed out.',
-        from: copiedFrom('jigsawView.ts (renderSetup)'),
+        about: 'On Jigsaw’s page: one row, all the same width (at most 80), so all six fit on a 360 px phone. The picked one is cobalt; one the picture is too small for is greyed out.',
+        from: copiedFrom('jigsawPicker.ts (html)'),
         copied: true,
-        stage: 'paper-paper',
-        html: `<div class="lobby-paper"><section class="pz-part"><h2 class="pc-h3">How many pieces?</h2><div class="pz-counts">${PIECE_COUNTS.map(
+        stage: 'ds-linen',
+        html: `<div class="lobby-paper"><section class="pz-part"><h2 class="pc-h3">About how many pieces?</h2><div class="pz-counts">${PIECE_COUNTS.map(
           (n) => `<button type="button" class="pz-btn${n === 50 ? ' picked' : ''}"${n === 500 ? ' disabled' : ''}>${n}</button>`,
         ).join('')}</div></section></div>`,
         parts: [
@@ -1228,8 +1349,9 @@ type ColourGroup = 'river' | 'tanks';
 const COLOURS: { signal?: boolean; group?: ColourGroup; name: string; label: string; for: string }[] = [
   { signal: true, name: 'cobalt', label: 'Cobalt', for: 'The main button (one per screen), the words on other buttons, links, something picked.' },
   { signal: true, name: 'sunflower', label: 'Sunflower', for: 'Whose turn it is.' },
-  { signal: true, name: 'tomato', label: 'Tomato', for: 'Something is off: mic muted, unread messages, mic blocked, leaving.' },
-  { name: 'paper', label: 'Paper (cream)', for: 'The page itself, sheets, Messages, the bar’s tabs.' },
+  { signal: true, name: 'tomato', label: 'Tomato', for: 'Something is off: a mic the table can’t hear (not on, muted, not working), unread messages, leaving.' },
+  { name: 'linen', label: 'Linen', for: 'The pages: the landing, a game’s page, Join a friend, Privacy, House rules, the FAQ. Between paper and white, nearer white.' },
+  { name: 'paper', label: 'Paper (cream)', for: 'Sheets, Messages, the bar’s tabs.' },
   { name: 'white', label: 'White', for: 'Plain buttons, others’ messages, open seats, the I’m ready strip; a person’s felt.' },
   { name: 'mat', label: 'Mat (grey)', for: 'The grey table, under a game with no table of its own.' },
   { name: 'baize', label: 'Baize (green)', for: 'The card table: Hearts, Spades, Dominoes, Three Thirteen, Mahjong.' },
@@ -1246,7 +1368,7 @@ const COLOURS: { signal?: boolean; group?: ColourGroup; name: string; label: str
   { group: 'river', name: 'deep', label: 'Deep', for: 'River Game’s channel, down the middle of the river.' },
   { group: 'tanks', name: 'mist', label: 'Mist', for: 'Tanks’ far mountains.' },
   { group: 'tanks', name: 'slate', label: 'Slate', for: 'Tanks’ near mountains.' },
-  { group: 'tanks', name: 'olive', label: 'Olive', for: 'The grass on top of Tanks’ ground.' },
+  { group: 'tanks', name: 'olive', label: 'Olive', for: 'The grass on top of Tanks’ ground, and the table under Solitaire, Spider, FreeCell and Pyramid.' },
   { group: 'tanks', name: 'orange', label: 'Orange', for: 'A layer of Tanks’ ground, under kraft.' },
   { group: 'tanks', name: 'rust', label: 'Rust', for: 'A layer of Tanks’ ground, under orange.' },
   { group: 'tanks', name: 'charcoal', label: 'Charcoal', for: 'Tanks’ deepest ground, which carries on below the map.' },
@@ -1331,7 +1453,7 @@ function pageHtml() {
     <section id="corners">
       <h2 class="ds-h2">Corners</h2>
       <p class="ds-p">Three corners, so pieces of a kind are cut alike, and fully round for dots and pills. A tab hanging from an edge is rounded on its free side only. Cards, dominoes and Mahjong tiles keep a corner that’s a share of their own width, so it grows and shrinks with them.</p>
-      <div class="ds-stage paper-paper"><div class="ds-pieces">
+      <div class="ds-stage ds-linen"><div class="ds-pieces">
         ${cornerPiece(CORNERS[0], 84, 40)}${cornerPiece(CORNERS[1], 168, 52)}${cornerPiece(CORNERS[2], 200, 110)}
         <div class="ds-piece"><div class="ds-row"><div class="ds-block" style="width:150px;height:44px;border-radius: var(--corner-round)"></div><div class="ds-block ds-dot" style="border-radius: var(--corner-round)"></div></div><span><b>Round</b> <span class="ds-code">--corner-round</span></span><span>Dots and pills</span></div>
         <div class="ds-piece"><div class="ds-block" style="width:84px;height:52px;border-radius: 0 0 var(--corner-l) var(--corner-l)"></div><span><b>A tab</b></span><span>Large, on its free side only</span></div>
@@ -1341,9 +1463,9 @@ function pageHtml() {
     <section id="heights">
       <h2 class="ds-h2">Heights and the shadow</h2>
       <p class="ds-p">Light comes from above, so shadows fall downward. A piece sits at one of five heights; only buttons stand up off the table, so you can tell what to tap. Boxes you type into are cut into the felt instead, so their shadow falls inside.</p>
-      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li><li><b>Cut line</b> (<span class="ds-code">--cut-line</span>): a line between two groups (under who’s here at the table, and over Under construction).</li></ul>
+      <ul class="ds-p ds-small">${HEIGHTS.map((h) => `<li><b>${h.name}</b> (<span class="ds-code">${h.token}</span>): ${h.for}</li>`).join('')}<li><b>Cut in</b> (<span class="ds-code">--cut-in</span>): boxes you type into.</li><li><b>Cut deep</b> (<span class="ds-code">--cut-deep</span>): a spot pressed into the cloth where something goes (Solitaire’s empty spots, the vote’s timer).</li><li><b>Cut line</b> (<span class="ds-code">--cut-line</span>): a line between two groups (under who’s here at the table, and over Under construction).</li></ul>
       <h3 class="ds-h3">On cream felt</h3>
-      ${heightsHtml('paper-paper')}
+      ${heightsHtml('ds-linen')}
       <h3 class="ds-h3">On the green card table</h3>
       ${heightsHtml('ds-baize')}
       <h3 class="ds-h3">The one shadow colour</h3>
@@ -1356,7 +1478,7 @@ function pageHtml() {
 
     <section id="pieces">
       <h2 class="ds-h2">Shared pieces</h2>
-      <p class="ds-p">Each piece with the classes and markup the site really uses. Under each: where it comes from, and what it measures. Where its markup lives only inside one screen’s code, it’s copied here and says so in ink: those aren’t shared pieces yet, and a copy can fall behind the real thing. Buttons and boxes are shown as on the way in (home, Start a table), the rest as at a table: a piece that doesn’t set its own text size takes the size of where it is.</p>
+      <p class="ds-p">Each piece with the classes and markup the site really uses. Under each: where it comes from, and what it measures. Where its markup lives only inside one screen’s code, it’s copied here and says so in ink: those aren’t shared pieces yet, and a copy can fall behind the real thing. Buttons and boxes are shown as on the way in (Join a friend, a table’s join page), the rest as at a table: a piece that doesn’t set its own text size takes the size of where it is.</p>
       ${groups}
     </section>
   </div></div></main>`;
@@ -1461,7 +1583,7 @@ const PHONE_PARTS: Part[] = [
   { label: 'Scores', sel: '.ht-scores-btn', text: [['Words', '']], corner: '' },
   { label: 'The line over the game', sel: '.ht-status', text: [['Words', '']] },
   { label: 'Mic tab, muted', sel: '#btn-mic', text: [['Words', '']], corner: '' },
-  { label: 'Messages and menu tabs', sel: '.bar-tab', corner: '' },
+  { label: 'Invite, Messages and menu tabs', sel: '.bar-tab', corner: '' },
   { label: 'Cards in the middle', sel: '.ht-trick .card', corner: '', skip: CARD_SKIP },
 ];
 

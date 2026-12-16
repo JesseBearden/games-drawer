@@ -54,7 +54,9 @@ export class RoomManager {
       return { ok: true, room };
     }
     if (req.game && !isOffered(req.game, onStaging)) return { ok: false, code: 'not-found', message: 'That game isn’t available right now.' };
-    return this.create(req.game, from);
+    // Start on a game's page: the table opens with nothing picked, and the game starts once you're
+    // at it, with the page's choices (server.ts, Room.startAlone).
+    return this.create(req.start ? undefined : req.game, from);
   }
 
   create(game?: GameId, from?: string): RoomLookup {

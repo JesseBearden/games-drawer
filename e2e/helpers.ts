@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { hasSetup, setupInGame, type GameId } from '../packages/shared/src/games';
+import { gameInfo, hasSetup, type GameId } from '../packages/shared/src/games';
 import { expect } from './fixtures';
 export { newPlayer } from './fixtures';
 
@@ -21,64 +21,111 @@ export function watchErrors(page: Page) {
   return errors;
 }
 
-/** Type a name on the start or join page (tapping Change first if a name is already shown). */
-export async function enterName(page: Page, form: 'start' | 'join', name: string) {
+/** Type a name on a table's join page (tapping Change first if a name is already shown). */
+export async function enterName(page: Page, form: 'join', name: string) {
   const change = page.locator(`[data-name-for="${form}"] [data-name-act="change"]`);
   if (await change.isVisible()) await change.click();
   await page.locator(`#${form}-name`).fill(name);
 }
 
 /**
- * Open a table from a game's own page (/dominoes), the way a person would: it opens on that game's
- * Game Setup, before anyone is ready. (Jigsaw's Game Setup is its own puzzle picker: its page opens
- * on that, in the game. Tanks has no Game Setup: its page opens on Game Choice with Tanks shown.
- * With no game, /start, Game Choice too.) Returns its code.
+ * A game's own page (`/hearts`), the way you land on it: yours alone, and no table on the server
+ * yet (DESIGN.md, You land at your own table). With no game, the landing.
  */
-export async function createTable(page: Page, name: string, game: GameId | null = 'jigsaw', mic: 'on' | 'off' = 'off') {
-  await page.goto(at(game ? `/${game}` : '/start'));
-  await enterName(page, 'start', name);
-  await page.getByRole('button', { name: `Start with mic ${mic}` }).click();
-  if (game && setupInGame(game)) await expect(page.locator('#game')).toHaveAttribute('data-view', game);
-  else {
-    await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
-    await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', game && hasSetup(game) ? 'setup' : 'choice');
+export async function openPage(page: Page, game: GameId | null) {
+  await page.goto(at(game ? `/${game}` : '/'));
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', game ? 'game' : 'landing');
+}
+
+/** Open Invite from wherever you are: the + Invite a friend tag on the page, or in the menu during a game. */
+export async function openInvite(page: Page) {
+  const tag = page.locator('[data-act="invite"]:visible').first();
+  if (!(await tag.count())) await page.locator('#btn-menu').click();
+  await page.locator('[data-act="invite"]:visible').first().click();
+  await expect(page.locator('#invite')).toBeVisible();
+}
+
+/**
+ * Invite: your name (asked only while you haven't chosen one: it opens the table on the server
+ * and takes the name), then the table's code from its box. Closes the sheet with Done.
+ */
+export async function tableCode(page: Page, name?: string) {
+  await openInvite(page);
+  const you = page.locator('#invite-you-name');
+  if (await you.isVisible()) {
+    await you.fill(name ?? 'Jesse');
+    await you.press('Enter');
   }
-  await expect(page).toHaveURL(/\/r\/[A-Z]{6}/);
-  return new URL(page.url()).pathname.slice('/r/'.length);
-}
-
-/** Say you're ready on Game Setup. */
-export async function ready(page: Page) {
-  await page.locator('.tb-go [data-act="ready"]').click();
-}
-
-/**
- * On Game Choice: tap a game's tile, then Play. Everyone at the table moves to its Game Setup
- * (or into the game: Tanks, and Jigsaw, whose Game Setup is its own puzzle picker).
- */
-export async function pickGame(page: Page, game: GameId) {
-  await page.locator(`.lobby-games [data-game="${game}"]`).click();
-  await expect(page.locator('.lobby-games .is-picked')).toHaveAttribute('data-game', game);
-  await page.locator('.tb-go [data-act="play"]').click();
-  if (hasSetup(game)) await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
-  else await expect(page.locator('#game')).toHaveAttribute('data-view', game);
-}
-
-/**
- * Start a table playing `game` on your own: open it, then say you're ready (Tanks: Play; Jigsaw is
- * open at once, on its puzzle picker). Returns its code.
- */
-export async function createRoom(page: Page, name: string, game: GameId = 'jigsaw', mic: 'on' | 'off' = 'off') {
-  const code = await createTable(page, name, game, mic);
-  if (hasSetup(game)) await ready(page);
-  else if (!setupInGame(game)) await page.locator('.tb-go [data-act="play"]').click();
-  await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+  const box = page.locator('#invite-code');
+  await expect(box).toHaveValue(/^[A-Z]{6}$/);
+  const code = await box.inputValue();
+  await page.locator('#invite-close').click();
+  await expect(page.locator('#invite')).toBeHidden();
   return code;
 }
 
 /**
- * Tap a button on the bar: the mic, Messages or the menu, or Invite and Help, which are in the
- * menu (user, 2026-11-25): it's opened first for those, the way a player would.
+ * Open a table for friends, the way a person would: a game's page (or with no game, the landing),
+ * then Invite with your name. You're still on that page, on your own. Returns the table's code.
+ */
+export async function createTable(page: Page, name: string, game: GameId | null = null) {
+  await openPage(page, game);
+  return tableCode(page, name);
+}
+
+/** On a game's page on your own: Start <game> (Jigsaw: Start puzzle), and you're in it. */
+export async function start(page: Page, game: GameId) {
+  await page.locator('.tb-go [data-act="start"]').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+}
+
+/**
+ * Say you're ready, on a game's page with the game picked for everyone. (Whoever pressed Play is
+ * ready already: then there's nothing to do.)
+ */
+export async function ready(page: Page) {
+  const go = page.locator('.tb-go [data-act="ready"], .tb-go [data-act="unready"]').first();
+  const playing = page.locator('#game:not([data-view="lobby"])');
+  // (Or the game has started already: everyone else was ready.)
+  await expect(go.or(playing)).toBeVisible();
+  if (await playing.isVisible()) return;
+  if ((await go.getAttribute('data-act')) === 'ready') await go.click();
+  await expect(page.locator('.tb-go [data-act="unready"]').or(page.locator(`#game:not([data-view="lobby"])`))).toBeVisible();
+}
+
+/**
+ * With friends here: go to the game's page (from the landing, its tile) and tap Play <game> with
+ * everyone: it's picked for the table, and you're ready (the countdown's going). Everyone at the
+ * table is brought to that page (DESIGN.md, A game picked for everyone). Tanks starts at once.
+ */
+export async function pickGame(page: Page, game: GameId) {
+  const lobby = page.locator('#lobby-view');
+  const here = async () => (await lobby.getAttribute('data-page')) === 'game' && (await page.locator('#lobby-view .gs-title').textContent()) === gameInfo(game).name;
+  if (!(await here())) {
+    if ((await lobby.getAttribute('data-page')) !== 'landing') await page.locator('#btn-back').click();
+    await expect(lobby).toHaveAttribute('data-page', 'landing');
+    await page.locator(`.lobby-games [data-game="${game}"]`).click();
+    await expect(lobby).toHaveAttribute('data-page', 'game');
+  }
+  await page.locator('.tb-go [data-act="play"]').click();
+  if (hasSetup(game)) await expect(lobby).toHaveAttribute('data-picked', '');
+  else await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+}
+
+/**
+ * Start a table playing `game` on your own, with your name (through Invite, so friends can come
+ * by its code): the game's page, Invite, then Start. Returns the table's code.
+ */
+export async function createRoom(page: Page, name: string, game: GameId = 'jigsaw') {
+  const code = await createTable(page, name, game);
+  await start(page, game);
+  return code;
+}
+
+/**
+ * Tap a button on the bar: the mic, Messages or the menu, or Help, which is in the menu (user,
+ * 2026-11-25): it's opened first for those, the way a player would.
  */
 export async function tapBar(page: Page, selector: string) {
   const btn = page.locator(selector);
@@ -94,11 +141,30 @@ export async function joinByInvite(page: Page, code: string, name: string, mic: 
   await expect(page.locator('#btn-menu')).toBeVisible();
 }
 
-/** Menu, then Switch game: back to the table's Game Choice. */
+/**
+ * The first friend to arrive at a table you were at on your own: "Samantha is here." asks about
+ * the mic, over whatever you're on. Not now, so the test carries on with the mic off.
+ */
+export async function notNow(page: Page) {
+  await expect(page.locator('#arrive')).toBeVisible();
+  await page.locator('#arrive-later').click();
+  await expect(page.locator('#arrive')).toBeHidden();
+}
+
+/**
+ * Menu, then Switch game. On your own it ends the game, and you're on its page; with friends it
+ * takes only you out of a running game, to the landing (DESIGN.md, Switching games by vote).
+ */
 export async function toLobby(page: Page) {
   await tapBar(page, '#btn-menu');
   await page.locator('#menu-lobby').click();
-  await expect(page.locator('#lobby-view[data-page="choice"] .lobby-games')).toBeVisible();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+}
+
+/** Open Messages (it starts closed, on computers too), if it isn't. */
+export async function openChat(page: Page) {
+  if (!(await page.locator('#chat-input').isVisible())) await tapBar(page, '#btn-chat');
+  await expect(page.locator('#chat-input')).toBeVisible();
 }
 
 export async function sendChat(page: Page, text: string) {

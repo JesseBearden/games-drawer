@@ -1,18 +1,9 @@
 import {
   cutPuzzle,
-  gridFor,
-  maxPieces,
   photoIdOf,
-  photoUploadUrl,
-  PHOTO_MAX_BYTES,
-  PHOTO_MAX_SIDE,
-  PHOTO_MIN_SIDE,
-  PIECE_COUNTS,
   pieceOutline,
   puzzleProgress,
   puzzleUntouched,
-  PUZZLE_IMAGES,
-  puzzleImage,
   TAB_REACH,
   keepGroupOnTable,
   tableBounds,
@@ -20,21 +11,14 @@ import {
   type Pt,
   type PuzzlePhase,
   type PuzzleState,
-  type PuzzleImage,
-  type PuzzleSummary,
-  type TablePhotoInfo,
 } from '@tank/shared';
 import { loupeZoom } from './loupe';
-import { getSession } from './net';
 import { colorCss, escapeHtml, light, named, shade } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
 import { GAME_RULES } from './gameRules';
-import { patchHtml } from './dom';
-import { fitHereNames } from './fitName';
-import { CHANGE_GAME_HTML, CUT_HTML, gameTitleHtml, hereHtml } from './lobby';
+import { forget, remember } from './jigsawPicker';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SAVES_KEY = 'gd.puzzles';
 /** Screen space the progress, toolbar and buttons cover: the table fits between them. */
 const HUD = { top: 54, bottom: 64, side: 6 };
 /**
@@ -108,29 +92,6 @@ interface PieceArt {
   sp: number;
 }
 
-interface Saved {
-  id: string;
-  at: number;
-}
-
-function loadSaved(): Saved[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(SAVES_KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((s) => typeof s?.id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function remember(id: string) {
-  try {
-    const list = [{ id, at: Date.now() }, ...loadSaved().filter((s) => s.id !== id)].slice(0, 30);
-    localStorage.setItem(SAVES_KEY, JSON.stringify(list));
-  } catch {
-    /* private mode: nothing to continue later */
-  }
-}
-
 function stored(key: string) {
   try {
     return localStorage.getItem(key);
@@ -144,138 +105,6 @@ function store(key: string, value: string) {
     localStorage.setItem(key, value);
   } catch {
     /* private mode: forgotten next time */
-  }
-}
-
-/** A rubbish bin, for taking a puzzle off your list. */
-const TRASH_ICON =
-  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>';
-
-function forget(ids: string[]) {
-  if (!ids.length) return;
-  try {
-    localStorage.setItem(SAVES_KEY, JSON.stringify(loadSaved().filter((s) => !ids.includes(s.id))));
-  } catch {
-    /* nothing stored */
-  }
-}
-
-/** A camera, for the "Your own photo" tile. */
-const CAMERA_ICON =
-  '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.6"/></svg>';
-
-/** What to tell you when your photo isn't used (photos.ts says why). */
-const PHOTO_REFUSED: Record<string, string> = {
-  blocked: 'That photo didn’t pass the family-friendly check. Try a different one.',
-  'too-small': 'That photo is too small for a puzzle. Try a bigger one.',
-  'too-big': 'That photo is too big. Try a different one.',
-  'not-image': 'That doesn’t look like a photo. Try a different one.',
-  busy: 'Lots of photos are being added right now. Try again in a little while.',
-  full: 'This table can’t take any more photos right now.',
-  'not-at-table': 'Only people at the table can add a photo.',
-  off: 'Adding your own photos is turned off right now.',
-  unavailable: 'Your photo couldn’t be checked just now. Try again in a minute.',
-};
-
-/** What's happening while your photo is added, in the photo panel. */
-const ADDING_WORDS = {
-  ready: 'Getting your photo ready…',
-  send: 'Sending your photo…',
-  check: 'Checking it’s family friendly…',
-} as const;
-type AddingStep = keyof typeof ADDING_WORDS;
-
-/**
- * How far along the bar is (percent). Getting the photo ready and the check can't be measured,
- * so the bar glides toward their marks (jigsaw.css); sending moves with what's really been sent,
- * the part that's slow on a slow connection.
- */
-const addingPercent = (step: AddingStep, sent: number) => (step === 'ready' ? 15 : step === 'send' ? 15 + Math.round(75 * sent) : 97);
-
-/** Cancel was pressed while your photo was being added. */
-const STOPPED = new Error('stopped');
-
-/**
- * Send your photo. XMLHttpRequest, not fetch: only it says how much has gone, in every browser
- * (Safari included). `sent` hears the share sent so far (0 to 1); `checking`, that it's all there
- * and being checked.
- */
-function sendPhoto(
-  url: string,
-  jpeg: Blob,
-  headers: Record<string, string>,
-  on: { sent(share: number): void; checking(): void },
-  signal: AbortSignal,
-): Promise<{ ok?: boolean; image?: string; reason?: string }> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(STOPPED);
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-    // A connection that stalls part-way gives up in the end, rather than leaving the bar stuck.
-    xhr.timeout = 120_000;
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && e.total > 0) on.sent(Math.min(1, e.loaded / e.total));
-    };
-    xhr.upload.onload = () => on.checking();
-    xhr.onload = () => {
-      let out: unknown = null;
-      try {
-        out = JSON.parse(xhr.responseText);
-      } catch {
-        /* not an answer from us */
-      }
-      resolve(out && typeof out === 'object' ? out : {});
-    };
-    xhr.onerror = xhr.ontimeout = () => reject(new Error('unavailable'));
-    xhr.onabort = () => reject(STOPPED);
-    signal.addEventListener(
-      'abort',
-      () => {
-        xhr.abort();
-        reject(STOPPED);
-      },
-      { once: true },
-    );
-    xhr.send(jpeg);
-  });
-}
-
-/**
- * Your photo, smaller (PHOTO_MAX_SIDE on its long side) and as a fresh JPEG: drawing it onto a
- * canvas keeps only the picture, so its location, camera and date stay on your device. Throws
- * 'not-image', 'too-small' or 'too-big' (PHOTO_REFUSED).
- */
-async function shrinkPhoto(file: File): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  let canvas: HTMLCanvasElement | null = null;
-  try {
-    const img = new Image();
-    img.src = url;
-    try {
-      await img.decode();
-    } catch {
-      throw new Error('not-image');
-    }
-    const k = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.round(img.naturalWidth * k);
-    const h = Math.round(img.naturalHeight * k);
-    if (Math.min(w, h) < PHOTO_MIN_SIDE) throw new Error('too-small');
-    canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const g = canvas.getContext('2d');
-    if (!g) throw new Error('unavailable');
-    g.drawImage(img, 0, 0, w, h);
-    for (const quality of [0.85, 0.7, 0.55]) {
-      const blob = await new Promise<Blob | null>((done) => canvas!.toBlob(done, 'image/jpeg', quality));
-      if (blob && blob.size <= PHOTO_MAX_BYTES) return blob;
-    }
-    throw new Error('too-big');
-  } finally {
-    URL.revokeObjectURL(url);
-    // (Emptied, not just dropped: up to 16 MB, and Safari is slow to give canvas memory back.)
-    if (canvas) canvas.width = canvas.height = 0;
   }
 }
 
@@ -313,29 +142,6 @@ export class JigsawTable implements View {
   private phase: PuzzlePhase = 'setup';
   private state: PuzzleState | null = null;
   private held = new Map<number, string>();
-  private saves: PuzzleSummary[] = [];
-  private pickImage = PUZZLE_IMAGES[0].id;
-  private pickCount: number = 100;
-  /** The pictures to choose from, in a new order each time the puzzle picker opens. */
-  private pictures: PuzzleImage[] = [];
-  /**
-   * The puzzle picker is built once each time it opens; after that, picking only moves the
-   * "picked" marks. Rebuilding it redrew every picture, which flashed on iPhones (Safari blanks
-   * and reloads each image; Chrome doesn't).
-   */
-  private setupBuilt = false;
-  private savesHtml = '';
-  /** Photos people at this table uploaded (only in memory, gone when the table closes). */
-  private photos: TablePhotoInfo[] = [];
-  /** Whether this table may upload photos at all. */
-  private photosOn = false;
-  /**
-   * Your photo while it's being added: the step it's at, the share sent, a small copy of it to
-   * show, and Cancel. Null when you aren't adding one.
-   */
-  private adding: { step: AddingStep; sent: number; preview: string | null; stop: AbortController } | null = null;
-  /** Why your last photo wasn't added: the photo panel says so until you try again or close it. */
-  private photoRefused: string | null = null;
 
   // The table.
   private canvas!: HTMLCanvasElement;
@@ -428,8 +234,7 @@ export class JigsawTable implements View {
   constructor(private shell: ShellApi) {
     this.el.hidden = false;
     this.el.innerHTML = `
-      <div class="pz-setup lobby-view" hidden></div>
-      <div class="pz-play" hidden>
+      <div class="pz-play">
         <canvas class="pz-canvas"></canvas>
         <div class="pz-cursors" aria-hidden="true"></div>
         <div class="pz-status"><b class="pz-pct">0%</b> <span class="pz-count"></span></div>
@@ -453,7 +258,6 @@ export class JigsawTable implements View {
     this.loupe = this.el.querySelector('.pz-loupe') as HTMLCanvasElement;
     this.loupeCtx = this.loupe.getContext('2d')!;
     this.el.addEventListener('click', this.onClick);
-    this.el.addEventListener('change', this.onChange);
     this.canvas.addEventListener('pointerdown', this.onDown);
     this.canvas.addEventListener('pointermove', this.onMove);
     this.canvas.addEventListener('pointerup', this.onUp);
@@ -567,29 +371,12 @@ export class JigsawTable implements View {
         this.cursors.set(m.by, { x: m.x, y: m.y, at: performance.now() });
         this.scheduleCursors();
         return;
-      case 'pz-saves': {
-        // Puzzles that no longer exist (nothing placed, or not played for 30 days) leave the list,
-        // and so do finished ones: there's nothing left to continue.
-        const drop = [...m.gone, ...m.saves.filter((s) => s.done).map((s) => s.id)];
-        forget(drop);
-        const gone = new Set(drop);
-        this.saves = (m.saves.length ? m.saves : this.saves).filter((s) => !gone.has(s.id));
-        if (this.phase === 'setup') this.renderSaves();
-        return;
-      }
-      case 'pz-photos':
-        this.photos = m.photos;
-        this.photosOn = m.on;
-        if (this.setupBuilt) {
-          this.renderPhotos();
-          this.renderPicks();
-        }
-        return;
+      // (The puzzle picker is on Jigsaw's page now, between games: jigsawPicker.ts. Its saves and
+      // photos come to the page, and these are let be.)
     }
   }
 
   onMembers() {
-    if (this.setupBuilt) this.renderHere();
     // Pointers are page elements; the table itself only shows people in held pieces' outlines.
     const members = this.shell.members();
     const colors = [...this.held.values()].map((by) => members.find((m) => m.id === by)?.color ?? 0).join();
@@ -608,13 +395,6 @@ export class JigsawTable implements View {
     }
     this.speaking = aliases;
     this.scheduleCursors();
-    // The picker's name tags ripple while their people talk, as on every Game Setup.
-    for (const li of this.el.querySelectorAll<HTMLElement>('.pz-here [data-alias]')) li.classList.toggle('is-talking', aliases.has(li.dataset.alias!));
-  }
-
-  /** Your mic went on or off: the mark on your name tag says so. */
-  onVoiceChanged() {
-    if (this.setupBuilt) this.renderHere();
   }
 
   resize() {
@@ -624,233 +404,23 @@ export class JigsawTable implements View {
   // ------------------------------------------------------------------ screens
 
   private show() {
-    const setup = this.el.querySelector('.pz-setup') as HTMLElement;
-    const play = this.el.querySelector('.pz-play') as HTMLElement;
-    setup.hidden = this.phase !== 'setup';
-    play.hidden = this.phase === 'setup';
     this.boxes = null;
     this.el.dataset.phase = this.phase;
-    if (this.phase === 'setup') {
-      // Opening the puzzle picker deals the pictures out in a new order (see setupBuilt).
-      if (!this.setupBuilt) this.renderSetup(true);
-      const ids = loadSaved().map((s) => s.id);
-      if (ids.length) this.shell.sendGame({ t: 'pz-saves', ids });
+    if (!this.state) {
+      // A puzzle on its way (a saved one being read as the game starts): the table waits, saying so.
+      this.artFor = '';
+      clearTimeout(this.artRetry);
+      this.freeArt();
+      const loading = this.el.querySelector('.pz-loading') as HTMLElement;
+      loading.textContent = 'Cutting pieces…';
+      loading.hidden = false;
+      this.renderDone();
+      this.invalidate();
       return;
     }
-    this.setupBuilt = false;
     void this.prepareArt();
     this.updateStatus();
     this.renderDone();
-  }
-
-  /**
-   * Build the puzzle picker, Jigsaw's Game Setup (user, 2026-12-06: "The 'Game Setup' page should
-   * be the page where you pick the puzzle"), laid out like every Game Setup (lobby.ts): the game's
-   * heading, who's here with Invite, Continue a puzzle, how many pieces, the pictures, what you'd
-   * get, Change game, and the strip with Start puzzle, which starts it for everyone. No I'm ready:
-   * "The puzzle doesn't need everyone to say ready as it kind of just flows". Browsing is yours
-   * alone, as on Game Choice. `shuffle` deals the pictures out in a new order.
-   */
-  private renderSetup(shuffle = false) {
-    if (shuffle || !this.pictures.length) this.shuffleImages();
-    let html = `<div class="lobby-paper pz-setup-paper">${gameTitleHtml('jigsaw')}<div class="pz-here"></div>${CUT_HTML}<div class="pz-saves-box"></div>`;
-    html += '<section class="pz-part"><h2 class="pc-h3">How many pieces?</h2><div class="pz-counts">';
-    for (const n of PIECE_COUNTS) html += `<button type="button" class="pz-btn" data-count="${n}">${n}</button>`;
-    html += '</div></section><section class="pz-part"><h2 class="pc-h3">Choose a puzzle</h2>';
-    // What happens to your own photo, before you pick one (the tile opens it); then how adding it
-    // is going, or why it wasn't added (renderPhotoNote).
-    html +=
-      '<div class="pz-photo-note" hidden><div class="pz-photo-about"><p><b>Use your own photo.</b> Only the people at this table see it, and it’s deleted when the table closes, so this puzzle can’t be continued another day.</p>' +
-      '<p>It’s checked automatically first: photos that aren’t family friendly are turned away.</p></div>' +
-      `<div class="pz-photo-work" hidden><span class="pz-photo-thumb">${CAMERA_ICON}<img alt="" hidden /></span>` +
-      '<div class="pz-photo-what"><p class="pz-photo-step" role="status"></p>' +
-      '<div class="pz-photo-bar" role="progressbar" aria-label="Adding your photo" aria-valuemin="0" aria-valuemax="100"><span></span></div></div></div>' +
-      '<p class="pz-photo-refused" role="alert" hidden></p>' +
-      '<div class="pz-photo-actions"><label class="pc-btn pc-btn-main pz-photo-choose"><span>Choose a photo</span><input type="file" accept="image/*" class="pz-photo-file" hidden /></label>' +
-      '<button type="button" class="pc-btn pc-btn-plain" data-pz="photo-cancel">Not now</button>' +
-      '<button type="button" class="pc-btn pc-btn-plain" data-pz="photo-stop" hidden>Cancel</button></div></div>';
-    html += '<div class="pz-images"><div class="pz-own"></div>';
-    for (const i of this.pictures) {
-      html += `<button type="button" class="pz-image" data-image="${i.id}"><img src="${i.thumb}" alt="" loading="lazy" /><span>${escapeHtml(i.title)}</span></button>`;
-    }
-    html += '</div></section><div class="pz-about"><p class="pz-grid"></p><p class="pc-small pz-credit"></p></div>';
-    html += CHANGE_GAME_HTML;
-    // The same strip as every Game Setup's, held at the bottom: the game, and Start puzzle.
-    html += '<div class="tb-go"><p><span class="tb-next">Jigsaw</span></p><button type="button" class="pc-btn pc-btn-main pc-btn-big pz-start" data-pz="start">Start puzzle</button></div></div>';
-    const setup = this.el.querySelector('.pz-setup') as HTMLElement;
-    setup.innerHTML = html;
-    // (Opened again after a puzzle: from its top, as a page.)
-    setup.scrollTop = 0;
-    this.setupBuilt = true;
-    this.savesHtml = '';
-    this.renderHere();
-    this.renderSaves();
-    this.renderPhotos();
-    this.renderPhotoNote();
-    this.renderPicks();
-  }
-
-  /**
-   * The table's own photos, first in the grid, after the "Your own photo" tile. Tiles are added
-   * and removed one by one (rebuilding them all made pictures blink on iPhones).
-   */
-  private renderPhotos() {
-    const own = this.el.querySelector<HTMLElement>('.pz-own');
-    if (!own) return;
-    let tile = own.querySelector<HTMLButtonElement>('.pz-upload');
-    if (this.photosOn && !tile) {
-      own.insertAdjacentHTML('afterbegin', `<button type="button" class="pz-image pz-upload" data-pz="photo"><span class="pz-upload-art">${CAMERA_ICON}</span><span class="pz-upload-label"></span></button>`);
-      tile = own.querySelector<HTMLButtonElement>('.pz-upload');
-    }
-    if (!this.photosOn) tile?.remove();
-    if (tile) {
-      tile.disabled = !!this.adding;
-      tile.querySelector('.pz-upload-label')!.textContent = this.adding ? 'Adding…' : 'Your photo';
-    }
-    const want = new Set(this.photos.map((p) => p.image));
-    for (const b of own.querySelectorAll<HTMLElement>('[data-image]')) if (!want.has(b.dataset.image!)) b.remove();
-    const have = new Set([...own.querySelectorAll<HTMLElement>('[data-image]')].map((b) => b.dataset.image));
-    for (const p of this.photos) {
-      if (have.has(p.image)) continue;
-      // Newest first, right after the tile.
-      const html = `<button type="button" class="pz-image" data-image="${escapeHtml(p.image)}"><img src="${escapeHtml(p.url)}" alt="" /><span>${escapeHtml(p.title)}</span></button>`;
-      if (tile) tile.insertAdjacentHTML('afterend', html);
-      else own.insertAdjacentHTML('afterbegin', html);
-    }
-  }
-
-  /**
-   * The photo panel: what happens to your photo, before you choose one; while it's being added,
-   * the photo with what's happening and a bar (and Cancel); if it's turned away, why.
-   */
-  private renderPhotoNote() {
-    const note = this.el.querySelector<HTMLElement>('.pz-photo-note');
-    if (!note) return;
-    const q = <T extends HTMLElement = HTMLElement>(sel: string) => note.querySelector<T>(sel)!;
-    const a = this.adding;
-    const refused = a ? null : this.photoRefused;
-    const work = q('.pz-photo-work');
-    const fresh = !!a && (note.hidden || work.hidden);
-    if (a) note.hidden = false;
-    q('.pz-photo-about').hidden = !!a || !!refused;
-    work.hidden = !a;
-    const why = q('.pz-photo-refused');
-    why.hidden = !refused;
-    why.textContent = refused ?? '';
-    q('.pz-photo-choose').hidden = !!a;
-    q('.pz-photo-choose span').textContent = refused ? 'Try another photo' : 'Choose a photo';
-    q('[data-pz="photo-cancel"]').hidden = !!a;
-    q('[data-pz="photo-stop"]').hidden = !a;
-    if (!a) return;
-    q('.pz-photo-step').textContent = ADDING_WORDS[a.step];
-    const img = q<HTMLImageElement>('.pz-photo-thumb img');
-    if (a.preview && img.getAttribute('src') !== a.preview) img.src = a.preview;
-    img.hidden = !a.preview;
-    const bar = q('.pz-photo-bar');
-    const fill = q('.pz-photo-bar span');
-    const percent = addingPercent(a.step, a.sent);
-    if (fresh) {
-      // From empty, not from where the last photo's bar was left.
-      fill.style.transition = 'none';
-      fill.style.width = '0%';
-      void fill.offsetWidth;
-      fill.style.transition = '';
-    }
-    bar.dataset.step = a.step;
-    bar.setAttribute('aria-valuenow', String(percent));
-    fill.style.width = `${percent}%`;
-  }
-
-  /** The picture that's picked (a photo of the table's, or one of the site's), with its credit line. */
-  private picked(): { id: string; title: string; width: number; height: number; credit: string } {
-    const photo = this.photos.find((p) => p.image === this.pickImage);
-    if (photo) return { id: photo.image, title: photo.title, width: photo.width, height: photo.height, credit: 'Only people at this table see this photo' };
-    return this.pictures.find((i) => i.id === this.pickImage) ?? this.pictures[0] ?? PUZZLE_IMAGES[0];
-  }
-
-  /** The pictures in a new order with the first one picked, so different ones are up top each time. */
-  private shuffleImages() {
-    const list = [...PUZZLE_IMAGES];
-    for (let i = list.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [list[i], list[j]] = [list[j], list[i]];
-    }
-    this.pictures = list;
-    this.pickImage = list[0].id;
-  }
-
-  /** Who's here on the picker: the same name tags and Invite as on every Game Setup. */
-  private renderHere() {
-    const here = this.el.querySelector<HTMLElement>('.pz-here');
-    if (!here) return;
-    const s = this.shell;
-    if (patchHtml(here, hereHtml(s.members(), s.alias, this.speaking, (alias) => s.voice.micOf(alias)))) fitHereNames(here);
-  }
-
-  /** "Continue a puzzle", above the rest: people coming back want their puzzle first. */
-  private renderSaves() {
-    const box = this.el.querySelector<HTMLElement>('.pz-saves-box');
-    if (!box) return;
-    let html = '';
-    if (this.saves.length) {
-      html += '<section class="pz-part"><h2 class="pc-h3">Continue a puzzle</h2><ul class="pz-saves">';
-      for (const s of [...this.saves].sort((a, b) => b.updatedAt - a.updatedAt)) {
-        const when = new Date(s.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' });
-        // Each part kept together (no-break spaces), so a narrow row breaks only between them.
-        const about = [`${s.pieces} pieces`, `${Math.round(s.progress * 100)}% done`, when].map((p) => p.replace(/ /g, ' ')).join(' · ');
-        html += `<li><img src="${escapeHtml(puzzleImage(s.image)?.thumb ?? s.imageFile)}" alt="" loading="lazy" /><span><b>${escapeHtml(puzzleImage(s.image)?.title ?? s.title)}</b><small>${escapeHtml(about)}</small></span><button type="button" class="pc-btn pc-btn-plain" data-resume="${s.id}">Continue</button><button type="button" class="pc-btn pc-btn-alert pz-forget" data-forget="${s.id}" aria-label="Remove ${escapeHtml(s.title)} from your list" title="Remove from your list">${TRASH_ICON}</button></li>`;
-      }
-      html += '</ul></section>';
-    }
-    // Redrawn only when the list really changed (the same flash as above).
-    if (html === this.savesHtml) return;
-    this.savesHtml = html;
-    box.innerHTML = html;
-  }
-
-  /** The size to start: the one picked, or the picked picture's most if that's fewer. */
-  private count() {
-    const img = this.picked();
-    return Math.min(this.pickCount, maxPieces(img.width, img.height));
-  }
-
-  /** Mark the picked picture and size, and say what you'd get, without rebuilding anything. */
-  private renderPicks() {
-    const card = this.el.querySelector<HTMLElement>('.pz-setup-paper');
-    if (!card) return;
-    const img = this.picked();
-    for (const b of card.querySelectorAll<HTMLElement>('[data-image]')) b.classList.toggle('picked', b.dataset.image === img.id);
-    // A smaller picture offers fewer pieces: bigger sizes are greyed out, and a size you picked
-    // that's too big for it comes down to its most (and comes back with a bigger picture).
-    const most = maxPieces(img.width, img.height);
-    const count = this.count();
-    for (const b of card.querySelectorAll<HTMLButtonElement>('[data-count]')) {
-      const n = Number(b.dataset.count);
-      const g = gridFor(img.width, img.height, n);
-      b.disabled = n > most;
-      b.classList.toggle('picked', n === count);
-      b.title = n > most ? `This picture is too small for ${n} pieces` : `${g.cols * g.rows} pieces`;
-    }
-    // The grid has to fit the picture, so the real count is close to the one picked.
-    const grid = gridFor(img.width, img.height, count);
-    const cap = most < PIECE_COUNTS[PIECE_COUNTS.length - 1] ? ` This picture is big enough for up to ${most}.` : '';
-    card.querySelector('.pz-grid')!.innerHTML = `<b>${escapeHtml(img.title)}</b>: ${grid.cols * grid.rows} pieces, ${grid.cols} across and ${grid.rows} down.${cap}`;
-    card.querySelector('.pz-credit')!.textContent = `Anyone at the table can pick. ${img.credit}.`;
-  }
-
-  /**
-   * Take a puzzle off your "Continue" list. Only yours: friends who worked on it keep it (and
-   * the save is deleted for good once nobody has played it for 30 days).
-   */
-  private forgetSave(id: string) {
-    const s = this.saves.find((x) => x.id === id);
-    if (s && s.progress > 0) {
-      const pct = Math.round(s.progress * 100);
-      if (!confirm(`Take “${s.title}” (${s.pieces} pieces, ${pct}% done) off your list? Friends who worked on it can still continue it.`)) return;
-    }
-    forget([id]);
-    this.saves = this.saves.filter((x) => x.id !== id);
-    this.renderSaves();
   }
 
   private updateStatus() {
@@ -903,7 +473,7 @@ export class JigsawTable implements View {
       }, wait);
       return;
     }
-    if (this.artFor !== key) return;
+    if (this.artFor !== key || this.state !== s) return;
     this.img = img;
     (this.el.querySelector('.pz-preview') as HTMLImageElement).src = s.imageFile;
     const cut = cutPuzzle(s.cols, s.rows, s.seed);
@@ -1128,7 +698,9 @@ export class JigsawTable implements View {
 
   /** The zoom that shows the whole table between the status tag and the tools. */
   private fitScale() {
-    const s = this.state!;
+    const s = this.state;
+    // (No puzzle out: put away while its picture was still loading, say.)
+    if (!s) return this.lastFit || 1;
     const b = tableBounds(s.width, s.height, s.cols, s.rows);
     const hud = this.hud();
     const w = Math.max(1, this.canvas.clientWidth - hud.side * 2);
@@ -1141,8 +713,9 @@ export class JigsawTable implements View {
    * 220 pixels across (or 3x the whole-table view, for puzzles with big pieces).
    */
   private zoomRange() {
-    const s = this.state!;
+    const s = this.state;
     const fit = this.fitScale();
+    if (!s) return { min: fit, max: fit };
     this.lastFit = fit;
     const short = Math.min(s.width / s.cols, s.height / s.rows);
     return { min: fit * 0.85, max: Math.max(fit * 3, 220 / short) };
@@ -1950,126 +1523,11 @@ export class JigsawTable implements View {
     this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
   };
 
-  /** A photo of your own was chosen. */
-  private onChange = (e: Event) => {
-    const input = e.target as HTMLInputElement;
-    if (!input.classList?.contains('pz-photo-file')) return;
-    const file = input.files?.[0];
-    input.value = '';
-    if (file) void this.uploadPhoto(file);
-  };
-
-  /**
-   * Shrink your photo here (which also leaves its location and camera details behind), send it
-   * to be checked, and pick it once it's in. Everyone at the table gets it in their picker. The
-   * photo panel shows how it's going the whole time (renderPhotoNote).
-   */
-  private async uploadPhoto(file: File) {
-    if (this.adding) return;
-    const adding: NonNullable<JigsawTable['adding']> = { step: 'ready', sent: 0, preview: null, stop: new AbortController() };
-    this.adding = adding;
-    this.photoRefused = null;
-    this.renderPhotos();
-    this.renderPhotoNote();
-    const update = () => {
-      if (this.adding === adding) this.renderPhotoNote();
-    };
-    const stopped = new Promise<never>((_, reject) => adding.stop.signal.addEventListener('abort', () => reject(STOPPED), { once: true }));
-    let reason = 'unavailable';
-    let added = false;
-    try {
-      const began = performance.now();
-      // Getting it ready can't be cut short, but Cancel needn't wait for it.
-      const jpeg = await Promise.race([shrinkPhoto(file), stopped]);
-      const readyMs = Math.round(performance.now() - began);
-      adding.preview = URL.createObjectURL(jpeg);
-      adding.step = 'send';
-      update();
-      const out = await sendPhoto(
-        photoUploadUrl(this.shell.roomCode),
-        jpeg,
-        { 'content-type': 'image/jpeg', 'x-gd-session': getSession() ?? '', 'x-gd-ready-ms': String(readyMs) },
-        {
-          sent: (share) => {
-            adding.sent = share;
-            update();
-          },
-          checking: () => {
-            adding.step = 'check';
-            update();
-          },
-        },
-        adding.stop.signal,
-      );
-      if (out.ok && out.image) {
-        this.pickImage = out.image;
-        added = true;
-        reason = '';
-      } else reason = out.reason ?? reason;
-    } catch (err) {
-      if (err === STOPPED) reason = '';
-      else if (err instanceof Error && err.message in PHOTO_REFUSED) reason = err.message;
-    } finally {
-      if (adding.preview) URL.revokeObjectURL(adding.preview);
-      this.adding = null;
-    }
-    this.photoRefused = reason ? (PHOTO_REFUSED[reason] ?? PHOTO_REFUSED.unavailable) : null;
-    if (this.setupBuilt) {
-      // Added: the panel goes, and the photo is picked in the grid. Turned away: the panel says
-      // why. Cancelled: it's back to choosing one.
-      const note = this.el.querySelector<HTMLElement>('.pz-photo-note');
-      if (note) note.hidden = added;
-      this.renderPhotos();
-      this.renderPicks();
-      this.renderPhotoNote();
-    } else if (this.photoRefused) {
-      // The puzzle began meanwhile, and the panel isn't on screen.
-      this.shell.toast(this.photoRefused);
-      this.photoRefused = null;
-    }
-  }
-
   private onClick = (e: Event) => {
     const t = e.target as HTMLElement;
-    const pickImage = t.closest<HTMLElement>('[data-image]')?.dataset.image;
-    if (pickImage) {
-      this.pickImage = pickImage;
-      this.renderPicks();
-      return;
-    }
-    const count = t.closest<HTMLElement>('[data-count]')?.dataset.count;
-    if (count) {
-      this.pickCount = Number(count);
-      this.renderPicks();
-      return;
-    }
-    const resume = t.closest<HTMLElement>('[data-resume]')?.dataset.resume;
-    if (resume) return this.shell.sendGame({ t: 'pz-resume', id: resume });
-    // Invite and Change game, as on every Game Setup (Change game: everyone back to Game Choice).
-    const tableAct = t.closest<HTMLElement>('.pz-setup [data-act]')?.dataset.act;
-    if (tableAct === 'invite') return this.shell.share();
-    if (tableAct === 'change') return this.shell.toLobby();
-    const drop = t.closest<HTMLElement>('[data-forget]')?.dataset.forget;
-    if (drop) return this.forgetSave(drop);
     const act = t.closest<HTMLElement>('[data-pz]')?.dataset.pz;
     const r = this.canvas.getBoundingClientRect();
     switch (act) {
-      case 'start':
-        return this.shell.sendGame({ t: 'pz-new', image: this.picked().id, pieces: this.count() });
-      case 'photo':
-      case 'photo-cancel': {
-        const note = this.el.querySelector<HTMLElement>('.pz-photo-note');
-        if (note) note.hidden = act === 'photo-cancel' || !note.hidden;
-        // Closed: it starts from the beginning next time.
-        if (note?.hidden && this.photoRefused) {
-          this.photoRefused = null;
-          this.renderPhotoNote();
-        }
-        return;
-      }
-      case 'photo-stop':
-        this.adding?.stop.abort();
-        return;
       case 'picture': {
         const img = this.el.querySelector('.pz-preview') as HTMLElement;
         img.hidden = !img.hidden;
@@ -2112,8 +1570,9 @@ export class JigsawTable implements View {
   }
 
   /**
-   * Put this puzzle away (it's saved) and go back to picking one. With no piece moved yet (and not
-   * a photo) it just goes, without asking: there's nothing to lose (user, 2026-12-06: "I actually
+   * Put this puzzle away (it's saved) and go back to picking one, on Jigsaw's page, everyone
+   * together (the server takes the table there). With no piece moved yet (and not a photo) it just
+   * goes, without asking: there's nothing to lose (user, 2026-12-06: "I actually
    * don't think we need a dialog for this. Just put it away."). Pieces moved but not joined are
    * work too, so that asks and is saved.
    */
@@ -2158,7 +1617,6 @@ export class JigsawTable implements View {
     this.stopEdgeScroll();
     this.observer.disconnect();
     this.el.removeEventListener('click', this.onClick);
-    this.el.removeEventListener('change', this.onChange);
     this.el.hidden = true;
     this.el.innerHTML = '';
   }

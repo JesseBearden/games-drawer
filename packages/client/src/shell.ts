@@ -1,7 +1,7 @@
-import { CHAT_FILTER_LABELS, cleanName, CONTACT_NOTE, GAME_NAMES, gameInfo, MAX_CHAT_LENGTH, type ChatFilterMode, type ChatMessage, type GameId, type GameServerMessage, type MemberInfo, type ServerMessage, type TableSetup, type VoicePeer } from '@tank/shared';
+import { CHAT_FILTER_LABELS, choosesPlayers, cleanName, CONTACT_NOTE, defaultPlayers, fewestPlayers, GAME_NAMES, gameInfo, MAX_CHAT_LENGTH, PROTOCOL_VERSION, SEAT_COUNT, seatsInPlay, type ChatFilterMode, type ChatMessage, type ClientMessage, type GameChoices, type GameId, type GameServerMessage, type GameVote, type MemberInfo, type ServerMessage, type SwapAsk, type TablePhotoInfo, type TableSetup, type VoicePeer, VOTE_MS } from '@tank/shared';
 import { SOUND_NAMES, type PlayOptions, type Sfx, type SoundName } from './audio';
 import { fetchGameView, gameViewNow } from './gameViews';
-import { inviteTagHtml, LobbyView, memberTagHtml } from './lobby';
+import { defaultChoices, inviteTagHtml, LobbyView, memberTagHtml, YOU } from './lobby';
 import { PING_MS, type Net } from './net';
 import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
@@ -15,6 +15,72 @@ import { moveFocus, type Gamepads, type PadButton, type PadPress } from './gamep
 import { problems } from './problems';
 
 type Welcome = Extract<ServerMessage, { t: 'welcome' }>;
+
+/**
+ * What the shell asks of the page around it (main.ts): opening a table on the server, leaving
+ * one, and the browser's address and history.
+ */
+export interface ShellHooks {
+  /**
+   * Open a table on the server (Start, with the game to start; Invite, with null). Until it's
+   * open the shell is a table of one on this page alone: nothing is sent anywhere.
+   */
+  open(start: { game: GameId; choices: GameChoices } | null): void;
+  /** Leave the table (Leave table, or Back's answer): back to the landing, on your own. */
+  leave(): void;
+  /** Go to a page between games (null: the landing), as a step in the browser's history. */
+  goTo(page: GameId | null): void;
+  /** The address for what's on screen now, put in place of the current one (no new step). */
+  address(path: string): void;
+  /** A game or a pick began or ended: Back's extra step goes on or comes off. */
+  held(held: boolean): void;
+  /** Your name is one the page made up, not one you chose. */
+  madeUp(): boolean;
+}
+
+/**
+ * A table of one, on this page alone (the way in, user 2026-12-14): the landing and the game pages
+ * work before anything is sent to the server. Start or Invite opens the real table (ShellHooks.open)
+ * and its welcome takes this one's place (RoomApp.attach), with nothing on screen jumping.
+ */
+export function localWelcome(name: string): Welcome {
+  return {
+    t: 'welcome',
+    v: PROTOCOL_VERSION,
+    session: '',
+    name,
+    reclaimed: false,
+    alias: 'me',
+    voice: { enabled: false, iceServers: [] },
+    room: { code: '', kind: 'private' },
+    game: null,
+    members: [{ id: 'me', name, color: 0, connected: true }],
+    chat: [],
+    chatFilter: 'hide',
+    // (You have the first seat, as at any table.)
+    table: { pick: null, seats: ['me', null, null, null], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } },
+  };
+}
+
+/** A copy of a game's message with your made-up name as "You" (only copied where it's there). */
+function renamed<T>(v: T, from: string): T {
+  if (typeof v === 'string') return (v === from ? YOU : v) as T;
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < v.length; i++) {
+      const x = renamed(v[i], from);
+      if (x !== v[i]) (out ??= v.slice())[i] = x;
+    }
+    return (out ?? v) as T;
+  }
+  let out: Record<string, unknown> | null = null;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    const y = renamed(x, from);
+    if (y !== x) (out ??= { ...(v as Record<string, unknown>) })[k] = y;
+  }
+  return (out ?? v) as T;
+}
 
 /**
  * How you came in: with the mic on or off. With it on, the mic was already asked for during the
@@ -33,10 +99,14 @@ export interface EntryChoice extends AsItWas {
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** The sheets that can open over the table (one at a time). */
-const SHEETS = ['menu', 'invite', 'mic-help', 'help', 'home-help', 'idle', 'leave'] as const;
-/** The sheets a game pauses under: the menu, and Back's "Leave the table?". */
-const PAUSES: readonly Sheet[] = ['menu', 'leave'];
+/**
+ * The sheets that can open over the table (one at a time, but for Your name over the menu: user,
+ * 2026-12-15). Your name first, so it counts as the one on top. (Jigsaw's All pictures is its
+ * page's: jigsawPicker.ts fills it.)
+ */
+const SHEETS = ['name', 'menu', 'invite', 'mic-help', 'help', 'home-help', 'idle', 'leave', 'arrive', 'vote', 'swap', 'pictures'] as const;
+/** The sheets a game pauses under: the menu (and Your name, over it), and Back's "Leave the table?". */
+const PAUSES: readonly Sheet[] = ['name', 'menu', 'leave'];
 /** Tell the server we're still here at most this often (more often while it's warning us). */
 const ACTIVE_EVERY_MS = 60_000;
 type Sheet = (typeof SHEETS)[number];
@@ -73,11 +143,21 @@ export class RoomApp {
   private membersList: MemberInfo[];
   /** Between games: what's picked, who sits where, who's ready. */
   private tableState: TableSetup;
-  /**
-   * The game you're looking at on Game Choice (ShellApi.shownGame): Jigsaw to begin with, or the
-   * game whose page you came from, then the last one played.
-   */
-  private shownGame: GameId;
+  /** The page between games (ShellApi.page): null for the landing, or a game's own page. */
+  private page: GameId | null;
+  /** Your choices on each game's page, while this page is open (never kept or sent until Start). */
+  private choices = new Map<GameId, GameChoices>();
+  /** Start or Invite was pressed on a table of one, and the real table is on its way. */
+  private opening = false;
+  /** Someone else has been at this table: the mic, Messages and the menu stay from then on. */
+  private friendsSeen = false;
+  /** Where a game that ends goes: the landing (Switch game), or its page (ending it on your own). */
+  private afterGame: GameId | null = null;
+  /** Which question the "leave" sheet is asking. */
+  private asks: 'leave' | 'end' = 'leave';
+  /** End game was pressed: the sheet closes without counting as staying. */
+  private ending = false;
+  private wasHeld = false;
   private chatOpen: boolean;
   /** You opened or closed Messages yourself: it's left as you put it. */
   private chatChosen = false;
@@ -89,10 +169,48 @@ export class RoomApp {
   private liveChat = false;
   /** Every message put in Messages here, so a reconnect adds only what was missed. */
   private chatSeen = new Set<string>();
-  private pingTimer: number;
+  private pingTimer: number | undefined;
   private speaking = new Set<string>();
   /** Waiting for the server to make an invite link (given its 'invite' message). */
   private inviteWaiting: ((answer: { token: string; for: string | null }) => void) | null = null;
+  /** Waiting for the server to take (or turn down) the name typed in Invite (its 'name' message). */
+  private nameWaiting: ((answer: { name: string; refused?: true; wait?: true }) => void) | null = null;
+  /** Waiting for the real table to open (Invite on a table of one): true once it has, false if it couldn't. */
+  private openWaiters: ((opened: boolean) => void)[] = [];
+  /** Photos people at this table added for a jigsaw, and whether adding them is on (the server says). */
+  private tablePhotos: { on: boolean; photos: TablePhotoInfo[] } = { on: false, photos: [] };
+  /**
+   * The first friend to arrive, waiting for the sheet that's open to close before "Samantha is
+   * here." shows (a question you're in the middle of isn't swept away).
+   */
+  private arrivalWaiting: string | null = null;
+  /** Others arriving while it's up (or waiting): their notes pop up once it closes, not behind it. */
+  private arrivalNotes: string[] = [];
+  /**
+   * You stepped out of the running game to look at the others (Switch game with friends, user
+   * 2026-12-14): the game goes on (`gameId`), and the pages show, with Back to <game> on them.
+   */
+  private out = false;
+  /** A vote to switch games, while one runs, and when its time is up on this page's clock. */
+  private voteNow: GameVote | null = null;
+  private voteEndsAt = 0;
+  private voteTimer: number | undefined;
+  /** This vote's sheet has been shown: once answered or closed, it doesn't come back. */
+  private voteShown = false;
+  /** After most wanted to keep playing: when you may propose again (performance.now()), or 0. */
+  private proposeAgainAt = 0;
+  /** That wait is from a vote of yours that kept the game (not a proposal turned down as too many). */
+  private proposeAgainKept = true;
+  /** An ask to swap seats you're in, asking or asked (user, 2026-12-15), or null. */
+  private swapNow: SwapAsk | null = null;
+  /** Who you've just agreed to swap seats with (either of you asking): the table's next seats say if it happened. */
+  private swappingWith: string | null = null;
+  /** The Your name sheet opened over the menu: closing it goes back there. */
+  private nameOverMenu = false;
+  /** Your name is on its way to the table from the Your name sheet. */
+  private nameSaving = false;
+  /** The name Invite sent last, and whether the table took it: leaving the box, then Send, sends it once. */
+  private youSending: { name: string; done: Promise<boolean> } | null = null;
   /** Players you muted in this room (alias -> name): their chat is hidden and voice silenced. */
   private mutedPlayers = new Map<string, string>();
   private cleanups: (() => void)[] = [];
@@ -112,12 +230,14 @@ export class RoomApp {
 
   constructor(
     welcome: Welcome,
-    private net: Net,
+    /** The table on the server, or null for a table of one on this page (localWelcome). */
+    private net: Net | null,
     private sfx: Sfx,
     private device: Device,
-    private onLeave: () => void,
+    private hooks: ShellHooks,
     private pads: Gamepads | null,
     private entry: EntryChoice,
+    page: GameId | null,
   ) {
     const gameEl = $('game');
     gameEl.classList.toggle('phone', device.small);
@@ -133,7 +253,8 @@ export class RoomApp {
     this.room = welcome.room;
     this.membersList = welcome.members;
     this.tableState = welcome.table;
-    this.shownGame = entry.game ?? 'jigsaw';
+    // A table with a game picked brings you to its page (user, 2026-12-14).
+    this.page = welcome.table.pick && !welcome.game ? welcome.table.pick : page;
     this.chatFilter = welcome.chatFilter;
     for (const [alias, name] of entry.mutedPeople) this.mutedPlayers.set(alias, name);
     this.voice = this.makeVoice(welcome);
@@ -144,12 +265,15 @@ export class RoomApp {
     this.bindUi(welcome);
     for (const m of welcome.chat) this.addChat(m);
     this.liveChat = true;
+    this.noteFriends();
     this.updateRoomInfo();
     this.renderMic();
     this.renderMenuPeople();
     this.showGame(welcome.game);
-    void this.fetchFilter();
-    this.pingTimer = window.setInterval(() => this.net.send({ t: 'ping', at: performance.now() }), PING_MS);
+    if (net) {
+      void this.fetchFilter();
+      this.pingTimer = window.setInterval(() => this.send({ t: 'ping', at: performance.now() }), PING_MS);
+    }
     // "With mic on": the mic was asked for in that tap; join with it now.
     if (entry.mic && this.voice.available && this.voice.supported) void this.voice.join({ auto: true, stream: entry.micStream, ctx: entry.audioCtx, muted: entry.muted });
     else {
@@ -169,26 +293,66 @@ export class RoomApp {
       get roomCode() {
         return shell.room.code;
       },
-      members: () => this.membersList,
-      sendGame: (m) => this.net.send({ t: 'g', m }),
+      members: () => this.shownMembers(),
+      sendGame: (m) => this.send({ t: 'g', m }),
       table: () => this.tableState,
-      pickGame: (game) => this.net.send({ t: 'pick', game }),
-      get shownGame() {
-        return shell.shownGame;
+      pickGame: (game, choices) => this.send(game && choices ? { t: 'pick', game, choices } : { t: 'pick', game }),
+      get page() {
+        return shell.page;
       },
-      set shownGame(game: GameId) {
-        shell.shownGame = game;
+      goTo: (page) => this.hooks.goTo(page),
+      start: (game, choices) => this.start(game, choices),
+      choices: (game) => this.choices.get(game) ?? defaultChoices(game),
+      setChoices: (game, c) => void this.choices.set(game, c),
+      get opening() {
+        return shell.opening;
       },
       openRules: () => {
         this.fillHelp();
         this.openSheet('help');
       },
-      sit: (seat) => this.net.send({ t: 'sit', seat }),
-      setPlayers: (n) => this.net.send({ t: 'players', n }),
-      setMahjongRules: (r) => this.net.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
-      setRiverRules: (minutes) => this.net.send({ t: 'rv-rules', minutes }),
-      setReady: (ready) => this.net.send({ t: 'ready', ready }),
-      toLobby: () => this.net.send({ t: 'lobby' }),
+      showPictures: (open) => {
+        if (open) this.openSheet('pictures');
+        else if (!$('pictures').hidden) this.openSheet(null);
+      },
+      sit: (seat) => this.send({ t: 'sit', seat }),
+      askSwap: (to, game) => this.send({ t: 'swap-ask', to, game }),
+      withdrawSwap: () => {
+        // (Gone from the seat at once; the server says so too.)
+        if (this.swapNow?.by !== this.alias) return;
+        this.swapNow = null;
+        this.send({ t: 'swap-withdraw' });
+        this.view?.onSwap?.();
+      },
+      get swap() {
+        return shell.swapNow;
+      },
+      rename: () => this.openName(),
+      setPlayers: (n) => this.send({ t: 'players', n }),
+      setMahjongRules: (r) => this.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
+      setRiverRules: (minutes) => this.send({ t: 'rv-rules', minutes }),
+      setSpiderRules: (suits) => this.send({ t: 'sp-rules', suits }),
+      setSolRules: (rules) => this.send({ t: 'sol-rules', rules }),
+      setPuzzle: (pick) => this.send({ t: 'puzzle', pick }),
+      // (A table of one has no server to ask yet: adding a photo opens one, so the tile shows.)
+      photos: () => (this.net ? this.tablePhotos : { on: true, photos: [] }),
+      openTable: () => this.openTable(),
+      setReady: (ready) => this.send({ t: 'ready', ready }),
+      toLobby: () => this.send({ t: 'lobby' }),
+      get running() {
+        return shell.out ? shell.gameId : null;
+      },
+      backToGame: () => this.send({ t: 'step-in' }),
+      propose: (game, choices) => this.send({ t: 'propose', game, choices }),
+      get voting() {
+        return shell.voteNow !== null;
+      },
+      get proposeAgainAt() {
+        return shell.proposeAgainAt;
+      },
+      get proposeAgainKept() {
+        return shell.proposeAgainKept;
+      },
       toast: (t) => this.toast(t),
       stillHere: () => this.markActive(),
       share: () => void this.share(),
@@ -213,6 +377,293 @@ export class RoomApp {
     };
   }
 
+  /** To the table on the server; nothing, on a table of one (it has nowhere to go). */
+  private send(m: ClientMessage) {
+    this.net?.send(m);
+  }
+
+  /** The people here as you see them: your own name says "You" while it's one the page made up. */
+  private shownMembers(list = this.membersList): MemberInfo[] {
+    if (!this.hooks.madeUp()) return list;
+    return list.map((m) => (m.id === this.alias ? { ...m, name: YOU } : m));
+  }
+
+  /** Someone else is here, or has been: the mic, Messages and the menu come, and stay. */
+  private noteFriends() {
+    if (!this.friendsSeen && this.membersList.some((m) => m.id !== this.alias)) {
+      this.friendsSeen = true;
+      // (Messages starts closed, on computers too: user, 2026-12-14.)
+    }
+  }
+
+  /**
+   * The first friend to come to a table you were at on your own (user, 2026-12-14): "Samantha is
+   * here." on a sheet over the dimmed page, asking about the mic, wherever you are, games
+   * included. Once per table (kept in memory, not the browser: /privacy lists what is), and only
+   * for whoever was already here: the person arriving chose their mic on the join page, and
+   * anyone who joined a table with people at it has seen friends already. Not when your mic is
+   * on, or there's no mic to turn on. Nothing is paused under it. The server says who arrived
+   * before it sends the new list of who's here, so this comes before noteFriends. True if it
+   * shows (or will, once the sheet that's open closes).
+   */
+  private arrivalSheet(text: string): boolean {
+    if (this.friendsSeen || this.arrivalWaiting) return false;
+    const v = this.voice;
+    if (!v.available || !v.supported || v.micOn) return false;
+    // (Seen now: a second arrival names nobody new, and the mic tab and Messages come.)
+    this.friendsSeen = true;
+    this.renderBar();
+    this.renderMic();
+    $('arrive-title').textContent = text;
+    const open = this.openSheetName();
+    if (open && open !== 'invite') {
+      this.arrivalWaiting = text;
+      return true;
+    }
+    this.openSheet('arrive');
+    return true;
+  }
+
+  /** Anyone else at the table right now. */
+  private othersHere() {
+    return this.membersList.some((m) => m.id !== this.alias && m.connected);
+  }
+
+  /** A game is on, or picked for everyone: Back asks first (main.ts). */
+  held() {
+    return this.gameId !== null || this.tableState.pick !== null;
+  }
+
+  /** On your own, with no friends here now. */
+  alone() {
+    return !this.othersHere();
+  }
+
+  /** The table on the server is open here (not a table of one). */
+  get attached() {
+    return this.net !== null;
+  }
+
+  /** The page between games (null: the landing). */
+  get currentPage() {
+    return this.page;
+  }
+
+  /** Start on a game's page, on your own: on a table of one, the real table opens with it. */
+  start(game: GameId, choices: GameChoices) {
+    if (this.opening) return;
+    if (!this.net) {
+      this.opening = true;
+      this.view?.onPage?.();
+      this.hooks.open({ game, choices });
+      return;
+    }
+    this.send({ t: 'start', game, choices });
+  }
+
+  /** Opening the real table didn't work: stay a table of one, and say why. */
+  openFailed(why: string | null) {
+    this.opening = false;
+    $('reconnect').hidden = true;
+    for (const w of this.openWaiters.splice(0)) w(false);
+    if (!$('invite').hidden) this.openSheet(null);
+    this.view?.onPage?.();
+    if (why) this.toast(why);
+  }
+
+  /**
+   * Coming back to the table this tab was at (a reload): "Reconnecting…" over the page until its
+   * welcome (attach). Meanwhile this table of one is opening that one, so Start, Invite and adding
+   * a photo wait for it rather than open a second table and leave yours (review 2026-12-15).
+   */
+  resuming() {
+    this.opening = true;
+    this.showReconnecting();
+    this.view?.onPage?.();
+  }
+
+  /**
+   * The real table's welcome, taking the place of a table of one (Start or Invite), or bringing
+   * back the one this tab was at (a reload). What's on screen stays: the same page, or the game
+   * that just started on it.
+   */
+  attach(w: Welcome, net: Net, entry: EntryChoice) {
+    this.net = net;
+    this.entry = entry;
+    this.opening = false;
+    this.alias = w.alias;
+    this.room = w.room;
+    this.membersList = w.members;
+    this.tableState = w.table;
+    if (w.table.pick && !w.game) this.page = w.table.pick;
+    this.chatFilter = w.chatFilter;
+    for (const [alias, name] of entry.mutedPeople) this.mutedPlayers.set(alias, name);
+    this.voice.teardown();
+    this.voice = this.makeVoice(w);
+    this.micAtStart = entry.mic && this.voice.available && this.voice.supported;
+    // What was said before (a reload's history) is already read: no sounds, pop-ups or unread, and
+    // an old "Samantha is here." doesn't bring the arrival sheet back.
+    this.liveChat = false;
+    for (const m of w.chat) this.addChat(m);
+    this.liveChat = true;
+    this.renderFilterSetting();
+    this.updateChatInput();
+    $('reconnect').hidden = true;
+    clearInterval(this.pingTimer);
+    this.pingTimer = window.setInterval(() => this.send({ t: 'ping', at: performance.now() }), PING_MS);
+    void this.fetchFilter();
+    this.noteFriends();
+    this.updateRoomInfo();
+    for (const wait of this.openWaiters.splice(0)) wait(true);
+    this.renderMic();
+    this.renderMenuPeople();
+    // (Back after a reload while you'd stepped out of the game: still out.)
+    const outBefore = this.out;
+    this.out = !!w.out && w.game !== null;
+    if (w.game !== this.gameId || !this.view || this.out !== outBefore) this.showGame(w.game);
+    else {
+      this.view.onMembers?.(this.shownMembers());
+      this.view.onTable?.(w.table);
+    }
+    this.afterTableChange();
+    if (entry.mic && this.voice.available && this.voice.supported) void this.voice.join({ auto: true, stream: entry.micStream, ctx: entry.audioCtx, muted: entry.muted });
+    else {
+      void entry.micStream?.then((st) => st.getTracks().forEach((t) => t.stop())).catch(() => {});
+      void entry.audioCtx?.close().catch(() => {});
+    }
+  }
+
+  /** Stepped out of the game with friends, to look at the others (it goes on). */
+  get steppedOut() {
+    return this.out;
+  }
+
+  /** A game is on. */
+  get inGame() {
+    return this.gameId !== null;
+  }
+
+  /** What's on screen: the game, or the page between games (null: the landing). */
+  pageNow(): GameId | null {
+    if (this.out) return this.page;
+    return this.gameId ?? this.page;
+  }
+
+  /** A game is picked for everyone, and not started yet: the pages are looked at on the table's own step (main.ts). */
+  get picked() {
+    return this.gameId === null && this.tableState.pick !== null;
+  }
+
+  /** On your own with a game picked (Back in the browser): the pick goes, and you're on the games. */
+  switchGame() {
+    if (this.tableState.pick && !this.gameId) this.send({ t: 'pick', game: null });
+  }
+
+  /**
+   * Coming back after a reload didn't work (the table has closed): carry on, on your own, saying
+   * `why` if there's a reason to. Invite or a photo waiting for it opens a new table instead.
+   */
+  reconnectFailed(why: string | null = null) {
+    $('reconnect').hidden = true;
+    this.opening = false;
+    if (this.openWaiters.length) {
+      this.opening = true;
+      this.hooks.open(null);
+    }
+    this.view?.onPage?.();
+    if (why) this.toast(why);
+  }
+
+  /** A page between games: the landing (null) or a game's. (main.ts, after the address changed.) */
+  setPage(page: GameId | null) {
+    if (page === this.page) return;
+    this.page = page;
+    this.view?.onPage?.();
+    this.fillHelp();
+    this.renderBar();
+    this.setTitle();
+  }
+
+  /** The address for what's on screen: the game, the game picked, the page, or the landing. */
+  address(): string {
+    const id = this.pageNow();
+    return id ? `/${gameInfo(id).slug}` : '/';
+  }
+
+  private setTitle() {
+    const id = this.pageNow();
+    document.title = id ? `${gameInfo(id).title} · Games Drawer` : 'Games Drawer';
+  }
+
+  /**
+   * After the game, the pick or the people changed: the tabs, the address, the title, and Back's
+   * extra step (held: a game on, or picked for everyone).
+   */
+  private afterTableChange() {
+    this.renderBar();
+    this.setTitle();
+    const path = this.address();
+    if (location.pathname !== path && !$('game').hidden) this.hooks.address(path);
+    const held = this.held();
+    if (held !== this.wasHeld) {
+      this.wasHeld = held;
+      this.hooks.held(held);
+    }
+  }
+
+  /**
+   * The tabs in the corners, for where you are (user, 2026-12-14): ‹ on a game's page, back to the
+   * games (only you: a game picked for everyone stays picked); Join a friend on the landing while
+   * you're on your own; the menu once a game starts or a friend comes; the mic and Messages once a
+   * friend comes, staying if they go; Invite in a running game only (user, 2026-12-15).
+   */
+  private renderBar() {
+    // (Stepped out of the game, you're looking at the pages, as between games.)
+    const inGame = this.gameId !== null && !this.out;
+    const looking = !inGame;
+    const back = $('btn-back');
+    back.hidden = !(looking && this.page !== null);
+    const backWords = 'Back to the games';
+    back.setAttribute('aria-label', backWords);
+    back.title = backWords;
+    const landing = looking && this.page === null;
+    $('btn-join').hidden = !(landing && !this.friendsSeen);
+    // Invite, left of Messages and the menu, in a running game (user, 2026-12-15: "I'm overruling
+    // my 11-25 comment ... we've made it a lot quicker to get into a game"). Not on the pages
+    // (user, 2026-12-15: "They have a big obvious button for inviting friends there"): the
+    // landing's Invite a friend beside your tag and + Invite a friend in Who's here. The menu
+    // still has it. (The smallest phones held sideways leave it to the menu in a game: table.css,
+    // mahjong.css.)
+    $('btn-invite').hidden = looking;
+    $('btn-chat').hidden = !this.friendsSeen;
+    $('btn-menu').hidden = !(this.gameId !== null || this.friendsSeen);
+    // Leave table is hidden while you're on your own: there's nothing to leave.
+    $('menu-leave').hidden = this.alone();
+    // The landing, on your own: Games Drawer sits at the top, beside Join a friend.
+    $('game').toggleAttribute('data-bare', landing && !this.friendsSeen);
+    this.tabsMoved();
+  }
+
+  /** Which tabs hang in the corners, last time (tabsMoved). */
+  private tabsShown = '';
+  /**
+   * When a tab comes or goes, the game lays itself out again: one that keeps clear of the tabs
+   * (Mahjong's player across, sideways on a phone) has more or less room (user, 2026-12-15).
+   */
+  private tabsMoved() {
+    const shown = ['btn-back', 'btn-mic', 'btn-invite', 'btn-join', 'btn-chat', 'btn-menu'].map((id) => ($(id).hidden ? '0' : '1')).join('');
+    if (shown === this.tabsShown) return;
+    this.tabsShown = shown;
+    if (this.view) requestAnimationFrame(() => this.view?.resize?.());
+  }
+
+  /** The game you were playing on your own ends, and its page shows (Back's End game). */
+  endAlone() {
+    if (!this.gameId) return;
+    this.afterGame = this.gameId;
+    this.send({ t: 'lobby' });
+  }
+
   private play(name: SoundName | string, opts?: PlayOptions) {
     if ((SOUND_NAMES as string[]).includes(name)) this.sfx.play(name as SoundName, opts);
   }
@@ -222,32 +673,56 @@ export class RoomApp {
   private showGame(id: GameId | null) {
     this.view?.dispose();
     this.view = null;
-    // Back from a game: Game Choice shows the one just played, so playing it again is one tap.
-    if (id === null && this.gameId) this.shownGame = this.gameId;
+    // A game ended: everyone goes to the landing; ending your own game on your own (Back's End
+    // game) goes to its page; a game picked as it ended (a vote, Jigsaw's New puzzle), to that one's.
+    if (id === null && this.gameId) {
+      this.page = this.afterGame ?? this.tableState.pick;
+      this.afterGame = null;
+    }
+    if (id === null) this.out = false;
     this.gameId = id;
     const screen = ++this.screen;
     this.waitingForView = [];
-    $('game').dataset.view = id ?? 'lobby';
-    // Help: how to play the game on screen. (Between games the view names the game: helpTitle.)
-    $('help-title').textContent = id ? `How to play ${gameInfo(id).name}` : 'At the table';
+    // Stepped out of the game: the pages show while it goes on (its messages aren't needed:
+    // coming back, the server sends it all again).
+    const shown = this.out ? null : id;
+    $('game').dataset.view = shown ?? 'lobby';
+    // Game Rules: how to play the game on screen (fillHelp, once its view is up).
     $('help-body').innerHTML = '';
-    $('menu-lobby').hidden = id === null;
-    if (!$('menu').hidden) this.openSheet(null);
+    $('menu-lobby').hidden = shown === null;
+    // (Your name over the menu goes too: the menu under it has the old screen's items.)
+    if (!$('menu').hidden) {
+      this.nameOverMenu = false;
+      this.openSheet(null);
+    }
     this.updateRoomInfo();
-    document.title = id ? `${gameInfo(id).title} · Games Drawer` : `Table ${this.room.code} · Games Drawer`;
-    if (id === null) {
+    this.afterTableChange();
+    if (shown === null) {
       this.mountView(new LobbyView(this.api));
       this.fetchPicked();
       return;
     }
-    const ready = gameViewNow(id);
+    const ready = gameViewNow(shown);
     if (ready) this.mountView(new ready(this.api));
-    else this.fetchView(id, screen);
+    else this.fetchView(shown, screen);
+  }
+
+  /**
+   * Switch game in a running game with friends (user, 2026-12-14): only you go to the landing. The
+   * game goes on for everyone else; your turns wait the usual 20 seconds, then the computer plays
+   * them. Back to <game> on the pages brings you in again.
+   */
+  private stepOut() {
+    if (!this.gameId) return;
+    this.out = true;
+    this.send({ t: 'step-out' });
+    this.page = null;
+    this.showGame(this.gameId);
   }
 
   private mountView(view: View) {
     this.view = view;
-    view.onMembers?.(this.membersList);
+    view.onMembers?.(this.shownMembers());
     view.onSpeaking?.(this.speaking);
     this.fillHelp();
     // (The menu may have been opened while it downloaded.)
@@ -256,11 +731,13 @@ export class RoomApp {
     requestAnimationFrame(() => this.view?.resize?.());
   }
 
-  /** Game Rules as the view on screen has it now (Game Choice's changes with the game you look at). */
+  /**
+   * Game Rules as the view on screen has it now (a game's page has that game's). The sheet's title
+   * is always Game Rules, as the menu's button says (user, 2026-12-15; it was "How to play Hearts").
+   */
   private fillHelp() {
     const v = this.view;
     if (!v) return;
-    if (v.helpTitle) $('help-title').textContent = v.helpTitle;
     $('help-body').innerHTML = v.helpHtml;
   }
 
@@ -312,22 +789,64 @@ export class RoomApp {
         this.rewelcome(msg);
         return;
       case 'game':
-        if (msg.game !== this.gameId) this.showGame(msg.game);
+        // Jigsaw's New puzzle: nothing is picked, but everyone lands on its page, with the last
+        // puzzle still marked in the picker (user, 2026-12-15).
+        if (msg.game === null && msg.page && this.gameId) {
+          this.afterGame = msg.page;
+          if (msg.last) this.choices.set(msg.page, { ...(this.choices.get(msg.page) ?? defaultChoices(msg.page)), jigsaw: msg.last });
+        }
+        if (msg.game !== this.gameId || this.out) {
+          // (The same game while you're out: Back to <game>, as the server lets you in again.)
+          this.out = false;
+          this.showGame(msg.game);
+        }
         return;
-      case 'g':
-        if (this.view) this.view.onGameMessage?.(msg.m);
-        else this.waitForView(msg.m);
+      case 'vote':
+        this.onVote(msg);
         return;
+      case 'swap':
+        this.onSwap(msg);
+        return;
+      case 'g': {
+        // Your made-up name says "You" in the games too (user, 2026-12-14).
+        const mine = this.hooks.madeUp() ? this.membersList.find((m) => m.id === this.alias)?.name : undefined;
+        const m = mine ? renamed(msg.m, mine) : msg.m;
+        if (this.view) this.view.onGameMessage?.(m);
+        else this.waitForView(m);
+        return;
+      }
       case 'members':
         this.membersList = msg.members;
-        this.view?.onMembers?.(msg.members);
+        this.noteFriends();
+        this.view?.onMembers?.(this.shownMembers());
         this.renderMenuPeople();
         this.renderMenuVoices();
+        this.renderMic();
+        this.renderBar();
+        if (!$('vote').hidden) this.renderVote();
+        if (!$('swap').hidden) this.renderSwap();
         return;
-      case 'table':
+      case 'table': {
+        const was = this.tableState.pick;
+        const seatsWere = this.tableState.seats;
         this.tableState = msg.table;
+        this.noteSwap(seatsWere);
+        // A game picked for everyone (Play <game> with everyone, or another picked over it): everyone
+        // is brought to its page (user, 2026-12-14). After that, ‹ takes you away on your own, and
+        // the pick going (the game starting) leaves you where you are.
+        const moved = !!msg.table.pick && msg.table.pick !== was && this.page !== msg.table.pick;
+        if (moved) this.page = msg.table.pick;
         this.fetchPicked();
         this.view?.onTable?.(msg.table);
+        // (Game Rules, open or not, are the new page's.)
+        if (moved) this.fillHelp();
+        if (!$('swap').hidden) this.renderSwap();
+        this.afterTableChange();
+        return;
+      }
+      case 'photos':
+        this.tablePhotos = { on: msg.on, photos: msg.photos };
+        this.view?.onPhotos?.();
         return;
       case 'voice':
         // Someone new on the mic comes in at the level this device keeps for their name (before
@@ -342,7 +861,9 @@ export class RoomApp {
         return;
       case 'idle':
         // Nobody's played or talked for a while: a minute's warning, and any tap keeps the table.
+        // On your own it just closes, quietly, and you carry on as before (user, 2026-12-14).
         this.idleWarning = msg.closesInMs !== null;
+        if (this.idleWarning && this.alone()) return;
         if (this.idleWarning) this.openSheet('idle');
         else if (!$('idle').hidden) this.openSheet(null);
         return;
@@ -373,12 +894,14 @@ export class RoomApp {
         this.inviteWaiting?.(msg);
         return;
       case 'name':
-        ($<HTMLInputElement>('menu-name')).value = msg.name;
-        try {
-          localStorage.setItem('tank.name', msg.name);
-        } catch {
-          /* ignore */
-        }
+        this.nameWaiting?.(msg);
+        // Turned down: still the name you had (a made-up one is never kept).
+        if (msg.refused) return;
+        this.keepName(msg.name);
+        // (Chosen now: your tag says your name, and Invite shows the code.)
+        this.view?.onMembers?.(this.shownMembers());
+        this.renderMenuPeople();
+        this.updateRoomInfo();
         return;
       default:
         return;
@@ -387,6 +910,14 @@ export class RoomApp {
 
   /** After a reconnect the server sends a fresh welcome; the game resends its own state. */
   private rewelcome(w: Welcome) {
+    // A vote that was running: the server says again if it still is. An ask to swap seats you were
+    // in ended as you dropped, and nobody could tell you: its sheet goes without answering, and
+    // your page stops saying Asking to swap (review 2026-12-15). (First, so closing a sheet below
+    // doesn't bring either back.)
+    this.voteNow = null;
+    this.stopVoteTimer();
+    this.swapNow = null;
+    if (!$('vote').hidden || !$('swap').hidden) this.openSheet(null);
     // Coming back restarts the table's quiet time, so a "closing soon" warning no longer holds.
     if (this.idleWarning) {
       this.idleWarning = false;
@@ -395,6 +926,9 @@ export class RoomApp {
     this.alias = w.alias;
     this.room = w.room;
     this.membersList = w.members;
+    this.noteFriends();
+    // A game picked while this page was away: its page.
+    if (w.table.pick && w.table.pick !== this.tableState.pick && !w.game) this.page = w.table.pick;
     // What's in Messages stays: a phone reconnects at every lock and unlock, and the welcome only
     // has the last few. Whatever came while it was away is added, as unread.
     for (const m of w.chat) this.addChat(m, true);
@@ -408,8 +942,18 @@ export class RoomApp {
     this.voice.rejoin(w.voice, w.alias);
     this.renderMic();
     this.updateRoomInfo();
-    // Always rebuild the view: the game will send a fresh start-up message.
-    this.showGame(w.game);
+    // A game's screen is made again: the game sends a fresh start-up message. Between games the
+    // page stays as it is (what you picked, a fold open, how far down, a photo on its way: a phone
+    // reconnects at every unlock), and is told what's new, as attach does (review 2026-12-15).
+    const outBefore = this.out;
+    this.out = !!w.out && w.game !== null;
+    if (w.game !== this.gameId || !this.view || this.out !== outBefore || (w.game !== null && !this.out)) this.showGame(w.game);
+    else {
+      this.view.onMembers?.(this.shownMembers());
+      this.view.onTable?.(w.table);
+      this.view.onSwap?.();
+    }
+    this.afterTableChange();
   }
 
   showReconnecting() {
@@ -420,9 +964,9 @@ export class RoomApp {
 
   private makeVoice(w: Welcome) {
     const v = new Voice(w.alias, w.voice, {
-      send: (m) => this.net.send(m),
+      send: (m) => this.send(m),
       toast: (t) => this.toast(t),
-      micHelp: () => this.micHelp(),
+      micHelp: (first) => this.micHelp(first),
       changed: () => {
         this.renderMic();
         this.keepForReload();
@@ -441,11 +985,12 @@ export class RoomApp {
   /**
    * The menu's "At the table": everyone here as on Your table, each in their own felt, you too,
    * with the rings that ripple out while someone talks (yours as well). Two to a row, all one size
-   * (user, 2026-12-06).
+   * (user, 2026-12-06). Someone gone a minute isn't shown (user, 2026-12-15).
    */
   private renderMenuPeople() {
     const v = this.voice;
-    const html = this.membersList
+    const html = this.shownMembers()
+      .filter((m) => !m.hidden)
       .map((m) => {
         const me = m.id === this.alias;
         // (Someone on the mic whose voice hasn't reached you yet, or can't.)
@@ -499,16 +1044,153 @@ export class RoomApp {
     return !peer ? 'off' : peer.muted ? 'muted' : 'on';
   }
 
-  /** Your tag in the menu, tapped: the box to change your name opens under the tags. */
-  private openNameBox(open: boolean) {
-    const row = $('menu-name-row');
-    row.hidden = !open;
-    const input = $<HTMLInputElement>('menu-name');
-    if (open) {
-      input.value = this.membersList.find((m) => m.id === this.alias)?.name ?? input.value;
-      input.focus();
-      input.select();
+  /**
+   * The Your name sheet (user, 2026-12-15: the box under the tags in the menu was clunky): from
+   * your tag in the menu (over it: the menu stays open beneath), or the pencil on your tag or seat.
+   * The box has your name in it, or nothing while your name is one the page made up.
+   */
+  private openName() {
+    const box = $<HTMLInputElement>('name-box');
+    box.value = this.hooks.madeUp() ? '' : (this.membersList.find((m) => m.id === this.alias)?.name ?? '');
+    $('name-note').hidden = true;
+    this.nameSaving = false;
+    this.openSheet('name');
+    box.focus();
+    box.select();
+  }
+
+  /** Why Save didn't change your name, in the sheet under the box (as Invite's name box says it). */
+  private nameNote(text: string) {
+    const note = $('name-note');
+    note.textContent = text;
+    note.hidden = false;
+    $('name-box').focus();
+  }
+
+  /**
+   * Save (or Enter): the table takes the name, and the sheet closes; turned down, it says why. The
+   * same name closes it. On a table of one there's nobody to ask yet: it's kept on this device (as
+   * any chosen name is), and the table checks it when it opens.
+   */
+  private async saveName() {
+    if (this.nameSaving) return;
+    const name = cleanName($<HTMLInputElement>('name-box').value);
+    if (!name) return this.nameNote('Type your name first.');
+    const mine = this.membersList.find((m) => m.id === this.alias);
+    if (!this.hooks.madeUp() && name === mine?.name) return this.openSheet(null);
+    if (!this.net && !this.opening) {
+      this.keepName(name);
+      this.membersList = this.membersList.map((m) => (m.id === this.alias ? { ...m, name } : m));
+      this.view?.onMembers?.(this.shownMembers());
+      this.renderMenuPeople();
+      this.updateRoomInfo();
+      this.openSheet(null);
+      return;
     }
+    this.nameSaving = true;
+    const answer = await this.nameTheTable(name);
+    if (!this.nameSaving || $('name').hidden) return;
+    this.nameSaving = false;
+    if (answer === 'taken') this.openSheet(null);
+    else if (answer === 'failed') this.nameNote('Couldn’t reach Games Drawer. Check your internet connection and try again.');
+    else this.nameNote(answer === 'wait' ? 'Wait a few seconds, then try again.' : 'That name isn’t allowed. Try another.');
+  }
+
+  /** A name you chose, kept on this device for next time. */
+  private keepName(name: string) {
+    try {
+      localStorage.setItem('tank.name', name);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * An ask to swap seats began or ended (user, 2026-12-15). Asked: the sheet, over whatever's on
+   * screen, until it ends. Yours: your page shows it on their seat, and how it ended in a note.
+   */
+  private onSwap(msg: Extract<ServerMessage, { t: 'swap' }>) {
+    const was = this.swapNow;
+    this.swapNow = msg.ask;
+    const who = this.membersList.find((m) => m.id === msg.with)?.name ?? '';
+    const told: Partial<Record<NonNullable<typeof msg.ended>, string>> = {
+      stay: `${who} would rather stay put.`,
+      timeout: `${who} didn’t answer.`,
+      busy: `${who} is busy with another swap. Try again in a moment.`,
+      again: `${who} just said Stay here. Ask again in a little while.`,
+      wait: 'Wait a moment, then ask again.',
+    };
+    if (msg.ended && told[msg.ended] && who) this.toast(told[msg.ended]!);
+    if (msg.ended === 'swapped' && msg.with) this.swappingWith = msg.with;
+    if (msg.ask?.to === this.alias && this.mutedPlayers.has(msg.ask.by)) {
+      // From someone you muted: no sheet; it's Stay here, as closing the sheet would be (review
+      // 2026-12-15, SEC-2: /rules offers mute as the remedy). Left open instead, it would hold you
+      // in an ask 30 seconds at a time, nobody else able to ask you; Stay here ends it now, and the
+      // same person can't ask again for 30 seconds.
+      this.swapNow = null;
+      this.send({ t: 'swap-answer', swap: false });
+    } else if (msg.ask?.to === this.alias) {
+      this.renderSwap();
+      // (Over another sheet it waits for that one to close: openSheet.)
+      if ($('swap').hidden && !this.openSheetName()) this.openSheet('swap');
+    } else if (was?.to === this.alias && !$('swap').hidden) this.openSheet(null);
+    this.view?.onSwap?.();
+  }
+
+  /**
+   * A swap you agreed to (or asked for) happened: a note for each of you, "You and Judy swapped
+   * seats." (review 2026-12-15: the seats just changed, with only Messages saying why). Your seat
+   * is theirs now, and theirs yours; otherwise it didn't happen (a game started first).
+   */
+  private noteSwap(seatsWere: (string | null)[]) {
+    const other = this.swappingWith;
+    if (!other) return;
+    this.swappingWith = null;
+    const seats = this.tableState.seats;
+    const mine = seatsWere.indexOf(this.alias);
+    const theirs = seatsWere.indexOf(other);
+    const name = this.membersList.find((m) => m.id === other)?.name;
+    if (mine >= 0 && theirs >= 0 && seats[mine] === other && seats[theirs] === this.alias && name) this.toast(`You and ${name} swapped seats.`);
+  }
+
+  /**
+   * The sheet asking you to swap: "Jesse wants to swap seats", and where you'd sit: "You’d sit where
+   * Jesse is now, across from Samantha." (the computer, for an empty seat it plays; nothing more
+   * when the one across is you, or a seat nobody plays). Across is two seats on in either way
+   * round (Mahjong's goes the other way).
+   */
+  private renderSwap() {
+    const ask = this.swapNow;
+    if (!ask) return;
+    const names = this.shownMembers();
+    const nameOf = (alias: string) => names.find((m) => m.id === alias)?.name ?? '';
+    const by = nameOf(ask.by);
+    const t = this.tableState;
+    const at = t.seats.indexOf(ask.by);
+    const across = at < 0 ? null : (t.seats[(at + 2) % SEAT_COUNT] ?? null);
+    let facing = '';
+    if (across && across !== this.alias) facing = `, across from ${nameOf(across)}`;
+    else if (!across && at >= 0) {
+      // (A game where the table chooses how many play: the seats past that many aren't played.
+      // Counted as the server deals, as the page's table is: someone gone a while isn't dealt in.)
+      const playing = names.filter((m) => !m.gone);
+      const taken = t.seats.flatMap((a, i) => (a && playing.some((m) => m.id === a) ? [i] : []));
+      const players = t.pick === ask.game ? t.players : defaultPlayers(ask.game);
+      const count = choosesPlayers(ask.game) ? Math.max(fewestPlayers(ask.game), Math.min(SEAT_COUNT, Math.max(players, playing.length))) : SEAT_COUNT;
+      if (seatsInPlay(taken, count).includes((at + 2) % SEAT_COUNT)) facing = ', across from the computer';
+    }
+    $('swap-title').textContent = `${by} wants to swap seats`;
+    $('swap-text').textContent = `You’d sit where ${by} is now${facing}.`;
+  }
+
+  /** Swap seats, or Stay here (closing the sheet any other way is Stay here too). */
+  private answerSwap(yes: boolean) {
+    if (this.swapNow?.to !== this.alias) return;
+    if (yes) this.swappingWith = this.swapNow.by;
+    this.swapNow = null;
+    this.send({ t: 'swap-answer', swap: yes });
+    this.openSheet(null);
+    this.view?.onSwap?.();
   }
 
   private keepForReload() {
@@ -518,7 +1200,7 @@ export class RoomApp {
 
   /**
    * The mic button says what it will do (DESIGN.md): Mute mic, Unmute mic, or Turn on mic.
-   * Muted or off is tomato, so it's hard to miss: talking is the point of a table. Who's on the
+   * Anything but on is tomato, so it's hard to miss: talking is the point of a table. Who's on the
    * mic shows on everyone's name tag in the menu (user, 2026-11-25: one list of people, not two);
    * under the tags, turning yours on or off.
    */
@@ -529,26 +1211,41 @@ export class RoomApp {
     if (!v.available) {
       btn.hidden = true;
       part.hidden = true;
+      this.tabsMoved();
       return;
     }
-    btn.hidden = false;
+    // The mic tab comes when a friend does (user, 2026-12-14), and stays.
+    btn.hidden = !this.friendsSeen;
     part.hidden = false;
+    this.tabsMoved();
     const label = !v.inVoice ? 'Turn on mic' : v.selfMuted ? 'Unmute mic' : 'Mute mic';
     btn.textContent = label;
-    btn.classList.toggle('pc-btn-main', v.inVoice && !v.selfMuted);
-    btn.classList.toggle('pc-btn-alert', !v.inVoice || v.selfMuted);
+    // Cobalt only while the table can hear you: on, and not muted. Every other way (not on yet,
+    // turned off, muted, blocked, no mic found) it's tomato, with the mic struck through as on the
+    // name tags, so nobody talks thinking they're heard (user, 2026-12-15; it was white felt for
+    // off by choice, 2026-12-14).
+    const heard = v.inVoice && !v.selfMuted;
+    btn.classList.toggle('pc-btn-main', heard);
+    btn.classList.toggle('pc-btn-alert', !heard);
+    btn.classList.toggle('is-struck', !heard);
     // The lobby shows mic state too, and so do the menu's name tags and its sliders.
     this.view?.onVoiceChanged?.();
     this.renderMenuPeople();
     this.renderMenuVoices();
     let html = '';
+    // The menu's button is the tab's, word for word and felt for felt (user, 2026-12-15, decision
+    // A): tomato with the mic struck while the table can't hear you, cobalt Mute mic while it can.
+    const look = heard ? 'pc-btn-main' : 'pc-btn-alert is-struck';
+    const micBtn = `<button class="pc-btn ${look} menu-mic-btn" type="button" data-v="${v.inVoice ? 'mute' : 'join'}">${label}</button>`;
     if (!v.supported) {
       html += `<p>${micUnsupportedText()}</p>`;
     } else if (!v.inVoice) {
       if (v.micProblem === 'blocked') html += '<p>Your browser is blocking the mic. <button class="pc-link" type="button" data-v="help">Show me how to allow it</button></p>';
       else if (v.micProblem === 'missing') html += '<p>No microphone found. Plug one in (or use headphones with a mic), then tap Turn on mic.</p>';
-      html += '<button class="pc-btn pc-btn-main" type="button" data-v="join">Turn on mic</button>';
+      html += micBtn;
     } else {
+      // (Turning it off, which ends the connection, is still here: /privacy says so.)
+      html += micBtn;
       html += '<button class="pc-btn pc-btn-plain" type="button" data-v="leave">Turn my mic off</button>';
       html += '<p class="pc-small">Headphones keep game sounds out of your mic.</p>';
       if (v.relayOnly) html += '<p class="pc-small">Relay test mode: all voice goes through the relay server.</p>';
@@ -562,6 +1259,7 @@ export class RoomApp {
     if (!el) return;
     const action = el.dataset.v;
     if (action === 'join') v.turnOn();
+    else if (action === 'mute') v.setSelfMuted(!v.selfMuted);
     else if (action === 'leave') v.leave();
     else if (action === 'help') this.micHelp();
     this.renderMic();
@@ -699,22 +1397,26 @@ export class RoomApp {
     // Someone arriving pops up (in Messages it's only a grey line), with the table's join sound.
     // Arrivals and leavings don't count as unread.
     if (this.liveChat && !missed && m.notice?.kind === 'arrive' && m.notice.alias !== this.alias) {
-      this.note(m.text);
+      // The first friend at a table you opened: a sheet asking about the mic says it instead.
+      if (this.arrivalSheet(m.text)) {
+        // (The sheet says it.)
+      } else if (this.arrivalWaiting || this.openSheetName() === 'arrive') this.arrivalNotes.push(m.text);
+      else this.note(m.text);
       this.play('lobbyJoin');
     }
+    // A line said for you (a refusal, a wait, a puzzle that wouldn't start) pops up too: on your
+    // own Messages isn't there to show it (review 2026-12-15). Not while Messages is open, where
+    // it's in front of you already.
+    if (this.liveChat && !missed && m.popFor === this.alias && !this.chatOpen) this.note(m.text);
   }
 
   /**
-   * Whether Messages starts open: only where there's room beside the game (a laptop, an iPad on
-   * its side), and not when everyone at the table has their mic on: talking, they don't need it.
-   * `peers` is who's on the mic, or null before the server has said (then it waits, closed).
+   * Whether Messages starts open: never, on computers too (user, 2026-12-14). Before, it started
+   * open where there was room beside the game, unless everyone at the table had their mic on.
+   * `_peers` is who's on the mic, or null before the server has said.
    */
-  private chatStartsOpen(peers: VoicePeer[] | null) {
-    if (this.device.small || window.innerWidth < 1100) return false;
-    if (!this.micAtStart) return true;
-    if (!peers) return false;
-    const onMic = new Set(peers.map((p) => p.id));
-    return this.membersList.some((m) => m.id !== this.alias && m.connected && !onMic.has(m.id));
+  private chatStartsOpen(_peers: VoicePeer[] | null) {
+    return false;
   }
 
   /** A window narrower than SLIM_BAR_PX (Messages covers the table there, as on a phone). */
@@ -735,9 +1437,20 @@ export class RoomApp {
       $('chat-unread').hidden = true;
       const log = $('chat-log');
       log.scrollTop = log.scrollHeight;
+      // A message's note goes: Messages shows it now.
+      $('toasts')
+        .querySelectorAll('.toast-chat')
+        .forEach((el) => el.remove());
     }
-    // The play area changes size on desktop.
-    requestAnimationFrame(() => this.view?.resize?.());
+    // The play area changes size on desktop, and the notes still up follow its strip (review
+    // 2026-12-15: one over the right-hand column stayed there, under Messages).
+    requestAnimationFrame(() => {
+      this.view?.resize?.();
+      // (A frame on: a page drawn another way at its new width, wide or not, has been.)
+      requestAnimationFrame(() => {
+        if ($('toasts').children.length) this.placeNotes();
+      });
+    });
   }
 
   private toggleChatActions(li: HTMLElement, m: ChatMessage) {
@@ -758,7 +1471,7 @@ export class RoomApp {
     });
     report.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.net.send({ t: 'report', msgId: m.id });
+      this.send({ t: 'report', msgId: m.id });
       report.textContent = 'Reported';
       report.disabled = true;
     });
@@ -828,8 +1541,158 @@ export class RoomApp {
     const ms = Math.min(7000, Math.max(3500, 1500 + el.textContent!.length * 60));
     el.style.animationDuration = `${ms}ms`;
     box.append(el);
-    while (box.children.length > 3) box.firstElementChild!.remove();
-    setTimeout(() => el.remove(), ms);
+    // Three at most; one on a phone held sideways, where a second lands on your own place at the
+    // table (review 2026-12-15).
+    const most = matchMedia('(orientation: landscape) and (max-height: 500px)').matches ? 1 : 3;
+    while (box.children.length > most) box.firstElementChild!.remove();
+    this.placeNotes();
+    setTimeout(() => {
+      el.remove();
+      // (Lifted for a strip: back to its own place once the notes have gone, as the page may have.)
+      if (!box.children.length) {
+        box.style.bottom = '';
+        box.style.left = '';
+        box.style.maxWidth = '';
+      }
+    }, ms);
+  }
+
+  /**
+   * Notes that pop up near the bottom sit above a strip held up there (a game's page's Start
+   * strip, or its ready strip once picked: user, 2026-12-14, a note landed on it), never on it. Notes
+   * a game places itself (higher up, over the cards) stay where they are. (The vote's picture
+   * has its note just above the strip too, on a game's page and the landing alike.)
+   */
+  private placeNotes() {
+    const box = $('toasts');
+    box.style.bottom = '';
+    box.style.left = '';
+    box.style.maxWidth = '';
+    const strip = [...$('game').querySelectorAll<HTMLElement>('.tb-go')].find((s) => s.getClientRects().length > 0);
+    if (!strip) return;
+    const s = strip.getBoundingClientRect();
+    // On a wide page the strip can be in the right-hand column: the notes go over it, no wider
+    // than it, not over the page's middle (lobby.ts, the wide pages).
+    if (strip.closest('.lobby-view.is-wide')) {
+      const from = ((box.offsetParent as HTMLElement | null) ?? $('game')).getBoundingClientRect().left;
+      box.style.left = `${Math.round(s.left + s.width / 2 - from)}px`;
+      box.style.maxWidth = `${Math.round(s.width)}px`;
+    }
+    const b = box.getBoundingClientRect();
+    const top = s.top - 12;
+    // (Already clear of it: notes placed higher up, or below a strip further up the page.)
+    if (b.bottom <= top || b.top >= s.bottom) return;
+    box.style.bottom = `${Math.round(((box.offsetParent as HTMLElement | null) ?? $('game')).getBoundingClientRect().bottom - top)}px`;
+  }
+
+  // ------------------------------------------------------------------ the vote to switch games
+
+  /**
+   * A vote started, someone answered, or it's over (user, 2026-12-14). Everyone asked gets a sheet
+   * over whatever they're on; the proposer gets one with everyone's answers. Over: the sheet
+   * goes; kept, the proposer's page says when they can propose again and everyone else gets a
+   * note. Switched, the table's own messages take everyone to the new game's page, picked.
+   */
+  private onVote(msg: Extract<ServerMessage, { t: 'vote' }>) {
+    const was = this.voteNow;
+    const v = msg.vote;
+    this.voteNow = v;
+    if (v) {
+      this.voteEndsAt = performance.now() + v.leftMs;
+      if (!was) this.voteShown = false;
+      if (this.voteWaits() && v.by !== this.alias && this.mutedPlayers.has(v.by)) {
+        // From someone you muted: no sheet, and your answer is Keep playing (review 2026-12-15,
+        // SEC-2: /rules offers mute as the remedy). No answer would count as Okay, so at a table
+        // of two they could switch your game away unseen; a kept game also makes them wait a
+        // minute to propose again.
+        this.voteShown = true;
+        this.send({ t: 'answer', okay: false });
+      } else if (this.voteWaits() && !this.openSheetName()) {
+        // (Over another sheet it waits for that one to close: openSheet.)
+        this.voteShown = true;
+        this.openSheet('vote');
+      } else if (!$('vote').hidden) this.renderVote();
+      this.voteTimer ??= window.setInterval(() => this.tickVote(), 100);
+    } else {
+      this.stopVoteTimer();
+      if (!$('vote').hidden) this.openSheet(null);
+      // When you can propose again: after a vote of yours kept the game, or a proposal turned
+      // down as one too many (review 2026-12-15: the server allows a few a minute). The line
+      // above the strip says it, and why only for a kept game.
+      if (msg.againInMs) {
+        this.proposeAgainAt = performance.now() + msg.againInMs;
+        this.proposeAgainKept = msg.result === 'keep';
+      }
+      if (msg.result === 'keep' && was) {
+        // (Your own: the line above the strip says it, with when you can propose again. Gone
+        // back into the game, you get the note as everyone else does.)
+        if (!msg.againInMs || !this.out) this.toast(`Most want to keep playing ${gameInfo(was.ending).name}.`);
+      }
+    }
+    // (Propose is off for everyone while it runs.)
+    this.view?.onPage?.();
+  }
+
+  /** A vote is running whose sheet you haven't had yet: yours, or one asking you. */
+  private voteWaits(): boolean {
+    const v = this.voteNow;
+    if (!v || this.voteShown) return false;
+    return v.by === this.alias || (v.voters.includes(this.alias) && !(this.alias in v.answers));
+  }
+
+  /** The sheet as it is now: the proposer's, or everyone else's question. */
+  private renderVote() {
+    const v = this.voteNow;
+    if (!v) return;
+    const mine = v.by === this.alias;
+    const game = gameInfo(v.game).name;
+    const ending = gameInfo(v.ending).name;
+    const by = this.membersList.find((m) => m.id === v.by)?.name ?? 'Someone';
+    $('vote-title').textContent = mine ? `You proposed ${game}` : `${by} wants to play ${game}.`;
+    $('vote-text').textContent = `This game of ${ending} would end.`;
+    $('vote-text').hidden = mine;
+    $('vote-okay').hidden = mine;
+    $('vote-keep').hidden = mine;
+    $('vote-keep').textContent = `Keep playing ${ending}`;
+    $('vote-cancel').hidden = !mine;
+    const people = $('vote-people');
+    people.hidden = !mine;
+    if (mine) {
+      // Everyone who votes, with their answer as a mark: the cobalt tick for Okay, the ink cross
+      // for Keep playing, nothing yet for no answer.
+      const members = this.shownMembers();
+      const html = v.voters
+        .map((alias) => members.find((m) => m.id === alias))
+        .filter((m): m is MemberInfo => !!m)
+        .map((m) => {
+          const answer = v.answers[m.id];
+          return memberTagHtml(m, [], this.speaking.has(m.id), { extraClass: answer === true ? ' is-ready' : answer === false ? ' is-no' : '', mic: this.micOf(m.id), you: m.id === this.alias });
+        })
+        .join('');
+      if (patchHtml(people, html)) fitHereNames(people.parentElement!);
+    }
+    this.tickVote();
+  }
+
+  /** The pie and the seconds left, on this page's own clock. */
+  private tickVote() {
+    if (!this.voteNow) return;
+    const left = Math.max(0, this.voteEndsAt - performance.now());
+    $('vote-pie').style.setProperty('--left', `${((left / VOTE_MS) * 100).toFixed(1)}%`);
+    const seconds = Math.ceil(left / 1000);
+    const words = `${seconds} second${seconds === 1 ? '' : 's'} left`;
+    if ($('vote-left').textContent !== words) $('vote-left').textContent = words;
+  }
+
+  private stopVoteTimer() {
+    clearInterval(this.voteTimer);
+    this.voteTimer = undefined;
+  }
+
+  /** Okay, or Keep playing: sent once, and the sheet goes. */
+  private answerVote(okay: boolean) {
+    if (this.voteNow) this.send({ t: 'answer', okay });
+    this.openSheet(null);
   }
 
   /** The Game sounds slider: all the way left while they're off. */
@@ -840,16 +1703,24 @@ export class RoomApp {
     volume.style.setProperty('--fill', `${volume.value}%`);
   }
 
+  /**
+   * The table code in the invite sheet, once the table knows your name (user, 2026-12-14: until
+   * then the box says "Add your name first" and Copy lies flat). The address beside it is this
+   * site's own (staging shows staging's). The page's own address stays /, /hearts.
+   */
   private updateRoomInfo() {
-    $('invite-code').textContent = this.room.code;
-    // A table's address is its invite link. (Keeping the history step's state: it may be the
-    // table's extra step for Back, main.ts armBack.)
-    const path = `/r/${this.room.code}`;
-    if (location.pathname !== path) history.replaceState(history.state, '', path);
+    const code = this.net && !this.hooks.madeUp() ? this.room.code : '';
+    const box = $<HTMLInputElement>('invite-code');
+    box.value = code;
+    // ("Add your name first" in its place: words of their own, not a placeholder that's soft and
+    // said only sometimes; review 2026-12-15.)
+    box.hidden = this.hooks.madeUp();
+    $('invite-code-wait').hidden = !box.hidden;
+    $<HTMLButtonElement>('invite-copy').disabled = !code;
+    $('invite-join').textContent = `${location.host}/join`;
   }
 
-  private bindUi(w: Welcome) {
-    ($<HTMLInputElement>('menu-name')).value = w.name;
+  private bindUi(_w: Welcome) {
     const on = (id: string, fn: (e: Event) => void) => {
       const el = $(id);
       el.addEventListener('click', fn);
@@ -863,6 +1734,7 @@ export class RoomApp {
     });
     on('help-close', () => this.openSheet(null));
     on('home-help-close', () => this.openSheet(null));
+    on('pictures-close', () => this.openSheet(null));
     // Opened from the home screen icon, it's already full screen: no button for it.
     $('menu-fullscreen').hidden = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
     on('chat-collapse', () => this.setChatOpen(false));
@@ -891,9 +1763,16 @@ export class RoomApp {
     const touched = () => this.markActive();
     document.addEventListener('pointerdown', touched, true);
     document.addEventListener('keydown', touched, true);
+    // Notes held above a strip follow it as the window changes size (review 2026-12-15).
+    // (A frame on, as for Messages: once the page has been drawn for its new width.)
+    const renote = () => {
+      if ($('toasts').children.length) requestAnimationFrame(() => requestAnimationFrame(() => this.placeNotes()));
+    };
+    window.addEventListener('resize', renote);
     this.cleanups.push(() => {
       document.removeEventListener('pointerdown', touched, true);
       document.removeEventListener('keydown', touched, true);
+      window.removeEventListener('resize', renote);
     });
     // A window narrower than SLIM_BAR_PX (a laptop window made narrow, a tablet's app beside
     // another) is `.slim`, decided by the window's width: Messages covers the table there, so
@@ -926,12 +1805,40 @@ export class RoomApp {
     on('menu-mic', this.onMicMenuClick);
     on('invite-send', () => void this.sendInvite());
     on('invite-close', () => this.openSheet(null));
+    on('invite-copy', () => void this.copyCode());
+    // The arrival sheet: Turn on mic is the mic tab's own (the browser asks, and if it's blocked
+    // the help shows, as from the tab); Not now leaves the tab there for later.
+    on('arrive-mic', () => {
+      this.openSheet(null);
+      this.voice.turnOn();
+      this.renderMic();
+    });
+    on('arrive-later', () => this.openSheet(null));
     on('mic-help-close', () => this.openSheet(null));
     on('leave-stay', () => this.openSheet(null));
-    on('leave-go', () => this.onLeave());
+    on('leave-go', () => {
+      if (this.asks === 'end') {
+        // (Not staying: Back's extra step isn't put back for a game that's ending.)
+        this.ending = true;
+        this.openSheet(null);
+        this.ending = false;
+        this.endAlone();
+      } else this.hooks.leave();
+    });
+    // ‹ takes only you back to the games (user, 2026-12-14): a game picked for everyone stays
+    // picked, its countdown going, and a strip on the landing goes back to it.
+    on('btn-back', () => {
+      if (this.gameId && !this.out) return;
+      this.hooks.goTo(null);
+    });
     on('mic-help-retry', () => {
       this.openSheet(null);
       this.voice.turnOn();
+    });
+    on('mic-help-how', () => {
+      this.micHelpSteps(true);
+      // (Its place gone, the keyboard goes on from Try again.)
+      $('mic-help-retry').focus();
     });
     // What fixed it for a friend on an iPhone (user, 2026-12-07): a fresh page asks again. It comes
     // back to this table with the mic on, so it asks straight away.
@@ -951,6 +1858,28 @@ export class RoomApp {
     };
     inviteName.addEventListener('keydown', inviteEnter);
     this.cleanups.push(() => inviteName.removeEventListener('keydown', inviteEnter));
+    // Your name in Invite: the table takes it when you're done typing (Enter, or leaving the box),
+    // and the code shows then. Not at every letter: each change would be a rename.
+    const youName = $<HTMLInputElement>('invite-you-name');
+    const youKeys = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      // (On a phone, Done puts the keyboard away, and leaving the box sends it.)
+      if (this.device.touch) youName.blur();
+      else void this.sendYourName();
+    };
+    const youDone = () => void this.sendYourName();
+    const youTyping = () => {
+      $('invite-you-note').hidden = true;
+    };
+    youName.addEventListener('keydown', youKeys);
+    youName.addEventListener('change', youDone);
+    youName.addEventListener('input', youTyping);
+    this.cleanups.push(() => {
+      youName.removeEventListener('keydown', youKeys);
+      youName.removeEventListener('change', youDone);
+      youName.removeEventListener('input', youTyping);
+    });
     // Game sounds: the games' sound effects and background sounds, never anyone's voice. All the
     // way left turns them off (user, 2026-12-06: the slider is the switch; M still flips it).
     const volume = $<HTMLInputElement>('menu-volume');
@@ -989,33 +1918,55 @@ export class RoomApp {
       this.openSheet(null);
       this.view?.onMenuItem?.(id);
     });
-    on('menu-leave', () => this.onLeave());
+    // Leave table asks first (user, 2026-12-14, from the review), as Back does.
+    on('menu-leave', () => this.askLeave(false));
     on('menu-lobby', () => {
-      this.net.send({ t: 'lobby' });
       this.openSheet(null);
+      // With friends here, only you step out to look at the games, and the game goes on (user,
+      // 2026-12-14). On your own it ends, as before.
+      if (this.gameId && this.othersHere()) {
+        this.stepOut();
+        return;
+      }
+      this.afterGame = null;
+      this.send({ t: 'lobby' });
     });
-    // Your name: tap your own tag in the menu, change it, Save (or Enter).
+    // The vote: Okay or Keep playing closes the sheet; Cancel is the proposer's (closing it is).
+    on('vote-okay', () => this.answerVote(true));
+    on('vote-keep', () => this.answerVote(false));
+    on('vote-cancel', () => this.openSheet(null));
+    // Asked to swap seats: Swap seats, or Stay here.
+    on('swap-yes', () => this.answerSwap(true));
+    on('swap-no', () => this.answerSwap(false));
+    // Invite, the tab in the bar (user, 2026-12-15).
+    on('btn-invite', () => this.share());
+    // Your name: tap your own tag in the menu, and the Your name sheet opens over it.
     on('menu-people', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-      if (act === 'rename') this.openNameBox($('menu-name-row').hidden);
+      if (act === 'rename') this.openName();
       else if (act === 'invite') this.share();
     });
-    const saveName = () => {
-      const name = ($<HTMLInputElement>('menu-name')).value;
-      this.net.send({ t: 'name', name });
-      this.openNameBox(false);
-    };
-    on('menu-name-save', saveName);
-    on('menu-name-cancel', () => this.openNameBox(false));
+    on('name-save', () => void this.saveName());
+    on('name-cancel', () => this.openSheet(null));
+    // Enter saves; Escape cancels (not just leaving the box, as Escape in other boxes does).
     const nameKeys = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') saveName();
-      else if (e.key === 'Escape') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.saveName();
+      } else if (e.key === 'Escape') {
         e.stopPropagation();
-        this.openNameBox(false);
+        this.openSheet(null);
       }
     };
-    $('menu-name').addEventListener('keydown', nameKeys);
-    this.cleanups.push(() => $('menu-name').removeEventListener('keydown', nameKeys));
+    const nameTyping = () => {
+      $('name-note').hidden = true;
+    };
+    $('name-box').addEventListener('keydown', nameKeys);
+    $('name-box').addEventListener('input', nameTyping);
+    this.cleanups.push(() => {
+      $('name-box').removeEventListener('keydown', nameKeys);
+      $('name-box').removeEventListener('input', nameTyping);
+    });
     // The message filter: a funnel in Messages' heading opens it under the heading.
     on('chat-filter-btn', () => {
       const box = $('menu-filter');
@@ -1042,7 +1993,7 @@ export class RoomApp {
         this.updateChatInput();
         return;
       }
-      this.net.send({ t: 'chat', text });
+      this.send({ t: 'chat', text });
       input.value = '';
       this.updateChatInput();
       if (this.device.small) input.blur();
@@ -1057,7 +2008,7 @@ export class RoomApp {
     this.cleanups.push(() => $('chat-input').removeEventListener('input', typed));
     const filterPick = (e: Event) => {
       const mode = (e.target as HTMLElement).closest<HTMLElement>('[data-filter]')?.dataset.filter;
-      if (mode && mode !== this.chatFilter) this.net.send({ t: 'filter', mode: mode as ChatFilterMode });
+      if (mode && mode !== this.chatFilter) this.send({ t: 'filter', mode: mode as ChatFilterMode });
     };
     $('menu-filter').addEventListener('click', filterPick);
     this.cleanups.push(() => $('menu-filter').removeEventListener('click', filterPick));
@@ -1082,6 +2033,8 @@ export class RoomApp {
       if (e.key === 'Enter') {
         // Enter on a button or link presses it, as it always does; and Messages never opens behind a sheet.
         if (sheet || target.closest?.(PRESSABLE)) return;
+        // (Not before a friend has been here: Messages isn't there yet, and there's nobody to send to.)
+        if (!this.friendsSeen) return;
         e.preventDefault();
         if (!this.chatOpen) this.setChatOpen(true);
         $<HTMLInputElement>('chat-input').focus();
@@ -1135,15 +2088,24 @@ export class RoomApp {
 
   /**
    * How to allow the mic, in the browser you're in. Chrome and other apps on an iPhone or iPad
-   * have no aA button, and some of them won't ask again until the page reloads.
+   * have no aA button, and some of them won't ask again until the page reloads. `first`: the
+   * first no to a tap, which may have been a slip, so the steps wait behind Show me how ("Your
+   * mic is blocked." with "Show me how": PRODUCT.md, review 2026-12-15).
    */
-  private micHelp() {
+  private micHelp(first = false) {
     const ua = navigator.userAgent;
     const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     const safari = /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
     const here = ios ? (safari ? 'ios-safari' : 'ios-app') : /Android/.test(ua) ? 'android' : 'computer';
     for (const li of document.querySelectorAll<HTMLElement>('#mic-help [data-for]')) li.hidden = li.dataset.for !== here;
+    this.micHelpSteps(!first);
     this.openSheet('mic-help');
+  }
+
+  /** The mic help's steps showing, or Show me how in their place. */
+  private micHelpSteps(shown: boolean) {
+    for (const el of document.querySelectorAll<HTMLElement>('#mic-help .mic-help-step')) el.hidden = !shown;
+    $('mic-help-how').hidden = shown;
   }
 
   /** Steps for adding Games Drawer to the home screen (it opens full screen from there). */
@@ -1157,12 +2119,115 @@ export class RoomApp {
     this.openSheet('home-help');
   }
 
-  /** Invite: open the sheet (an optional name, then send the link). */
+  /**
+   * Invite: open the sheet (an optional name, then send the link). On a table of one, the real
+   * table opens now (user, 2026-12-14: "Inviting also opens the table on the server").
+   */
   private share() {
+    if (!this.net && !this.opening) {
+      this.opening = true;
+      this.hooks.open(null);
+    }
+    // Your name, only while you haven't chosen one (user, 2026-12-14: "If you have a name
+    // entered, it should just hide that whole section"). It stays while the sheet is open, so
+    // nothing jumps once you've typed it.
+    const madeUp = this.hooks.madeUp();
+    $('invite-you').hidden = !madeUp;
+    $<HTMLInputElement>('invite-you-name').value = '';
+    $('invite-you-note').hidden = true;
+    this.youSending = null;
     $<HTMLInputElement>('invite-name').value = '';
+    $('invite-copy').textContent = 'Copy';
+    this.updateRoomInfo();
     this.openSheet('invite');
-    // On a computer, straight into the name box; on a phone that would cover the sheet with the keyboard.
-    if (!this.device.touch) $('invite-name').focus();
+    // On a computer, straight into the first box; on a phone that would cover the sheet with the keyboard.
+    if (!this.device.touch) $(madeUp ? 'invite-you-name' : 'invite-name').focus();
+  }
+
+  /** The real table, opened now if this is a table of one (adding a photo for a jigsaw). */
+  private openTable(): Promise<boolean> {
+    if (!this.net && !this.opening) {
+      this.opening = true;
+      this.hooks.open(null);
+    }
+    return this.opened();
+  }
+
+  /** The real table, once it's open: at once if it is, or when Invite's opening of it is done. */
+  private opened(): Promise<boolean> {
+    if (this.net) return Promise.resolve(true);
+    if (!this.opening) return Promise.resolve(false);
+    return new Promise((resolve) => this.openWaiters.push(resolve));
+  }
+
+  /** A note under Invite's name box (why Send didn't send), with the box ready to type in. */
+  private youNote(text: string) {
+    const note = $('invite-you-note');
+    note.textContent = text;
+    note.hidden = false;
+    $('invite-you-name').focus();
+  }
+
+  /**
+   * Send the name typed in Invite to the table, and wait for it to be taken: only then does the
+   * code show, or a link go out (user, 2026-12-14). It's your name from then on, kept on this
+   * device as any chosen name is. True once the table has a name for you.
+   */
+  private sendYourName(): Promise<boolean> {
+    // (No box: you'd chosen a name before Invite opened.)
+    if ($('invite-you').hidden) return Promise.resolve(!this.hooks.madeUp());
+    const typed = cleanName($<HTMLInputElement>('invite-you-name').value);
+    if (!typed) return Promise.resolve(!this.hooks.madeUp());
+    // Already on its way (leaving the box to tap Send sends it, then Send waits for the same answer).
+    if (this.youSending?.name === typed) return this.youSending.done;
+    // Taken already, and the box stays while the sheet is open: a correction ("Jesee", then
+    // "Jesse") goes too, as a rename, before any link says who it's from (review 2026-12-15).
+    if (!this.hooks.madeUp() && typed === this.membersList.find((m) => m.id === this.alias)?.name) return Promise.resolve(true);
+    const sending = { name: typed, done: Promise.resolve(false) };
+    sending.done = this.nameTheTable(typed).then((answer) => {
+      if (answer === 'taken') return true;
+      if (this.youSending !== sending) return !this.hooks.madeUp();
+      this.youSending = null;
+      if (!$('invite').hidden) this.youNote(answer === 'refused' ? 'That name isn’t allowed. Try another.' : answer === 'wait' ? 'Wait a few seconds, then try again.' : 'Couldn’t reach Games Drawer. Check your internet connection and try again.');
+      return false;
+    });
+    this.youSending = sending;
+    return sending.done;
+  }
+
+  /**
+   * Ask the table to call you `name`, once it's open: taken, refused (the filter), too soon after
+   * the last change (`wait`), or no answer.
+   */
+  private async nameTheTable(name: string): Promise<'taken' | 'refused' | 'wait' | 'failed'> {
+    if (!(await this.opened())) return 'failed';
+    return new Promise((resolve) => {
+      const done = (r: 'taken' | 'refused' | 'wait' | 'failed') => {
+        if (this.nameWaiting === got) this.nameWaiting = null;
+        clearTimeout(timer);
+        resolve(r);
+      };
+      const got = (a: { name: string; refused?: true; wait?: true }) => done(a.wait ? 'wait' : a.refused ? 'refused' : 'taken');
+      this.nameWaiting = got;
+      this.send({ t: 'name', name });
+      const timer = setTimeout(() => done('failed'), 5000);
+    });
+  }
+
+  /** Copy: the table code, just its six letters (user, 2026-12-14). */
+  private async copyCode() {
+    const box = $<HTMLInputElement>('invite-code');
+    if (!box.value) return;
+    const btn = $('invite-copy');
+    try {
+      await navigator.clipboard.writeText(box.value);
+      btn.textContent = 'Copied';
+      setTimeout(() => (btn.textContent = 'Copy'), 2000);
+    } catch {
+      // No clipboard here: pick out the letters, ready to copy by hand.
+      box.focus();
+      box.select();
+    }
   }
 
   /** Ask the server for a link from you (and for the named person), then share or copy it. */
@@ -1170,7 +2235,19 @@ export class RoomApp {
     const btn = $<HTMLButtonElement>('invite-send');
     if (btn.disabled) return;
     const forName = $<HTMLInputElement>('invite-name').value.trim() || null;
+    // No name yet: Send stays blue, and points to the name box instead of sending.
+    if (this.hooks.madeUp() && !cleanName($<HTMLInputElement>('invite-you-name').value)) {
+      this.youNote('Type your name first, so they know who the invite is from.');
+      return;
+    }
     btn.disabled = true;
+    // The table takes your name (and is open) before any link goes out.
+    // (A correction the table didn't take stops it too, with the note why.)
+    const named = await this.sendYourName();
+    if (!named || !(await this.opened())) {
+      btn.disabled = false;
+      return;
+    }
     // The name as the server cleans it. A late answer to an earlier invite (for Sam, after its
     // wait ran out) mustn't become this one's link (for Bob). One for nobody is fine: that's also
     // what the server makes when it turns a name down.
@@ -1184,7 +2261,7 @@ export class RoomApp {
         resolve(t);
       };
       this.inviteWaiting = answer;
-      this.net.send({ t: 'invite', for: forName });
+      this.send({ t: 'invite', for: forName });
       setTimeout(() => done(null), 4000);
     });
     btn.disabled = false;
@@ -1231,15 +2308,22 @@ export class RoomApp {
     const t = Date.now();
     if (!now && !this.idleWarning && t - this.lastActiveSent < ACTIVE_EVERY_MS) return;
     this.lastActiveSent = t;
-    this.net.send({ t: 'active' });
+    this.send({ t: 'active' });
   }
 
   /**
-   * Back was pressed at the table (Android's back swipe, the browser's button): ask before
-   * leaving, instead of leaving (main.ts armBack; on an iPhone or iPad Back just leaves).
+   * Back was pressed at the table (Android's back swipe, the browser's button), or Leave table in
+   * the menu: ask first (main.ts armBack; on an iPhone or iPad Back doesn't ask). In a game on your
+   * own, Back asks whether to end it instead (user, 2026-12-14), and ending shows its page.
    */
-  askLeave() {
+  askLeave(back = true) {
     if (this.disposed || this.asking()) return;
+    const end = back && this.gameId !== null && this.alone();
+    this.asks = end ? 'end' : 'leave';
+    $('leave-title').textContent = end ? 'End your game?' : 'Leave the table?';
+    $('leave-text').textContent = end ? `Going back ends this game of ${gameInfo(this.gameId!).name}.` : back ? 'Going back takes you away from this table.' : 'Everyone else stays at the table.';
+    $('leave-stay').textContent = end ? 'Keep playing' : 'Stay at the table';
+    $('leave-go').textContent = end ? 'End game' : 'Leave table';
     this.openSheet('leave');
   }
 
@@ -1258,18 +2342,70 @@ export class RoomApp {
 
   /** Open one sheet over the table (or none). Games pause under the menu and "Leave the table?". */
   private openSheet(which: Sheet | null) {
+    // Your name over the menu, closing (Cancel, Save, Esc, the dimmed page): back to the menu, as
+    // it was (user, 2026-12-15).
+    if (this.nameOverMenu && which !== 'name' && !$('name').hidden) {
+      this.nameOverMenu = false;
+      this.nameSaving = false;
+      if (which === null && !this.disposed) {
+        $('name').hidden = true;
+        return;
+      }
+    }
+    this.nameOverMenu = which === 'name' && this.openSheetName() === 'menu';
+    if (which !== 'name') this.nameSaving = false;
     const was = this.openSheetName();
-    for (const id of SHEETS) $(id).hidden = id !== which;
+    const closing = which === null;
+    // Your own vote's sheet going while the vote runs (the dimmed page, Esc, a controller's back,
+    // or Cancel) ends it, with no change and no wait (user, 2026-12-14: "Outside is same as
+    // cancel"). Everyone else's closing without an answer counts as Okay; another sheet opening
+    // over it (the idle warning, the menu) leaves it to come back as that one closes.
+    if (was === 'vote' && which !== 'vote') {
+      if (this.voteNow?.by === this.alias) this.send({ t: 'withdraw' });
+      else if (!closing) this.voteShown = false;
+    }
+    // Asked to swap seats, and the sheet closing without an answer: that's Stay here. (Another
+    // sheet over it, opened by the page itself, isn't an answer: it comes back, as above.)
+    if (was === 'swap' && closing && this.swapNow?.to === this.alias) {
+      this.swapNow = null;
+      this.send({ t: 'swap-answer', swap: false });
+      this.view?.onSwap?.();
+    }
+    // What came while a sheet was open shows as it closes, if it still stands: never over a
+    // question you're in the middle of (the first friend's arrival; review 2026-12-15, an ask to
+    // swap and a vote too).
+    if (closing && !this.disposed) which = this.waitingSheet();
+    for (const id of SHEETS) $(id).hidden = id !== which && !(id === 'menu' && this.nameOverMenu);
+    if (which === 'vote' && was !== 'vote') this.renderVote();
+    if (which === 'swap' && was !== 'swap') this.renderSwap();
+    if (was === 'arrive' && which !== 'arrive') for (const text of this.arrivalNotes.splice(0)) this.note(text);
     this.view?.setPaused?.(which !== null && PAUSES.includes(which));
-    if (was === 'leave' && which !== 'leave' && !this.disposed) this.onStay?.();
+    if (was === 'leave' && which !== 'leave' && !this.disposed && !this.ending) this.onStay?.();
     if (which === 'menu') {
-      this.openNameBox(false);
       this.renderMenuGame();
       this.renderMutedList();
       this.renderMic();
     }
-    // Always open at the top, not wherever it was scrolled to last time.
-    if (which) $(which).querySelector<HTMLElement>('.sheet-body, .sheet')!.scrollTop = 0;
+    // Always open at the top, not wherever it was scrolled to last time. (A sheet with a header
+    // scrolls its body: the first of '.sheet-body, .sheet' was always the sheet, which doesn't.)
+    if (which) ($(which).querySelector<HTMLElement>('.sheet-body') ?? $(which).querySelector<HTMLElement>('.sheet')!).scrollTop = 0;
+  }
+
+  /**
+   * The sheet that waited for the one open to close, if it still stands: a friend's arrival (while
+   * your mic is off), an ask to swap seats you haven't answered, or a vote you haven't seen.
+   */
+  private waitingSheet(): Sheet | null {
+    if (this.arrivalWaiting) {
+      this.arrivalWaiting = null;
+      if (!this.voice.micOn) return 'arrive';
+    }
+    if (this.swapNow?.to === this.alias) return 'swap';
+    if (this.voteWaits()) {
+      this.voteShown = true;
+      return 'vote';
+    }
+    return null;
   }
 
   /** The game's own menu actions, above Switch game. */
@@ -1327,10 +2463,12 @@ export class RoomApp {
     clearInterval(this.pingTimer);
     // (Or this table's chat pause keeps switching off the next table's message box.)
     clearInterval(this.pauseTimer);
+    this.stopVoteTimer();
     for (const c of this.cleanups) c();
     this.cleanups = [];
     for (const id of SHEETS) $(id).hidden = true;
     $('reconnect').hidden = true;
+    for (const id of ['btn-back', 'btn-join']) $(id).hidden = true;
   }
 }
 

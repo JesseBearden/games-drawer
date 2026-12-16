@@ -462,6 +462,42 @@ export class MahjongTable implements View {
   }
 
   /**
+   * Sideways on a phone the player across is one line between the tabs in the top corners: in
+   * the middle when it fits there, otherwise moved along just enough to clear them, since Invite
+   * joined Messages and the menu on the right (user, 2026-12-15). Where even that won't do (the
+   * smallest phones), Invite leaves the bar while this table shows (it's still in the menu):
+   * never over the player across. The mic tab counts at its widest, Unmute mic, so the row stays
+   * put as you mute and unmute.
+   */
+  private fitAcross(wide: boolean) {
+    const root = this.q('.mj');
+    const row = this.q('.mj-pos-2');
+    root.style.removeProperty('--across-x');
+    root.removeAttribute('data-tabs-tight');
+    if (!wide) return;
+    const GAP = 6;
+    const box = (id: string) => {
+      const el = $(id);
+      return el.hidden || !el.offsetWidth ? null : el.getBoundingClientRect();
+    };
+    const mic = box('btn-mic');
+    const widest = parseFloat(getComputedStyle($('game')).getPropertyValue('--mic-widest')) || 160;
+    const left = mic ? mic.left + widest + GAP : 0;
+    const rightOf = (ids: string[]) => Math.min(innerWidth, ...ids.map(box).map((b) => b?.left ?? innerWidth)) - GAP;
+    const r = row.getBoundingClientRect();
+    // (How far to move it along to fit between `left` and `right`; null when it's too wide.)
+    const along = (right: number) => (r.width > right - left ? null : Math.min(0, right - r.right) || Math.max(0, left - r.left));
+    let x = along(rightOf(['btn-invite', 'btn-chat', 'btn-menu']));
+    if (x === null) {
+      root.setAttribute('data-tabs-tight', '');
+      const right = rightOf(['btn-chat', 'btn-menu']);
+      // (Too wide even then: in the middle of the room it has.)
+      x = along(right) ?? (left + right - r.left - r.right) / 2;
+    }
+    if (x) root.style.setProperty('--across-x', `${x / (this.scale || 1)}px`);
+  }
+
+  /**
    * The Learning card never scrolls (user, 2026-11-25): when its space is shorter (or narrower)
    * than the card, the whole card is scaled down to fit. Its height doesn't change from play to
    * play, so neither does the scale.
@@ -1208,6 +1244,7 @@ export class MahjongTable implements View {
       const top = root.getBoundingClientRect().top + 8 * this.scale;
       root.style.setProperty('--learn-top', `${Math.max(6, Math.ceil((tabs - top) / this.scale + 5))}px`);
     }
+    this.fitAcross(wide);
     this.fitLearn();
     // The wall is four sides of 18 stacks, each sticking out past the next (a pinwheel, like a
     // real table: user, 2026-11-23): 21 stacks across. On tablets and computers

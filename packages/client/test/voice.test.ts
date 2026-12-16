@@ -587,8 +587,9 @@ describe('the mic itself', () => {
   function make() {
     const toasts: string[] = [];
     const sent: ClientMessage[] = [];
-    let help = 0;
-    const v = new Voice('me', { enabled: true, iceServers: [] }, { send: (m) => sent.push(m), toast: (t) => toasts.push(t), micHelp: () => help++, changed: () => {}, speaking: () => {} });
+    // (Each time how to allow the mic was shown: whether it was the first no, Show me how.)
+    const help: (boolean | undefined)[] = [];
+    const v = new Voice('me', { enabled: true, iceServers: [] }, { send: (m) => sent.push(m), toast: (t) => toasts.push(t), micHelp: (first) => help.push(first), changed: () => {}, speaking: () => {} });
     return { v, toasts, sent, helpShown: () => help };
   }
   const pending = () => {
@@ -707,22 +708,22 @@ describe('the mic itself', () => {
     v.teardown();
   });
 
-  it('after a no, Turn on mic asks the browser again, and shows how to allow it only if it says no again', async () => {
+  it('a no says the mic is blocked straight away: Show me how the first time, the steps after that', async () => {
     const { v, toasts, helpShown } = make();
     refuse = true;
     v.turnOn();
     await wait(1);
-    expect([v.micProblem, helpShown(), toasts.at(-1)]).toEqual(['blocked', 0, 'Your mic is blocked. Tap Turn on mic to try again.']);
+    expect([v.micProblem, helpShown(), toasts]).toEqual(['blocked', [true], []]);
     v.turnOn();
     await wait(1);
     v.turnOn();
     await wait(1);
-    expect([helpShown(), toasts.length]).toEqual([2, 1]);
+    expect([helpShown(), toasts]).toEqual([[true, false, false], []]);
     // The question closed by mistake, answered this time.
     refuse = false;
     v.turnOn();
     await wait(1);
-    expect([v.inVoice, v.micProblem, asked.length, helpShown()]).toEqual([true, null, 1, 2]);
+    expect([v.inVoice, v.micProblem, asked.length, helpShown().length]).toEqual([true, null, 1, 3]);
     v.teardown();
   });
 

@@ -28,22 +28,25 @@ const option = (name) => {
   return value;
 };
 
-/** Sit down at a new table for `game` and press I'm ready. */
+/** Start `game` on your own from its page (the computer plays the empty seats). */
 async function sitDown(page, base, game) {
   await page.goto(base + '/' + game);
-  await page.waitForSelector('#lobby-view[data-page="setup"], #lobby-view[data-page="choice"]');
-  if (await page.locator('#chat-collapse').isVisible()) await page.locator('#chat-collapse').click();
-  await page.locator('.tb-go [data-act="ready"], .tb-go [data-act="play"]').first().click();
+  await page.waitForSelector('#lobby-view[data-page="game"]');
+  await page.locator('.tb-go [data-act="start"]').click();
   await page.waitForSelector(`#game[data-view="${game}"]`);
   // Pop-up notes come and go: keep them out of the picture.
   await page.addStyleTag({ content: '#toasts { visibility: hidden !important; }' });
   await micOn(page);
 }
 
-/** Turn the mic on (Chrome's pretend mic), so the top bar shows Mute mic as it does mid-game. */
+/**
+ * Turn the mic on (Chrome's pretend mic), so the top bar shows Mute mic as it does mid-game. On
+ * your own there's no mic tab (it comes with the first friend): then there's nothing to do.
+ */
 async function micOn(page) {
   const mic = page.getByRole('button', { name: 'Turn on mic' });
-  if (await mic.isVisible().catch(() => false)) await mic.click();
+  if (!(await mic.isVisible().catch(() => false))) return;
+  await mic.click();
   await page.getByRole('button', { name: 'Mute mic' }).waitFor({ timeout: 8000 }).catch(() => console.log('  (the mic did not come on)'));
   await page.mouse.move(VW / 2, 6);
 }
@@ -108,13 +111,16 @@ const SHOTS = {
   },
   // A new 100-piece puzzle, the pieces spread round the frame.
   async jigsaw(page, base) {
+    // Jigsaw's page holds the picker (user, 2026-12-14). The balloons aren't among its first 12
+    // pictures: search for them, as a person would.
     await page.goto(base + '/jigsaw');
-    await page.waitForSelector('#game[data-view="jigsaw"] .pz-setup:not([hidden])');
-    if (await page.locator('#chat-collapse').isVisible()) await page.locator('#chat-collapse').click();
+    await page.waitForSelector('#lobby-view[data-page="game"]');
+    const lobby = page.locator('#lobby-view');
+    await lobby.locator('.pz-search').fill('balloon');
+    await lobby.locator('.pz-image[data-image="balloons"]').click();
+    await lobby.locator('[data-count="100"]').click();
+    await lobby.locator('.tb-go [data-act="start"]').click();
     const view = page.locator('#jigsaw-view');
-    await view.locator('[data-image="balloons"]').click();
-    await view.locator('[data-count="100"]').click();
-    await view.locator('.pz-start').click();
     await view.locator('.pz-play').waitFor();
     await view.locator('.pz-loading').waitFor({ state: 'hidden' });
     await page.addStyleTag({ content: '#toasts { visibility: hidden !important; }' });

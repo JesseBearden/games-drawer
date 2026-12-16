@@ -6,6 +6,7 @@ import {
   DEFAULT_CONFIG,
   isDeviceId,
   isInviteToken,
+  isPuzzleId,
   isRoomCode,
   isStagingHost,
   normalizeRoomCode,
@@ -15,6 +16,7 @@ import {
   type ErrorCode,
   type GameId,
   type GameConfig,
+  type PuzzleSummary,
   type RoomRequest,
   type VoiceSettings,
   type ServerMessage,
@@ -26,7 +28,7 @@ import type { LogSink } from './eventlog';
 import { clientIp, originAllowed, originHostname, SessionSigner, TokenBucket, WindowCounter } from './guard';
 import { RoomManager } from './manager';
 import type { Conn, Room, TurnSettings } from './room';
-import { PuzzleStore } from './puzzleStore';
+import { PuzzleStore, StoreBusy } from './puzzleStore';
 import type { PhotoChecker } from './photoCheck';
 import { photoRoutes } from './photos';
 import { serveStatic, tableCodeOf } from './static';
@@ -76,6 +78,31 @@ export const DEFAULT_LIMITS: Limits = {
  */
 const CLOSE_WAIT_MS = 2000;
 
+/** Jigsaw's page may ask about the puzzles saved in a browser this often from one address, a minute. */
+const SAVES_ASKS_PER_MINUTE = 20;
+/** The browser remembers at most 30 saves (jigsawPicker.ts): never look up more than that at once. */
+const SAVES_ASK_MAX = 30;
+
+/**
+ * How the saved puzzles `ids` are going, and which are gone (a browser forgets those), two at a
+ * time: a stalled shared disk holds a worker thread per read. One the disk is too busy to look at
+ * is neither, and the browser keeps it for next time.
+ */
+export async function puzzleSummaries(store: PuzzleStore, ids: string[]): Promise<{ saves: PuzzleSummary[]; gone: string[] }> {
+  const saves: PuzzleSummary[] = [];
+  const gone: string[] = [];
+  for (let i = 0; i < ids.length; i += 2) {
+    const batch = ids.slice(i, i + 2);
+    const found = await Promise.all(batch.map((id) => store.summary(id).catch((err) => (err instanceof StoreBusy ? ('busy' as const) : Promise.reject(err)))));
+    found.forEach((s, k) => {
+      if (s === 'busy') return;
+      if (s) saves.push(s);
+      else gone.push(batch[k]);
+    });
+  }
+  return { saves, gone };
+}
+
 /** Closing waits this long at most for the last puzzle saves to reach the shared disk. */
 const SAVES_FINISH_MS = 5000;
 
@@ -95,7 +122,7 @@ export interface ServerOptions {
   emptyRoomMs: number;
   /** Close a table after this long with nobody playing or talking (default 10 minutes). */
   idleRoomMs?: number;
-  /** Game Setup's countdown (default READY_COUNTDOWN_MS; the browser tests shorten it). */
+  /** The countdown once a game is picked (default READY_COUNTDOWN_MS; the browser tests shorten it). */
   readyCountdownMs?: number;
   maxPrivateRooms: number;
   /** Signs session credentials. Random per boot if unset (rooms reset on restart anyway). */
@@ -215,6 +242,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   const connects = new WindowCounter(60_000);
   const privateCreates = new WindowCounter(10 * 60_000);
   const failedJoins = new WindowCounter(5 * 60_000);
+  const savesAsked = new WindowCounter(60_000);
   const admin = createAdmin({
     passwordHash: o.adminPasswordHash,
     logDirs: o.adminLogDirs ?? [],
@@ -273,6 +301,31 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         const crossSite = req.headers['sec-fetch-site'] === 'cross-site' || !ours;
         const info = tableLookup(url, clientIp(req, o.trustProxy), crossSite, isDeviceId(device) ? device : null);
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(info));
+        return;
+      }
+      if (url.pathname === '/api/puzzles') {
+        // Jigsaw's page asks how the puzzles saved in your browser are going (their ids are all it
+        // sends): before any table opens, so there's no table to ask (user, 2026-12-14: the puzzle
+        // picker is part of the page). Each is a file read, so an address asks a few times a minute.
+        // Only our own page asks, as for /api/table (it sends x-gd; another website can't add a
+        // header): another website's hidden pictures mustn't use up a household's asks, leaving
+        // Continue empty on their Jigsaw page for a minute (review 2026-12-15).
+        if (!req.headers['x-gd'] || req.headers['sec-fetch-site'] === 'cross-site') {
+          res.writeHead(403, { 'cache-control': 'no-store' }).end();
+          return;
+        }
+        const ip = clientIp(req, o.trustProxy);
+        const now = Date.now();
+        if (savesAsked.count(ip, now) >= SAVES_ASKS_PER_MINUTE) {
+          res.writeHead(429, { 'cache-control': 'no-store' }).end();
+          return;
+        }
+        savesAsked.add(ip, now);
+        const ids = [...new Set((url.searchParams.get('ids') ?? '').split(','))].filter(isPuzzleId).slice(0, SAVES_ASK_MAX);
+        puzzleSummaries(puzzles, ids).then(
+          (out) => res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(out)),
+          () => res.writeHead(503, { 'cache-control': 'no-store' }).end(),
+        );
         return;
       }
       if (o.production) {
@@ -513,7 +566,8 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
           conn.batches = msg.batch === true;
           let result;
           try {
-            result = lookup.room.join(conn, session, msg.name || randomName(), msg.device, msg.deviceId);
+            // A made-up name only opens a new table (the way in): anyone joining one chose theirs.
+            result = lookup.room.join(conn, session, msg.name || randomName(), msg.device, msg.deviceId, req.kind === 'create-private' && msg.madeUp === true);
           } catch (err) {
             // Half-joined: take them off the table again, or a "connected" ghost keeps the seat.
             try {
@@ -524,12 +578,14 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
             throw err;
           }
           if (!result.ok) {
-            problems.server('table-full', { conn, game: lookup.room.game?.id ?? LOBBY });
+            if (result.code === 'room-full') problems.server('table-full', { conn, game: lookup.room.game?.id ?? LOBBY });
             return fail(result.code, result.message);
           }
           room = lookup.room;
           clock?.wake();
           clearTimeout(helloTimer);
+          // Start on a game's page, on your own: the game is on before the welcome, which brings it.
+          if (req.kind === 'create-private' && req.game && req.start) room.startAlone(session, req.game, req.start);
           // Welcome, who's in voice, then the game's own start-up message.
           room.sendWelcome(session, result);
           return;
@@ -609,6 +665,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         connects.sweep(t);
         privateCreates.sweep(t);
         failedJoins.sweep(t);
+        savesAsked.sweep(t);
         if (t - lastSweep >= PUZZLE_SWEEP_MS) {
           lastSweep = t;
           sweepPuzzles('old');

@@ -1,15 +1,9 @@
 /*
- * Jigsaw: its Game Setup (the puzzle picker and your own photo), the table, the tool bar, the
- * picture, the magnifier, everyone's pointers and the finished puzzle. The board itself is drawn
- * by jigsawView.ts.
+ * Jigsaw: its puzzle picker on its page (jigsawPicker.ts: the pictures, your own photo, how many
+ * pieces), the table, the tool bar, the picture, the magnifier, everyone's pointers and the
+ * finished puzzle. The board itself is drawn by jigsawView.ts.
  */
 
-/* The puzzle picker, Jigsaw's Game Setup: a page over the puzzle table, scrolling like Game Setup
-   (it's a .lobby-view too, which gives it the rest). */
-.jigsaw-view .pz-setup {
-  position: absolute;
-  inset: 0;
-}
 #game .jigsaw-view {
   color: var(--ink);
   font-family: var(--font);
@@ -465,13 +459,8 @@
   }
 }
 
-/* Jigsaw's Game Setup (user, 2026-12-06), laid out like every Game Setup (lobby.ts, table.css):
-   the same column, heading, name tags, Change game and strip. Each of its parts is a heading at
-   Game Setup's size ("Pick your seat"'s) over its choices. */
-#game .pz-here,
-#game .pz-saves-box {
-  display: contents;
-}
+/* The puzzle picker, on Jigsaw's page (user, 2026-12-14: one page per game), in the page's
+   column: each of its parts is a heading at a section's size over its choices. */
 #game .pz-part {
   display: grid;
   gap: 12px;
@@ -482,8 +471,10 @@
   gap: 4px;
 }
 
-/* Your own photos: the table's photos sit in the grid with the rest, after a "Your own photo"
-   tile (a dashed space with a camera, where a picture would be). */
+/* Your own photos: the table's photos sit in the grid with the rest, after a "Your photo" tile:
+   sky felt with a camera where a picture would be, as Surprise me has lilac and a die (review
+   2026-12-15, Claude's call: it was a dashed outline, and the felt has no outlines). Sky is
+   Jigsaw's own felt, and sits with lilac and beside the pictures without pulling the eye. */
 #game .pz-own {
   display: contents;
 }
@@ -493,13 +484,184 @@
   justify-content: center;
   width: 100%;
   aspect-ratio: 3 / 2;
-  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
   border-radius: 6px;
-  color: var(--cobalt);
+  --fc: var(--sky);
+  background: var(--sky) var(--sky-img) 0 0 / var(--paper-size);
+  color: var(--ink);
 }
 #game .pz-upload:disabled {
   cursor: progress;
   opacity: 0.75;
+}
+/* Surprise me (user, 2026-12-15), beside Your photo: a choice like a picture, so a tile like one,
+   with lilac felt and a die where the picture would be. The server picks the picture as the
+   puzzle starts. */
+#game .pz-surprise-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 6px;
+  --fc: var(--lilac);
+  background: var(--lilac) var(--lilac-img) 0 0 / var(--paper-size);
+  color: var(--ink);
+}
+
+/* Finding a picture (user, 2026-12-15): the search under Choose a puzzle, and the same in the
+   All pictures sheet. A box like every box you type into, with a magnifier at its start (in soft
+   ink, as a mask: the colour by its name) and a cross at its end to empty it. Its hint is laid
+   over it in the placeholder's ink, not as the placeholder: a placeholder is one line, and on a
+   phone the user's hint doesn't fit one ("…flowers, pai"). So the hint comes in three lengths,
+   picked by the box's width (user, 2026-12-15: "Can we reduce the hint in that case to make it
+   fit?"): the whole hint where it fits on one line (a box 380 px wide: a 412 phone), without
+   "animals" on most phones, and "Search, like dogs, flowers" on the narrowest (a 320 phone). If
+   even that doesn't fit (big text), it goes onto a second line and the box grows to hold it, as
+   it does where container queries aren't known (the whole hint, then). */
+.pz-find {
+  position: relative;
+  display: grid;
+  container-type: inline-size;
+}
+.pz-hint-mid,
+.pz-hint-short {
+  display: none;
+}
+@container (max-width: 379px) {
+  .pz-hint-long {
+    display: none;
+  }
+  .pz-hint-mid {
+    display: inline;
+  }
+}
+@container (max-width: 317px) {
+  .pz-hint-mid {
+    display: none;
+  }
+  .pz-hint-short {
+    display: inline;
+  }
+}
+.pz-find > .pz-search,
+.pz-find > .pz-hint {
+  grid-area: 1 / 1;
+}
+.pz-hint {
+  z-index: 1;
+  align-self: center;
+  padding: 10px 14px 10px 46px;
+  color: color-mix(in oklab, var(--ink) 70%, transparent);
+  font: 400 var(--type-text)/1.35 var(--font);
+  pointer-events: none;
+}
+.pz-search::placeholder {
+  color: transparent;
+}
+.pz-search:not(:placeholder-shown) + .pz-hint {
+  visibility: hidden;
+}
+.pz-find::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  background: var(--ink-soft);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5' fill='none' stroke='%23000' stroke-width='2.4'/%3E%3Cpath d='M15.5 15.5l5 5' stroke='%23000' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5' fill='none' stroke='%23000' stroke-width='2.4'/%3E%3Cpath d='M15.5 15.5l5 5' stroke='%23000' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+}
+.pz-search {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding-left: 46px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.pz-search::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+/* (As big as the box's inside allows: 32, under DESIGN.md's 44 for a thing to tap. Deleting
+   empties the box too.) */
+.pz-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  background: var(--ink-soft);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7l10 10M17 7L7 17' stroke='%23000' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / 20px no-repeat;
+  cursor: pointer;
+}
+/* What a search found ("5 pictures match “flower”."), and when it found nothing, what to try. A
+   search's own words can be long, unbroken: they wrap anywhere rather than run out of the sheet. */
+#game .pz-found {
+  margin: 0;
+  color: var(--ink-soft);
+  font: 400 var(--type-note)/1.4 var(--font);
+  overflow-wrap: anywhere;
+}
+#game .pz-found.pz-none {
+  color: var(--ink);
+  font-size: var(--type-text);
+}
+/* (A search that found nothing has no grid: the line says so, under the box.) */
+.pz-images:empty {
+  display: none;
+}
+
+/* All pictures (Show more pictures): a sheet as wide as the others, three pictures across (wider on a
+   large layout: below), with
+   its header, the search under it, and only the pictures scrolling. As tall as there's room for,
+   so it doesn't jump about as a search finds fewer. */
+#game .pictures-sheet {
+  height: 100%;
+}
+#game .pictures-sheet:focus {
+  outline: none;
+}
+.pictures-find {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px 2px;
+}
+#game .pictures-sheet .sheet-body {
+  flex: 1;
+  padding-top: 14px;
+}
+#game .pictures-sheet .pz-images {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* On a large layout (the two-column pages: lobby.ts roomForWide), the sheet is as wide as the
+   page, 960, with six across, each picture the size of the page's (user, 2026-12-15: "The search
+   dialog on a 'large' layout should be wider. It's currently 3 wide like phones. The original
+   mock had it wider"; mock C, docs/design/jigsaw-search/). */
+#game:has(#lobby-view.is-wide) .pictures-sheet {
+  width: min(960px, 100%);
+}
+#game:has(#lobby-view.is-wide) .pictures-sheet .pz-images {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+/* (Where the next pictures start coming, as it nears the bottom.) */
+.pz-end {
+  height: 1px;
+  margin-top: -14px;
+}
+/* A phone or a window turned sideways: a little less round the search, for more of the pictures. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .pictures-find {
+    padding: 8px 20px 0;
+  }
+  #game .pictures-sheet .sheet-body {
+    padding-top: 10px;
+  }
 }
 
 /* What happens to your photo, shown before you choose one. */
@@ -546,9 +708,11 @@
   width: 72px;
   height: 72px;
   overflow: hidden;
-  border: 2px dashed color-mix(in oklab, var(--cobalt) 55%, transparent);
+  /* (Your photo's tile in small: sky felt and the camera, until the photo covers it.) */
   border-radius: 8px;
-  color: var(--cobalt);
+  --fc: var(--sky);
+  background: var(--sky) var(--sky-img) 0 0 / var(--paper-size);
+  color: var(--ink);
 }
 #game .pz-photo-thumb img {
   position: absolute;
@@ -691,10 +855,4 @@
   --pz-area: rgb(var(--shade) / 0.025);
   --pz-frame: var(--paper);
   --pz-frame-img: var(--paper-img);
-}
-/* While the puzzle picker (Jigsaw's Game Setup) is up, the screen is Game Setup's cream felt,
-   under the bar too, as between games. */
-#game[data-view='jigsaw']:has(.pz-setup:not([hidden])) {
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
 }

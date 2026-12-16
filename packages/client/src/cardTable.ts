@@ -1,7 +1,7 @@
 import { patchHtml } from './dom';
 import { seatFelts } from './felts';
 import { fitNameLines } from './fitName';
-import { AWAY_SVG } from './html';
+import { AWAY_SVG, COMPUTER_SVG } from './html';
 import { suitSvg, type Suit } from './paperArt';
 
 /**
@@ -169,10 +169,10 @@ export class CardStage {
  * the stage and its design, the four name tags round the table, the line saying what's happening,
  * your tag and Scores, your hand, the bar, and the score sheet's box (scoreSheet.ts). A game
  * brings only what's its own: what lies in the middle (the trick, the piles, the board), the
- * control under the line (its one main button, or Spades' bids), its news in the bar's cells if it
- * has a bar (Spades' Us and Them; Three Thirteen's what's wild and Left over), and any piece of its
- * own on the stage (Dominoes' Ends add up to: a chip, .ct-chip in cardTable.css). Hearts, Spades,
- * Three Thirteen and Dominoes are all on it.
+ * control under the line (its one main button), its news in the bar's cells if it has a bar
+ * (Spades' Us and Them; Three Thirteen's what's wild and Left over), and any piece of its own on
+ * the stage (Dominoes' Ends add up to: a chip, .ct-chip in cardTable.css; Spades' bid sheet and
+ * the shade behind it). Hearts, Spades, Three Thirteen and Dominoes are all on it.
  */
 
 /** The cards played this trick, each in its player's slot (Hearts, Spades). */
@@ -204,9 +204,9 @@ export function lineHtml(words: string, mark = '') {
 export interface TableParts {
   /** The middle of the table, above the line saying what's happening: TRICK_HTML, the piles, the board. */
   middle: string;
-  /** Under that line: the game's one main button (Pass, Go out, Draw a tile), or Spades' bids. */
+  /** Under that line: the game's one main button (Pass, Go out, Draw a tile). */
   under?: string;
-  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Dominoes' Ends add up to). */
+  /** The game's own pieces on the stage, placed by its rules in cardTable.css (Dominoes' Ends add up to, Spades' bid sheet). */
   pieces?: string;
   /**
    * The bar's cells (Spades' Us and Them; Three Thirteen's what's wild and Left over): a game that
@@ -470,9 +470,8 @@ export function markSpeaking(root: ParentNode, speaking: ReadonlySet<string>) {
 
 // ------------------------------------------------------------------ name tags
 
-/** A small computer screen: a computer player (name tags only, not score sheets). */
-export const COMPUTER_SVG =
-  '<svg viewBox="0 0 16 14" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10v2.5M4.8 12.6h6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+/** A small computer screen: a computer player (name tags only, not score sheets; html.ts). */
+export { COMPUTER_SVG };
 
 /** A small "zzz": someone who dropped out (a computer plays for them). The who's-here tags use it too. */
 export { AWAY_SVG };

@@ -47,10 +47,10 @@ function table(rules?: { points: boolean; full: boolean; learning?: boolean }) {
   const env = setup();
   const a = joinPrivate(env.mgr, 'session-aaaa');
   const b = joinPrivate(env.mgr, 'session-bbbb', a.room.code);
+  // (bbbb arrives across, at seat 2, and moves beside aaaa: next to play.)
+  b.room.handle('session-bbbb', { t: 'sit', seat: 1 });
   a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong' });
   if (rules) a.room.handle('session-aaaa', { t: 'mj-rules', ...rules });
-  a.room.handle('session-aaaa', { t: 'sit', seat: 0 });
-  a.room.handle('session-aaaa', { t: 'ready', ready: true });
   b.room.handle('session-bbbb', { t: 'ready', ready: true });
   return { ...env, a, b, game: a.room.game as MahjongGame };
 }
@@ -199,7 +199,6 @@ describe('Mahjong at a table', () => {
     const env = setup();
     const a = joinPrivate(env.mgr, 'session-aaaa');
     a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong' });
-    a.room.handle('session-aaaa', { t: 'sit', seat: 0 });
     a.room.handle('session-aaaa', { t: 'ready', ready: true });
     const alone = { ...env, a, b: a, game: a.room.game as MahjongGame };
     playPeople(alone, () => !!alone.game.claim?.waiting.has(0));
@@ -263,6 +262,7 @@ describe('Mahjong at a table', () => {
   it('the table’s Mahjong choices only change while Mahjong is picked', () => {
     const env = setup();
     const a = joinPrivate(env.mgr, 'session-aaaa');
+    joinPrivate(env.mgr, 'session-bbbb', a.room.code);
     a.room.handle('session-aaaa', { t: 'mj-rules', points: true, full: true });
     expect(a.room.tableSetup().mahjong).toEqual({ points: false, full: false, learning: false });
     a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong' });
@@ -279,9 +279,7 @@ describe('Mahjong at a table', () => {
   it('Learning Mode: every discard asks each person, whether or not they can take it, with no time limit', () => {
     const env = setup();
     const a = joinPrivate(env.mgr, 'session-aaaa');
-    a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong' });
-    a.room.handle('session-aaaa', { t: 'mj-rules', points: false, full: false, learning: true });
-    a.room.handle('session-aaaa', { t: 'sit', seat: 0 });
+    a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong', choices: { mahjong: { points: false, full: false, learning: true } } });
     a.room.handle('session-aaaa', { t: 'ready', ready: true });
     const alone = { ...env, a, b: a, game: a.room.game as MahjongGame };
     let asked = 0;
@@ -312,9 +310,7 @@ describe('Mahjong at a table', () => {
   it('Learning Mode: your own discards don’t ask you', () => {
     const env = setup();
     const a = joinPrivate(env.mgr, 'session-aaaa');
-    a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong' });
-    a.room.handle('session-aaaa', { t: 'mj-rules', points: false, full: false, learning: true });
-    a.room.handle('session-aaaa', { t: 'sit', seat: 0 });
+    a.room.handle('session-aaaa', { t: 'pick', game: 'mahjong', choices: { mahjong: { points: false, full: false, learning: true } } });
     a.room.handle('session-aaaa', { t: 'ready', ready: true });
     const alone = { ...env, a, b: a, game: a.room.game as MahjongGame };
     playPeople(alone, () => !!alone.game.claim && alone.game.hand?.lastDiscard?.seat === 0 && alone.game.hand.step === 'claim');

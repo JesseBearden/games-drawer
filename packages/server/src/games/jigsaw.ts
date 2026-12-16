@@ -20,7 +20,7 @@ import {
   type PuzzlePhase,
   type PuzzleServerMessage,
   type PuzzleState,
-  type PuzzleSummary,
+  type PuzzlePick,
 } from '@tank/shared';
 import { StoreBusy, type PuzzleStore } from '../puzzleStore';
 import type { GameHost, Member, Outgoing, ServerGame } from './types';
@@ -37,10 +37,6 @@ const SAVE_DELAY_MS = 4000;
 /** How close (as a fraction of a piece's short side) two pieces must be to snap together. */
 const SNAP = 0.22;
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
-/** One person may ask "which of my saves are still there?" this often (each save is a file read). */
-const SAVES_ASK_GAP_MS = 3000;
-/** The browser remembers at most 30 saves; never look up more than that at once. */
-const SAVES_ASK_MAX = 30;
 /** A save that hasn't come back from the disk in this long isn't waited for. */
 const LOAD_MAX_MS = 10_000;
 /**
@@ -127,6 +123,25 @@ class Taken {
  * pieces that fit snap into groups; a group dropped where it belongs locks into the frame. The
  * puzzle saves to disk as it changes, so it can be continued later by its id.
  */
+/**
+ * What a table remembers about its puzzles from one game to the next: each puzzle is a new game
+ * (started from Jigsaw's page, user 2026-12-14), and these must outlast it. The Room keeps one.
+ */
+export interface JigsawMemory {
+  /**
+   * A save's read hasn't come back from the disk yet, even if it was given up on (LOAD_MAX_MS).
+   * Another isn't started on top of it: on a stalled disk each one holds a file thread.
+   */
+  readOut: boolean;
+  missedAt: number;
+  toldNotNowAt: number;
+  toldTooManyAt: number;
+}
+
+export function jigsawMemory(): JigsawMemory {
+  return { readOut: false, missedAt: -Infinity, toldNotNowAt: -Infinity, toldTooManyAt: -Infinity };
+}
+
 export class JigsawGame implements ServerGame {
   readonly id = 'jigsaw' as const;
   readonly capacity = maxPeople('jigsaw');
@@ -142,23 +157,18 @@ export class JigsawGame implements ServerGame {
   private cursors = new Map<string, PuzzleServerMessage>();
   private drags = new Map<string, PuzzleServerMessage>();
   private liveSentAt = -Infinity;
-  private savesAskedAt = new Map<string, number>();
   /** A saved puzzle is being read from the disk: since when, and for whom. */
-  private loading: { at: number; name: string } | null = null;
-  /**
-   * That read hasn't come back from the disk yet, even if it was given up on (LOAD_MAX_MS). Another
-   * isn't started on top of it: on a stalled disk each one holds a file thread.
-   */
-  private readOut = false;
-  private missedAt = -Infinity;
-  private toldNotNowAt = -Infinity;
+  private loading: { at: number; by: Member } | null = null;
   private tidiedAt = -Infinity;
-  private toldTooManyAt = -Infinity;
   private disposed = false;
+  /** Starting on the table's pick (begin): if it doesn't start, the table goes back to the page. */
+  private beginning = false;
 
   constructor(
     private host: GameHost,
     private store: PuzzleStore,
+    /** What the table remembers from one puzzle to the next (JigsawMemory). */
+    private memo: JigsawMemory = jigsawMemory(),
   ) {}
 
   // ------------------------------------------------------------------ people
@@ -186,7 +196,30 @@ export class JigsawGame implements ServerGame {
     this.letGo(m);
   }
 
-  renamed() {}
+  /**
+   * A photo's puzzle is called after whoever added it, as the table's photos are (Room.photoTitle):
+   * after a rename, anyone who comes later is sent the name as it is now. (Above all the first
+   * name chosen: the photo was "Photo you added" while that person was on their own.)
+   */
+  renamed() {
+    const s = this.state;
+    const photo = s && photoIdOf(s.image) ? this.host.photos?.().find((p) => p.image === s.image) : undefined;
+    if (s && photo) s.title = photo.title;
+  }
+
+  /** A line in Messages that names `m`: never while their name is made up (as Room.lineAbout). */
+  private lineAbout(m: Member, text: string) {
+    if (m.named !== false) this.host.systemChat(text);
+  }
+
+  /**
+   * Why the puzzle `m` asked for didn't start: it pops up for them as well as going in Messages
+   * (on your own Messages isn't shown, so Continue looked dead). `said(", Jesse")` is the line,
+   * with their name, or with none while theirs is made up.
+   */
+  private refuse(m: Member, said: (name: string) => string) {
+    this.host.systemChat(said(m.named === false ? '' : `, ${m.name}`), m);
+  }
 
   // ------------------------------------------------------------------ geometry
 
@@ -470,22 +503,13 @@ export class JigsawGame implements ServerGame {
 
   sendInit(m: Member, _reclaimed = false) {
     this.host.send(m, this.stateMessage());
-    this.host.send(m, this.photosMessage());
-  }
-
-  private photosMessage(): PuzzleServerMessage {
-    return { t: 'pz-photos', on: !!this.host.photoUploads, photos: this.host.photos?.() ?? [] };
-  }
-
-  photosChanged() {
-    this.host.broadcast(this.photosMessage());
   }
 
   usesPhoto(image: string) {
     return this.state?.image === image;
   }
 
-  /** The puzzle picker, Jigsaw's Game Setup: no puzzle out. */
+  /** No puzzle out yet (a saved one still being read, as the game starts). */
   atSetup() {
     return this.phase === 'setup';
   }
@@ -544,21 +568,10 @@ export class JigsawGame implements ServerGame {
 
   handle(m: Member, input: GameInput) {
     switch (input.t) {
-      case 'pz-new':
-        return this.newPuzzle(m, input.image, input.pieces);
-      case 'pz-resume':
-        return this.resume(m, input.id);
+      // (A puzzle is picked, new or saved, on Jigsaw's page: begin. Which saves are still there,
+      // the page asks the server itself: /api/puzzles.)
       case 'pz-setup':
         return this.backToSetup(m);
-      case 'pz-saves': {
-        const now = this.host.now();
-        const last = this.savesAskedAt.get(m.session);
-        if (last !== undefined && now - last < SAVES_ASK_GAP_MS) return;
-        this.savesAskedAt.set(m.session, now);
-        const ids = [...new Set(input.ids)].slice(0, SAVES_ASK_MAX);
-        this.sendSaves(m, ids).catch((err) => this.host.log('jigsaw_saves_failed', { error: String(err) }));
-        return;
-      }
       case 'pz-cursor':
         this.cursors.set(m.session, { t: 'pz-cursor', by: m.alias, x: r1(input.x), y: r1(input.y) });
         return;
@@ -571,6 +584,25 @@ export class JigsawGame implements ServerGame {
       case 'pz-tidy':
         return this.tidy(m);
     }
+  }
+
+  /**
+   * Start on the puzzle the table picked on Jigsaw's page (user, 2026-12-14: the puzzle picker is
+   * part of the game's page): a new one, or a saved one to carry on. One that doesn't start (too
+   * many this hour, a save that's gone or won't open) takes the table back to the page.
+   */
+  begin(m: Member, pick: PuzzlePick) {
+    this.beginning = true;
+    if (pick.resume) this.resume(m, pick.resume);
+    else this.newPuzzle(m, pick.image, pick.pieces);
+    this.stillBeginning();
+  }
+
+  /** Started (or still reading the save), or not: then back to the page. */
+  private stillBeginning() {
+    if (!this.beginning || this.loading) return;
+    this.beginning = false;
+    if (this.phase === 'setup' && !this.disposed) this.host.toPage?.();
   }
 
   private newPuzzle(m: Member, imageId: string, count: number) {
@@ -606,25 +638,26 @@ export class JigsawGame implements ServerGame {
     this.scatter();
     this.reset('playing');
     this.saveNow();
-    this.host.systemChat(`${m.name} started a ${cols * rows}-piece puzzle: ${image.title}.`);
+    this.lineAbout(m, `${m.name} started a ${cols * rows}-piece puzzle: ${image.title}.`);
     this.host.log('jigsaw_new', { image: photo ? 'photo' : image.id, pieces: cols * rows, by: m.pid });
   }
 
   private resume(m: Member, id: string) {
     if (this.phase === 'playing' || this.loading) return;
     const now = this.host.now();
-    if (now - this.missedAt < MISS_GAP_MS) return;
+    if (now - this.memo.missedAt < MISS_GAP_MS) return;
     // The last one was given up on, but the disk still hasn't answered it.
-    if (this.readOut) return this.notNow(m.name);
+    if (this.memo.readOut) return this.notNow(m);
     if (!this.mayStart(m)) return;
-    const loading = { at: now, name: m.name };
+    const loading = { at: now, by: m };
     this.loading = loading;
-    this.readOut = true;
+    const memo = this.memo;
+    memo.readOut = true;
     const before = this.state;
     this.store
       .load(id)
       .finally(() => {
-        this.readOut = false;
+        memo.readOut = false;
       })
       .then((s) => {
         if (this.loading !== loading) return; // it took too long and was given up on
@@ -632,48 +665,33 @@ export class JigsawGame implements ServerGame {
         // Someone may have started another, or the table moved on, while the disk was read.
         if (this.disposed || this.phase === 'playing' || this.state !== before) return;
         this.resumed(m, id, s);
+        this.stillBeginning();
       })
       .catch((err) => {
         if (this.loading === loading) this.loading = null;
         // (Busy: too many reads are out across the server. Nothing was read, so no need to wait.)
-        if (err instanceof StoreBusy) return this.notNow(m.name);
-        this.missedAt = this.host.now();
-        this.host.log('jigsaw_load_failed', { error: String(err) });
+        if (err instanceof StoreBusy) this.notNow(m);
+        else {
+          this.memo.missedAt = this.host.now();
+          this.host.log('jigsaw_load_failed', { error: String(err) });
+        }
+        this.stillBeginning();
       });
   }
 
   /** The disk is slow or busy: say so (now and then), so Continue isn't simply dead. */
-  private notNow(name: string) {
+  private notNow(m: Member) {
     const now = this.host.now();
-    if (now - this.toldNotNowAt < NOT_NOW_GAP_MS) return;
-    this.toldNotNowAt = now;
-    this.host.systemChat(`That puzzle wouldn't open just now, ${name}. Try again in a moment.`);
-  }
-
-  private async sendSaves(m: Member, ids: string[]) {
-    // Two at a time: a stalled shared disk holds a worker thread per call, and Node has only a
-    // few for every file read (the site's own pictures and scripts included).
-    const saves: PuzzleSummary[] = [];
-    const gone: string[] = [];
-    for (let i = 0; i < ids.length; i += 2) {
-      const batch = ids.slice(i, i + 2);
-      // (A save the disk is too busy to look at is neither: the list keeps it for next time.)
-      const found = await Promise.all(batch.map((id) => this.store.summary(id).catch((err) => (err instanceof StoreBusy ? ('busy' as const) : Promise.reject(err)))));
-      found.forEach((s, k) => {
-        if (s === 'busy') return;
-        if (s) saves.push(s);
-        else gone.push(batch[k]);
-      });
-      if (this.disposed) return;
-    }
-    if (this.disposed) return;
-    this.host.send(m, { t: 'pz-saves', saves, gone });
+    if (now - this.memo.toldNotNowAt < NOT_NOW_GAP_MS) return;
+    this.memo.toldNotNowAt = now;
+    this.refuse(m, (name) => `That puzzle wouldn't open just now${name}. Try again in a moment.`);
   }
 
   private resumed(m: Member, id: string, s: PuzzleState | null) {
     if (!s) {
-      this.missedAt = this.host.now();
-      this.host.send(m, { t: 'pz-saves', saves: [], gone: [id] });
+      // (Back on the page, the picker hears it's gone and leaves it off the list.)
+      this.memo.missedAt = this.host.now();
+      this.refuse(m, (name) => `That puzzle isn't saved any more${name}.`);
       return;
     }
     this.host.puzzleStarted(m);
@@ -681,7 +699,7 @@ export class JigsawGame implements ServerGame {
     this.state = s;
     this.reset(s.doneAt !== null ? 'done' : 'playing');
     const pct = Math.round(puzzleProgress(s.pieces, s.locked) * 100);
-    this.host.systemChat(`${m.name} brought back a puzzle: ${s.title} (${pct}% done).`);
+    this.lineAbout(m, `${m.name} brought back a puzzle: ${s.title} (${pct}% done).`);
     this.host.log('jigsaw_resume', { id: s.id, by: m.pid });
   }
 
@@ -689,9 +707,9 @@ export class JigsawGame implements ServerGame {
   private mayStart(m: Member): boolean {
     if (this.host.mayStartPuzzle(m)) return true;
     const now = this.host.now();
-    if (now - this.toldTooManyAt < TOO_MANY_GAP_MS) return false;
-    this.toldTooManyAt = now;
-    this.host.systemChat(`That's a lot of puzzles for one hour, ${m.name}. Try again in a few minutes.`);
+    if (now - this.memo.toldTooManyAt < TOO_MANY_GAP_MS) return false;
+    this.memo.toldTooManyAt = now;
+    this.refuse(m, (name) => `That's a lot of puzzles for one hour${name}. Try again in a few minutes.`);
     return false;
   }
 
@@ -703,8 +721,11 @@ export class JigsawGame implements ServerGame {
     const untouched = !s || puzzleUntouched(s);
     if (s) this.saveIfChanged();
     this.state = null;
-    this.reset('setup');
-    this.host.systemChat(
+    this.held.clear();
+    this.holding.clear();
+    this.phase = 'setup';
+    this.lineAbout(
+      m,
       photo
         ? `${m.name} put the puzzle away. Puzzles of your own photos aren't saved.`
         : done
@@ -713,6 +734,9 @@ export class JigsawGame implements ServerGame {
             ? `${m.name} put the puzzle away (nothing was placed, so it wasn't kept).`
             : `${m.name} put the puzzle away (it's saved). Pick another, or continue one.`,
     );
+    // Everyone back on Jigsaw's page, where the next one is picked.
+    if (this.host.toPage) this.host.toPage();
+    else this.reset('setup');
   }
 
   private reset(phase: PuzzlePhase) {
@@ -879,7 +903,7 @@ export class JigsawGame implements ServerGame {
     s.moved = true;
     this.changed();
     this.host.broadcast({ t: 'pz-moved', pieces: loose.map((i) => [i, s.pieces[i].x, s.pieces[i].y, s.pieces[i].g]), locked: [...s.locked], by: m.alias, snapped: false });
-    this.host.systemChat(`${m.name} tidied up the loose pieces.`);
+    this.lineAbout(m, `${m.name} tidied up the loose pieces.`);
   }
 
   private checkDone() {
@@ -904,8 +928,9 @@ export class JigsawGame implements ServerGame {
     if (loading && now - loading.at >= LOAD_MAX_MS) {
       // The shared disk has stalled: don't leave Continue dead at this table.
       this.loading = null;
-      this.notNow(loading.name);
+      this.notNow(loading.by);
       this.host.log('jigsaw_load_failed', { error: 'timed out' });
+      this.stillBeginning();
     }
   }
 

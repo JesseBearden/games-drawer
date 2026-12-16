@@ -397,7 +397,8 @@ describe('the computer', () => {
     expect(mjShanten(T('d1 d4 d7 b2 b5 b8 c3 c6 c9 we ws ww wn'), 0)).toBeGreaterThanOrEqual(5);
   });
 
-  it('four computers finish hands without breaking the rules, with and without points', () => {
+  // (50 whole hands: about 2 seconds alone, and past the usual 5 with other tests running at once.)
+  it('four computers finish hands without breaking the rules, with and without points', { timeout: 30_000 }, () => {
     for (const rules of [NO_POINTS, POINTS]) {
       let wins = 0;
       for (let seed = 1; seed <= 25; seed++) {

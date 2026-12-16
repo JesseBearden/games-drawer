@@ -30,7 +30,7 @@ function helper(base, code) {
 
 module.exports = async function jigsaw({ browser, base, mp4, webp }) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 860 }, deviceScaleFactor: 1, ignoreHTTPSErrors: true });
-  // A known name: the game's page goes straight to its Game Setup, the puzzle picker.
+  // A known name, so the table's tags read Jesse rather than You.
   await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
   await friendlyNames(ctx);
   const page = await ctx.newPage();
@@ -50,12 +50,14 @@ module.exports = async function jigsaw({ browser, base, mp4, webp }) {
       }
     }),
   );
+  // Jigsaw's page holds the picker (user, 2026-12-14); the dog is its first picture.
   await page.goto(base + '/jigsaw');
-  await page.waitForSelector('#game[data-view="jigsaw"] .pz-setup:not([hidden])');
+  await page.waitForSelector('#lobby-view[data-page="game"]');
+  const lobby = page.locator('#lobby-view');
+  await lobby.locator('.pz-image[data-image="dog"]').click();
+  await lobby.locator('[data-count="20"]').click();
+  await lobby.locator('.tb-go [data-act="start"]').click();
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="20"]').click();
-  await view.locator('.pz-start').click();
   await view.locator('.pz-play').waitFor();
   await view.locator('.pz-loading').waitFor({ state: 'hidden' });
   while (!seen.state) await page.waitForTimeout(100);

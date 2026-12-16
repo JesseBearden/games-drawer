@@ -1,0 +1,402 @@
+/*
+ * Solitaire, Spider and FreeCell (solitaireView.ts; user, 2026-12-13), and Pyramid. The board is drawn at a
+ * fixed size for each of the card table's four designs and scaled to fit (CardStage); every place
+ * on it is worked out in the design's px by solLayout, so this file only says what things look
+ * like. Cards are the same ivory stock as every card game (cards.css): on phones (the two small
+ * designs) with the phone face (phoneFaceSvg), elsewhere with every card game's usual face
+ * (cardFaceSvg); backs are the user's felt card backs.
+ */
+
+/* The table: olive felt (user, 2026-12-14: "move the solitaire games to olive background instead
+   of baize"). Near-white words on olive are only 3.7:1, so nothing is written straight on it: who
+   you're watching sits on a cream chip (below). */
+#game[data-view='klondike'],
+#game[data-view='spider'],
+#game[data-view='freecell'],
+#game[data-view='pyramid'] {
+  --fc: var(--olive);
+  background: var(--olive) var(--olive-img) 0 0 / var(--paper-size);
+}
+.game[data-view='klondike'] .toasts,
+.game[data-view='spider'] .toasts,
+.game[data-view='freecell'] .toasts,
+.game[data-view='pyramid'] .toasts {
+  bottom: auto;
+  top: 34%;
+}
+
+#game .solitaire-view {
+  overflow: hidden;
+}
+#game .sol-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  /* A finger on the table moves cards, never the page. */
+  touch-action: none;
+}
+#game .sol-stage > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+/* (Reads the screen's safe areas for CardStage.) */
+#game .sol-safe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+/* Unseen too: measures how far in the bar's tabs reach (table.css's --tabs-l and --tabs-r), for
+   the strip of others' tags on a phone on its side (solitaireView.ts, tabsClear). */
+#game .sol-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ places */
+
+/* Where a card goes, while nothing's there: a card's shape cut into the cloth. */
+#game .sol-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  border-radius: calc(var(--cw) * 0.08);
+  background: rgb(var(--shade) / 0.1);
+  box-shadow: var(--cut-deep);
+}
+/* A foundation: an A pressed into the cloth, for where the Aces go. */
+#game .sol-slot-home::after {
+  content: 'A';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--table-words);
+  opacity: 0.4;
+  font: 800 calc(var(--cw) * 0.5) / 1 var(--font);
+}
+/* Pyramid's cards taken off: one pile, built on no Ace. */
+#game .sol-slot-off::after {
+  content: none;
+}
+#game .sol-slot-stock {
+  cursor: pointer;
+}
+/* The pile used up (Solitaire and Pyramid): an arrow pressed into the cloth while it can be turned
+   back over, with how many more times inside it when there's a limit (data-left); nothing once it
+   can't. */
+#game .sol-slot-stock:not(.is-spent)::before,
+#game .sol-slot-stock:not(.is-spent)::after {
+  position: absolute;
+  inset: 0;
+  color: var(--table-words);
+  opacity: 0.4;
+}
+#game .sol-slot-stock:not(.is-spent)::before {
+  content: '';
+  background: currentColor;
+  -webkit-mask: var(--turn-back) center / 62% no-repeat;
+  mask: var(--turn-back) center / 62% no-repeat;
+  --turn-back: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.5 14.5A8 8 0 1 1 17.7 6.3L21 9.5'/%3E%3Cpath d='M21 4v5.5h-5.5'/%3E%3C/svg%3E");
+}
+#game .sol-slot-stock[data-left]:not(.is-spent)::after {
+  content: attr(data-left);
+  display: grid;
+  place-items: center;
+  font: 800 calc(var(--cw) * 0.26) / 1 var(--font);
+}
+#game .sol-slot-stock.is-spent {
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ cards */
+
+#game .sol-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  transition: transform 0.22s var(--settle);
+  touch-action: none;
+}
+#game .sol-card[data-pile] {
+  cursor: grab;
+}
+#game .sol-card.sol-quiet {
+  transition: none;
+}
+/* On its way somewhere: over everything it passes. */
+#game .sol-card.sol-moving {
+  z-index: calc(1000 + var(--z, 0)) !important;
+}
+/* FreeCell: a run playing out a card at a time, each slide quick (solitaireView playOut sets --sol-step). */
+#game .solitaire-view.sol-stepping .sol-card {
+  transition-duration: var(--sol-step, 0.1s);
+}
+/* Pyramid: the card you picked up, waiting for one that makes 13 with it (DESIGN.md's Lifted). */
+#game .sol-card.sol-picked {
+  translate: 0 calc(var(--ch) * -0.08);
+  box-shadow: var(--card-up);
+}
+/* Held: following your finger, lifted off the table. */
+#game .sol-card.sol-held {
+  transition: none;
+  box-shadow: var(--card-up);
+  cursor: grabbing;
+}
+/* A back: one of the user's felt backs, cut to the card. */
+#game .sol-card.sol-down {
+  background-color: var(--card);
+  background-position: 0 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+/* A card that has nowhere to go: a small shake of the head. */
+#game .sol-card.sol-nope {
+  animation: sol-nope 0.3s ease;
+}
+@keyframes sol-nope {
+  25% {
+    translate: -3px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
+
+/* A win: the cards on the foundations hop, one after another (to iterate on: user, 2026-12-13). */
+#game .solitaire-view.sol-cheer .sol-home {
+  animation: sol-hop 0.5s var(--settle) both;
+  animation-delay: calc(var(--i, 0) * 0.15s);
+}
+@keyframes sol-hop {
+  45% {
+    translate: 0 -16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #game .sol-card {
+    transition: none;
+  }
+  #game .sol-card.sol-nope,
+  #game .solitaire-view.sol-cheer .sol-home {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ the people strip */
+
+/* Others at the table: a tag each, a button to watch their game. */
+#game .sol-strip {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+#game .sol-strip[hidden] {
+  display: none;
+}
+#game .sol-who {
+  appearance: none;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--corner-m);
+  --fc: var(--own);
+  background: var(--own) var(--own-img) 0 0 / var(--paper-size);
+  color: var(--ink);
+  font: 800 var(--type-text) / 1.1 var(--font);
+  box-shadow: var(--lift-1);
+  cursor: pointer;
+}
+/* On a phone (both small designs) a name is Note to start, as on the card table's tags
+   (DESIGN.md, How to write). */
+#game [data-design^='small'] .sol-who {
+  font-size: var(--type-note);
+}
+#game .sol-who:active {
+  box-shadow: var(--lift-0);
+  transform: translateY(1px);
+}
+#game .sol-who.is-away {
+  opacity: 0.6;
+}
+/* A name: one line, or Note when it's long (.sol-nm-note), or two lines of Note when it's longer
+   still (.sol-nm-two), ending in "…" only past two (solitaireView.ts, fitStrip). */
+#game .sol-nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#game .sol-nm.sol-nm-note {
+  font-size: var(--type-note);
+}
+/* (Two lines break between words only: fitStrip keeps a name to one line when a word of it is too
+   long for a line, as in a narrow tag with six at a small phone, where "Pen / ny" was the result.) */
+#game .sol-nm.sol-nm-two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-block-size: 2.3em;
+  white-space: normal;
+  text-align: center;
+}
+#game .sol-zzz {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+#game .sol-zzz svg {
+  width: 100%;
+  height: 100%;
+}
+/* Watching someone: who, and the way back. */
+#game .sol-strip.is-watching {
+  justify-content: space-between;
+  align-items: center;
+}
+/* Watching on a line of its own, in Note, and the name under it with the chip's whole width. */
+#game .sol-watching {
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: var(--corner-l);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  font: 400 var(--type-note) / 1.1 var(--font);
+}
+#game .sol-watching .sol-nm {
+  font-size: var(--type-text);
+  font-weight: 800;
+}
+#game [data-design^='small'] .sol-watching .sol-nm,
+#game .sol-watching .sol-nm.sol-nm-note {
+  font-size: var(--type-note);
+}
+#game .sol-back-btn {
+  flex: none;
+  height: 100%;
+  min-height: 0;
+  padding: 0 14px;
+}
+
+/* ------------------------------------------------------------------ notes over the table */
+
+#game .sol-note {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+#game .sol-note[hidden] {
+  display: none;
+}
+#game .sol-note > * {
+  pointer-events: auto;
+}
+/* No moves left: a strip held up at the foot of the table. */
+#game .sol-strip-note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  padding: 8px 8px 8px 18px;
+  border-radius: var(--corner-l);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-3);
+  color: var(--ink);
+}
+#game .sol-strip-note p {
+  margin: 0;
+  font: 400 var(--type-text) / 1.25 var(--font);
+}
+#game .sol-strip-note:not(:has(.pc-btn)) {
+  padding: 12px 18px;
+}
+/* Undo (user, 2026-12-15: "Undo: On / Off"), with it on: white felt in the bottom-left corner,
+   over the felt, for your own game. A column under it ends above it (solitaireView.ts,
+   measureUndo), so no card hides behind it. At a win, while the game finishes itself, and when
+   the strip at the foot has its own Undo, it steps out of sight but keeps its place, so nothing
+   moves. Greyed (felt.css) until there's a move to take back. */
+#game .sol-undo {
+  display: none;
+}
+#game .sol-has-undo .sol-undo {
+  display: inline-flex;
+  position: absolute;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 4;
+}
+#game .sol-undo.is-away {
+  visibility: hidden;
+}
+/* A win: a sheet over the dimmed table. */
+#game .sol-note.is-won {
+  top: 0;
+  bottom: 0;
+  align-items: center;
+  background: rgb(var(--shade) / 0.28);
+}
+/* The strip of felt under the tabs dims with it, so no band stays bright above the sheet (user,
+   2026-12-15: on a computer "the whole screen grays out except the top row"; Hearts' Scores sheet
+   does the same, cardTable.css). The tabs stay on top and work. */
+#game .arena:has(> .view:not([hidden]) > .sol-note.is-won:not([hidden]))::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--tabs-h);
+  background: rgb(var(--shade) / 0.28);
+}
+#game .sol-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: min(320px, 100%);
+  padding: 22px 24px 20px;
+  border-radius: var(--corner-l);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-3);
+  color: var(--ink);
+  text-align: center;
+}
+#game .sol-sheet h2 {
+  margin: 0;
+  font: 800 var(--type-sub) / 1.1 var(--font);
+}
+#game .sol-sheet p {
+  margin: 0 0 10px;
+  font: 400 var(--type-text) / 1.3 var(--font);
+}

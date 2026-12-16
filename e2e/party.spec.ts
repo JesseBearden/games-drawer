@@ -1,33 +1,43 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, passThree, pickGame, playIfMyTurn, ready, sendChat, watchErrors, tapBar } from './helpers';
+import { createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar } from './helpers';
 
 test('past four at a table only Jigsaw can be picked; a four-person pick is let go', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'mahjong');
-  const others = [];
-  for (const name of ['Bo', 'Cy', 'Di', 'Ed']) {
+  const others: Page[] = [];
+  const join = async (name: string) => {
     const p = await newPlayer(browser, host);
     await joinByInvite(p, code, name);
     others.push(p);
-  }
-  // Five here: Mahjong is let go, everyone is back on Game Choice, and it and the other
-  // four-person games are locked.
-  await expect(host.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-  const mahjong = host.locator('.lobby-games [data-game="mahjong"]');
-  await expect(mahjong).toHaveAttribute('aria-disabled', 'true');
-  await expect(mahjong).toHaveAttribute('aria-pressed', 'false');
-  await expect(mahjong).toContainText('Up to 4');
+  };
+  await join('Bo');
+  await notNow(host);
+  await pickGame(host, 'mahjong');
+  for (const name of ['Cy', 'Di', 'Ed']) await join(name);
+  // Five here: Mahjong is let go, and it and the other four-person games are locked. Bo, on
+  // Mahjong's page, stays there (only ‹ takes you back), and its strip says why there's no button.
+  const bo = others[0];
   await expect(host.locator('#chat-log')).toContainText('Mahjong is for up to 4: pick a game for 5.');
-  // Jigsaw, the game that fits, is shown instead; tapping a locked one does nothing.
-  const jigsaw = host.locator('.lobby-games [data-game="jigsaw"]');
-  await expect(jigsaw).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(jigsaw).toHaveAttribute('aria-pressed', 'true');
+  await expect(bo.locator('#lobby-view')).not.toHaveAttribute('data-picked', '');
+  await expect(bo.locator('.tb-go .tb-status')).toHaveText('For up to 4, and 5 are here');
+  await expect(bo.locator('.tb-go button')).toHaveCount(0);
+  await bo.locator('#btn-back').click();
+  await expect(bo.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  const mahjong = bo.locator('.lobby-games [data-game="mahjong"]');
+  await expect(mahjong).toHaveAttribute('aria-disabled', 'true');
+  await expect(mahjong).toContainText('Up to 4');
+  // Tapping a locked one does nothing; Jigsaw, the game that fits, opens its page.
   await mahjong.click({ force: true }); // (it's marked unavailable)
-  await expect(mahjong).toHaveAttribute('aria-pressed', 'false');
-  await expect(host.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw');
-  // Play takes all five to Jigsaw's Game Setup, its puzzle picker.
-  await host.locator('.tb-go [data-act="play"]').click();
-  for (const p of [host, ...others]) await expect(p.locator('#jigsaw-view .pz-setup')).toBeVisible();
-  await expect(others[3].locator('#jigsaw-view .gs-title')).toHaveText('Jigsaw');
+  await expect(bo.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  const jigsaw = bo.locator('.lobby-games [data-game="jigsaw"]');
+  await expect(jigsaw).not.toHaveAttribute('aria-disabled', 'true');
+  await jigsaw.click();
+  await expect(bo.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw with everyone');
+  // It takes all five to Jigsaw's page, picked for everyone, its puzzle marked.
+  await bo.locator('.tb-go [data-act="play"]').click();
+  for (const p of [host, ...others]) await expect(p.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+  await expect(others[3].locator('#lobby-view .gs-title')).toHaveText('Jigsaw');
+  await expect(others[3].locator('#lobby-view .pz-image.picked')).toHaveCount(1);
 });
 
 test('friends meet at a table, chat, play Hearts and switch games @smoke', async ({ page: host, browser }) => {
@@ -35,15 +45,23 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   const friend = await newPlayer(browser, host);
   const friendErrors = watchErrors(friend);
 
-  // Opened from the Hearts page: everyone gathers on its Game Setup first, nothing dealt yet.
+  // Hana invites Finn from Hearts' page; he lands on the landing, at her table.
   const code = await createTable(host, 'Hana', 'hearts');
   await joinByInvite(friend, code, 'Finn');
   await expect(host.locator('#chat-log')).toContainText('Finn is here');
+  await notNow(host);
   await expect(friend.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
-  await expect(friend.locator('.gs-title')).toHaveText('Hearts');
-  // Game Setup shows who's here, seated or not, with the + to invite someone.
-  await expect(friend.locator('#lobby-view .lobby-people li[data-alias]')).toHaveCount(2);
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  // Who's here on Hearts' page is the table: everyone has a seat on arriving, across from each
+  // other, and each sees their own at the bottom. Then + Invite a friend.
+  await friend.locator('.lobby-games [data-game="hearts"]').click();
+  await expect(host.locator('.tb-seat.s-near .pc-nm')).toHaveText('Hana');
+  await expect(host.locator('.tb-seat.s-far .pc-nm')).toHaveText('Finn');
+  await expect(friend.locator('.tb-seat.s-near .pc-nm')).toHaveText('Finn');
+  await expect(friend.locator('.tb-seat.s-far .pc-nm')).toHaveText('Hana');
+  await expect(friend.locator('.tb-seat.is-open')).toHaveCount(2);
+  await expect(friend.locator('.tb-seat.is-open').first()).toContainText('ComputerTap to sit');
+  await expect(friend.locator('#lobby-view .tb-seats')).toContainText('Everyone has a seat. Tap an empty one to move there, or someone’s to ask to swap.');
   await friend.locator('#lobby-view .pc-tag-add button').click();
   await expect(friend.locator('#invite')).toBeVisible();
   await friend.locator('#invite-close').click();
@@ -52,22 +70,26 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   await sendChat(host, 'hello from the host');
   await expect(friend.locator('#chat-log')).toContainText('hello from the host');
 
-  // They pick seats across from each other; a taken seat stays taken.
-  await host.locator('.tb-seat.s-near').click();
-  await expect(friend.locator('.tb-seat.s-near')).toContainText('Hana');
-  await friend.locator('.tb-seat.s-near').click({ force: true }); // (it's marked unavailable)
-  await expect(friend.locator('.tb-seat.s-near')).toContainText('Hana');
-  await friend.locator('.tb-seat.s-far').click();
-  await expect(host.locator('.tb-seat.s-far')).toContainText('Finn');
+  // A taken seat stays taken; an empty one (the computer's) moves you there, for everyone.
+  await friend.locator('.tb-seat.s-far').click({ force: true }); // (it's marked unavailable)
+  await expect(friend.locator('.tb-seat.s-far .pc-nm')).toHaveText('Hana');
+  await friend.locator('.tb-seat.s-left').click();
+  // (The ring is drawn again from his new seat: he's at the bottom, and Hana beside him.)
+  await expect(friend.locator('.tb-seat.s-near .pc-nm')).toHaveText('Finn');
+  await expect(friend.locator('.tb-seat.s-left .pc-nm')).toHaveText('Hana');
+  await expect(host.locator('.tb-seat.s-right .pc-nm')).toHaveText('Finn');
+  // Back across from each other.
+  await friend.locator('.tb-seat.s-right').click();
+  await expect(host.locator('.tb-seat.s-far .pc-nm')).toHaveText('Finn');
 
-  // The first one ready starts the countdown; everyone ready starts the game straight away. Until
-  // then the strip is just the game and I'm ready.
-  await expect(host.locator('.tb-go .tb-next')).toHaveText('Hearts');
-  await expect(host.locator('.tb-status')).toHaveCount(0);
-  await ready(host);
+  // Play Hearts with everyone is Hana's I'm ready: the countdown starts at once, on both strips;
+  // everyone ready starts the game straight away.
+  await expect(host.locator('.tb-go [data-act="play"]')).toHaveText('Play Hearts with everyone');
+  await pickGame(host, 'hearts');
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-picked', '');
   await expect(host.locator('.tb-status')).toHaveText(/^You’re ready\. Starting in \d+ seconds?\.$/);
   await expect(friend.locator('.tb-status')).toHaveText(/^Hana is ready\. Starting in \d+ seconds?\.$/);
-  await expect(host.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await expect(host.locator('.tb-seat.s-near small')).toHaveText('You · Ready');
   await ready(friend);
 
   // Both are at the Hearts table with a full hand, across from each other.
@@ -101,20 +123,22 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   }
   expect([...played].sort()).toEqual(['friend', 'host']);
 
-  // Anyone can switch games: Menu, Switch game takes everyone back to Game Choice, showing the
-  // game just played; Play another, and it starts once both are ready.
-  await tapBar(friend, '#btn-menu');
-  await friend.locator('#menu-lobby').click();
+  // Anyone can switch games: Menu, Switch game takes Finn out to look (Hearts goes on), and
+  // Propose Dominoes asks Hana. Okay: both are on Dominoes' page, picked, and it starts once both
+  // are ready (Finn's Propose was his).
+  await toLobby(friend);
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  await expect(host.locator('#game')).toHaveAttribute('data-view', 'hearts');
+  await friend.locator('.lobby-games [data-game="dominoes"]').click();
+  await friend.locator('.tb-go [data-act="propose"]').click();
+  await expect(host.locator('#vote-title')).toHaveText('Finn wants to play Dominoes.');
+  await host.locator('#vote-okay').click();
   for (const p of [host, friend]) {
-    await expect(p.locator('#game')).toHaveAttribute('data-view', 'lobby');
-    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-    await expect(p.locator('.lobby-games [data-game="hearts"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(p.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+    await expect(p.locator('.gs-title')).toHaveText('Dominoes');
   }
-  await expect(host.locator('#lobby-view .lobby-people li[data-alias]')).toHaveCount(2);
-  await pickGame(friend, 'dominoes');
-  await expect(host.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
-  await expect(host.locator('.gs-title')).toHaveText('Dominoes');
-  for (const p of [host, friend]) await ready(p);
+  await expect(friend.locator('.tb-go [data-act="unready"]')).toBeVisible();
+  await ready(host);
   for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'dominoes');
 
   expect(errors).toEqual([]);
@@ -122,7 +146,7 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
   await friend.context().close();
 });
 
-test('who’s here is tags all one size, the + too: two to a row in the page’s column on every screen', async ({ page: host, browser, isMobile }) => {
+test('who’s here is tags all one size, the + too: two to a row in the page’s column (four on a wide landing)', async ({ page: host, browser, isMobile }) => {
   // How often a name's words are measured (fitName.ts measures them with a Range).
   await host.addInitScript(() => {
     const measure = Range.prototype.getBoundingClientRect;
@@ -139,6 +163,7 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   for (const name of ['Bo', 'Maximilian Ross']) {
     const p = await newPlayer(browser, host);
     await joinByInvite(p, code, name);
+    if (!others.length) await notNow(host);
     others.push(p);
   }
   const boxes = (list: string) =>
@@ -156,13 +181,15 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   const tags = await boxes(here);
   expect(new Set(tags.map((t) => t.w)).size).toBe(1);
   expect(new Set(tags.map((t) => t.h)).size).toBe(1);
-  // Two to a row, inside the page's column, on a computer as on a phone (user, 2026-12-07: "the
-  // same width and ... the same rules as a phone"; it spread up to four across on a computer).
-  expect(tags.filter((t) => t.y === tags[0].y)).toHaveLength(2);
+  // Two to a row, inside the page's column, on a phone (user, 2026-12-07: "the same width and ...
+  // the same rules as a phone"). A computer with room has the wide landing (user, 2026-12-14),
+  // two such columns side by side: four to a row there.
+  const row = tags.filter((t) => t.y === tags[0].y);
+  expect(row).toHaveLength(isMobile ? 2 : 4);
   const column = (await host.locator('#lobby-view .lobby-paper').boundingBox())!;
   // (Give or take the pixel the tags' sizes were rounded to.)
   expect(tags[0].x).toBeGreaterThanOrEqual(column.x - 1);
-  expect(tags[1].x + tags[1].w).toBeLessThanOrEqual(column.x + column.width + 1);
+  expect(row[row.length - 1].x + row[row.length - 1].w).toBeLessThanOrEqual(column.x + column.width + 1);
   if (isMobile) {
     // The long name shrank to Note and took a second line, so its tag is the tallest, and every
     // other tag is as tall (checked above).
@@ -185,13 +212,21 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   });
   expect(own.youInside).toBe(true);
   expect(own.spare).toBeLessThanOrEqual(own.bo + 0.5);
-  // Game Choice redrawn with nothing changed for the names (browsing another game): they keep
-  // their fit, and aren't measured again.
+  // A game's page without seats has the same tags (on a computer's wide page two to a row in a
+  // column of their own, so a touch narrower than the landing's four); drawn again with nothing
+  // changed for the names (its How to play fold opening), they keep their fit, and aren't
+  // measured again. (A game with seats has the table instead.)
   const fit = (bs: typeof tags) => bs.map(({ w, h, name, size, two }) => ({ w, h, name, size, two }));
+  await host.locator('.lobby-games [data-game="tanks"]').click();
+  await expect(host.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+  if (isMobile) await expect.poll(async () => fit(await boxes(here))).toEqual(fit(tags));
+  else await expect.poll(async () => (await boxes(here)).filter((t, _, all) => t.y === all[0].y).length).toBe(2);
+  const drawn = await boxes(here);
+  expect(new Set(drawn.map((t) => t.w)).size).toBe(1);
   const before = await measured();
-  await host.locator('.lobby-games [data-game="dominoes"]').click();
-  await expect(host.locator('.lobby-games .is-picked')).toHaveAttribute('data-game', 'dominoes');
-  expect(fit(await boxes(here))).toEqual(fit(tags));
+  await host.locator('#lobby-view [data-fold="rules"]').click();
+  await expect(host.locator('#lobby-view .fold-open')).toBeVisible();
+  expect(fit(await boxes(here))).toEqual(fit(drawn));
   expect(await measured()).toBe(before);
   // Someone who drops out keeps their tag's size: a small "zzz" in their mic mark's place (user,
   // 2026-12-07: they're off the mic anyway), never a line of words under it (a long name on two
@@ -202,7 +237,7 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   await expect(away.getByRole('img', { name: 'Away' })).toBeVisible();
   await expect(away.locator('.pc-mic')).toHaveCount(0);
   await expect(away.locator('.pc-note')).toHaveCount(0);
-  expect((await boxes(here)).map((t) => t.h)).toEqual(tags.map((t) => t.h));
+  expect((await boxes(here)).map((t) => t.h)).toEqual(drawn.map((t) => t.h));
   // That gives the name its room back: "Maximilian Ross" breaks between its words, if at all,
   // never inside one ("Maximilia / n Ross").
   const breaks = await away.locator('.pc-nm').evaluate((nm) => {
@@ -238,132 +273,211 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   for (const p of others) await p.context().close();
 });
 
-test('browsing Game Choice is yours alone; Play takes the table to Game Setup, and Change game brings it back', async ({ page: host, browser }) => {
+test('a game’s page is yours alone while you look; Play … with everyone brings the table there, and ‹ takes only you back', async ({ page: host, browser }) => {
   const errors = watchErrors(host);
   const code = await createTable(host, 'Hana', null);
   const friend = await newPlayer(browser, host);
   await joinByInvite(friend, code, 'Finn');
-  // Both start on Jigsaw, with its card and Play.
-  for (const p of [host, friend]) {
-    await expect(p.locator('.lobby-games [data-game="jigsaw"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(p.locator('.gc-name')).toHaveText('Jigsaw');
-  }
-  // A tile tap changes the tapper's card and strip, and sends nothing.
+  await notNow(host);
+  for (const p of [host, friend]) await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  // A tile opens that game's page for the tapper, and sends nothing.
   await host.locator('.lobby-games [data-game="spades"]').click();
-  await expect(host.locator('.gc-name')).toHaveText('Spades');
+  await expect(host).toHaveURL(/\/spades$/);
+  await expect(host.locator('.gs-title')).toHaveText('Spades');
   await expect(host.locator('.gc-players')).toHaveText('2 teams of 2 · computer players fill in');
-  // The strip is just the game's name and Play (who plays it is on the card).
+  // With a friend here, the strip is just the game's name and Play Spades with everyone.
   await expect(host.locator('.tb-go .tb-next')).toHaveText('Spades');
   await expect(host.locator('.tb-go .tb-status')).toHaveCount(0);
-  await expect(host.locator('.tb-go [data-act="play"]')).toHaveText('Play Spades');
+  await expect(host.locator('.tb-go [data-act="play"]')).toHaveText('Play Spades with everyone');
+  // Across from each other on arriving, so partners in Spades.
+  await expect(host.locator('#lobby-view .tb-seats')).toContainText('Hana and Finn play against two computers.');
   // (A message sent after the tap arrives after anything the tap could have sent.)
   await sendChat(host, 'looking at Spades');
   await expect(friend.locator('#chat-log')).toContainText('looking at Spades');
-  await expect(friend.locator('.lobby-games [data-game="jigsaw"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(friend.locator('.lobby-games [data-game="spades"]')).toHaveAttribute('aria-pressed', 'false');
-  await expect(friend.locator('.gc-name')).toHaveText('Jigsaw');
-  // Game Rules are the rules of the game shown.
-  await host.locator('.gc-card [data-act="rules"]').click();
-  await expect(host.locator('#help')).toBeVisible();
-  await expect(host.locator('#help-title')).toHaveText('How to play Spades');
-  await host.locator('#help-close').click();
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  // How to play, in a fold: the rules of the game on the page.
+  await host.locator('#lobby-view [data-fold="rules"]').click();
+  await expect(host.locator('#lobby-view .fold-open .rules-text')).toContainText('Spades are trump.');
 
-  // Play: both move to Spades' Game Setup.
+  // Play Spades with everyone: both are on its page, picked, and Hana is ready.
   await host.locator('.tb-go [data-act="play"]').click();
   for (const p of [host, friend]) {
-    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
+    await expect(p.locator('#lobby-view')).toHaveAttribute('data-picked', '');
     await expect(p.locator('.gs-title')).toHaveText('Spades');
   }
   await expect(friend.locator('#chat-log')).toContainText('Hana picked Spades.');
+  // (Not ready, so the countdown doesn't start the game under the rest of this test.)
+  await host.locator('.tb-go [data-act="unready"]').click();
+  await expect(friend.locator('.tb-status')).toHaveCount(0);
 
-  // Change game is last on the page, just before the strip (user, 2026-12-06). It takes both back
-  // to Game Choice, showing Spades.
-  await expect(friend.locator('#lobby-view .lobby-paper > :nth-last-child(2)')).toHaveAttribute('data-act', 'change');
-  await friend.locator('[data-act="change"]').click();
-  for (const p of [host, friend]) {
-    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-    await expect(p.locator('.lobby-games [data-game="spades"]')).toHaveAttribute('aria-pressed', 'true');
-  }
-  await expect(host.locator('#chat-log')).toContainText('Finn went back to pick another game.');
+  // No Switch game on the page: ‹ takes only you back to the games. Spades stays picked, and the
+  // landing has a strip back to it.
+  await expect(friend.locator('[data-act="change"]')).toHaveCount(0);
+  await friend.locator('#btn-back').click();
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  await expect(host.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+  await expect(friend.locator('.tb-go [data-act="to-pick"]')).toHaveText('Back to Spades');
+  await friend.locator('.tb-go [data-act="to-pick"]').click();
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+  await expect(friend.locator('.gs-title')).toHaveText('Spades');
   expect(errors).toEqual([]);
   await friend.context().close();
 });
 
-test('Play Jigsaw takes the table to its puzzle picker: browsing is yours alone, Start puzzle starts it for everyone', async ({ page: ann, browser }) => {
+test('ready, then ‹: the landing and another game’s page say Hearts is coming, with Back to Hearts and no Not ready', async ({ page: host, browser }, info) => {
+  // (Review 2026-12-15: Hearts opened over Spades' page unsaid. Not ready is only on Hearts' own
+  // page: user, 2026-12-15.)
+  const code = await createTable(host, 'Hana', 'hearts');
+  const friend = await newPlayer(browser, host);
+  await joinByInvite(friend, code, 'Finn');
+  await notNow(host);
+  await pickGame(host, 'hearts');
+  await host.locator('#btn-back').click();
+  await expect(host.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  const strip = host.locator('#lobby-view .tb-go');
+  await expect(strip.locator('.tb-status')).toHaveText(/^You’re ready\. Starting in \d+ seconds?\.$/);
+  await expect(strip.locator('[data-act="to-pick"]')).toHaveText('Back to Hearts');
+  await expect(strip.locator('[data-act="unready"]')).toHaveCount(0);
+  // Another game's page: a line over the buttons, naming the game.
+  await host.locator('.lobby-games [data-game="spades"]').click();
+  await expect(strip.locator('.tb-status')).toHaveText(/^You’re ready for Hearts\. It starts in \d+ seconds?\.$/);
+  await expect(strip.locator('[data-act="to-pick"]')).toHaveText('Back to Hearts');
+  await expect(strip.locator('[data-act="play"]')).toHaveText('Play Spades with everyone');
+  await expect(strip.locator('[data-act="unready"]')).toHaveCount(0);
+  await host.screenshot({ path: info.outputPath('spades-while-ready.png') });
+  // Finn, on Spades' page too, isn't ready: the line says who is.
+  await friend.locator('#btn-back').click();
+  await friend.locator('.lobby-games [data-game="spades"]').click();
+  await expect(friend.locator('#lobby-view .tb-go .tb-status')).toHaveText(/^Hana is ready for Hearts\. It starts in \d+ seconds?\.$/);
+  // Back to Hearts, and Not ready there: nobody is, so the countdown stops, and Finn's strip is
+  // as before.
+  await strip.locator('[data-act="to-pick"]').click();
+  await expect(host.locator('.gs-title')).toHaveText('Hearts');
+  await host.locator('.tb-go [data-act="unready"]').click();
+  await expect(friend.locator('#lobby-view .tb-go .tb-status')).toHaveCount(0);
+  // (A screen reader hears it once, not a line a second.)
+  await expect(friend.locator('#lobby-said')).toHaveText('Hana isn’t ready.');
+  await expect(host.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await friend.context().close();
+});
+
+test('another game picked before the start moves the table there: ready starts over, seats stay', async ({ page: host, browser }) => {
+  const code = await createTable(host, 'Hana', 'hearts');
+  const friend = await newPlayer(browser, host);
+  await joinByInvite(friend, code, 'Finn');
+  await notNow(host);
+  await pickGame(host, 'hearts');
+  // Finn moves beside Hana.
+  await friend.locator('.tb-seat.s-left').click();
+  await expect(host.locator('.tb-seat.s-right .pc-nm')).toHaveText('Finn');
+  // Finn goes back to look, and picks Spades: another game's page offers both.
+  await friend.locator('#btn-back').click();
+  await friend.locator('.lobby-games [data-game="spades"]').click();
+  await expect(friend.locator('.tb-go [data-act="to-pick"]')).toHaveText('Back to Hearts');
+  await expect(friend.locator('.tb-go [data-act="play"]')).toHaveText('Play Spades with everyone');
+  await expect(friend.locator('.tb-go .tb-status')).toHaveText(/^Hana is ready for Hearts\. It starts in \d+ seconds?\.$/);
+  await friend.locator('.tb-go [data-act="play"]').click();
+  // No vote: both are on Spades' page, Finn ready and Hana not (any more), the seats as they were.
+  for (const p of [host, friend]) {
+    await expect(p.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+    await expect(p.locator('.gs-title')).toHaveText('Spades');
+  }
+  await expect(host.locator('.tb-status')).toHaveText(/^Finn is ready\. Starting in \d+ seconds?\.$/);
+  await expect(host.locator('.tb-go [data-act="ready"]')).toBeVisible();
+  await expect(host.locator('.tb-seat.s-right .pc-nm')).toHaveText('Finn');
+  await expect(host.locator('#lobby-view .tb-seats')).toContainText('Hana and a computer partner play against Finn and a computer partner.');
+  await ready(host);
+  for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'spades');
+  await friend.context().close();
+});
+
+test('Jigsaw with friends: Play picks the puzzle and starts the countdown; anyone can change it; I’m ready starts it sooner', async ({ page: ann, browser }) => {
   const errors = watchErrors(ann);
   const code = await createTable(ann, 'Ann', null);
   const bo = await newPlayer(browser, ann);
   await joinByInvite(bo, code, 'Bo');
-  await expect(ann.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw');
+  await notNow(ann);
+  await ann.locator('.lobby-games [data-game="jigsaw"]').click();
+  const [annPage, boPage] = [ann, bo].map((p) => p.locator('#lobby-view'));
+  // Looking is Ann's alone: the toy shop in 6 pieces (further along than the page's first few: she
+  // searches for it).
+  await annPage.locator('#pz-search').fill('toy');
+  await annPage.locator('.pz-image[data-image="toy-shop"]').click();
+  await annPage.locator('#pz-search').fill('');
+  await annPage.locator('[data-count="6"]').click();
+  await expect(annPage.locator('.lobby-people li[data-alias]')).toHaveCount(2);
+  await expect(ann.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw with everyone');
+  await sendChat(ann, 'just looking');
+  await expect(bo.locator('#chat-log')).toContainText('just looking');
+  await expect(boPage).toHaveAttribute('data-page', 'landing');
+
+  // Play Jigsaw with everyone: Bo is brought to the pictures with hers marked, and the countdown's on.
   await ann.locator('.tb-go [data-act="play"]').click();
-  // Both are on the picker, Jigsaw's Game Setup: who's here, and no I'm ready.
-  const [annPicker, boPicker] = [ann, bo].map((p) => p.locator('#jigsaw-view .pz-setup'));
-  for (const picker of [annPicker, boPicker]) {
-    await expect(picker).toBeVisible();
-    await expect(picker.locator('.gs-title')).toHaveText('Jigsaw');
-    await expect(picker.locator('.lobby-people li[data-alias]')).toHaveCount(2);
-    await expect(picker.locator('[data-act="ready"]')).toHaveCount(0);
-    await expect(picker.locator('.tb-go .pz-start')).toHaveText('Start puzzle');
-  }
+  await expect(boPage).toHaveAttribute('data-picked', '');
+  await expect(boPage.locator('.pz-image.picked')).toHaveAttribute('data-image', 'toy-shop');
+  await expect(boPage.locator('[data-count="6"]')).toHaveClass(/picked/);
+  await expect(boPage.locator('.pz-grid')).toContainText('Toy shop: 6 pieces, 3 across and 2 down.');
+  await expect(bo.locator('.tb-status')).toHaveText(/^Ann is ready\. Starting in \d+ seconds?\.$/);
   await expect(bo.locator('#chat-log')).toContainText('Ann picked Jigsaw.');
 
-  // Ann picks the toy shop in 6 pieces; Bo looks at the dog in 50. Neither changes the other's picker.
-  await annPicker.locator('[data-image="toy-shop"]').click();
-  await annPicker.locator('[data-count="6"]').click();
-  await boPicker.locator('[data-image="dog"]').click();
-  await boPicker.locator('[data-count="50"]').click();
-  await expect(boPicker.locator('.pz-image.picked')).toHaveAttribute('data-image', 'dog');
-  // (A message sent after the taps arrives after anything they could have sent.)
-  await sendChat(bo, 'just looking');
-  await expect(ann.locator('#chat-log')).toContainText('just looking');
-  await expect(annPicker.locator('.pz-image.picked')).toHaveAttribute('data-image', 'toy-shop');
-  await expect(annPicker.locator('[data-count="6"]')).toHaveClass(/picked/);
-  await expect(annPicker.locator('.pz-grid')).toHaveText('Toy shop: 6 pieces, 3 across and 2 down.');
+  // Bo changes it to the dog in 50: Ann sees it, and she's still ready (the countdown goes on).
+  await boPage.locator('.pz-image[data-image="dog"]').click();
+  await boPage.locator('[data-count="50"]').click();
+  await expect(annPage.locator('.pz-image.picked')).toHaveAttribute('data-image', 'dog');
+  await expect(annPage.locator('[data-count="50"]')).toHaveClass(/picked/);
+  await expect(ann.locator('.tb-go [data-act="unready"]')).toBeVisible();
 
-  // Ann's Start puzzle puts both in her puzzle.
-  await annPicker.locator('.pz-start').click();
+  // Bo's I'm ready starts it for both, sooner.
+  await ready(bo);
   for (const p of [ann, bo]) {
     await expect(p.locator('#jigsaw-view .pz-play')).toBeVisible();
-    await expect(p.locator('#jigsaw-view .pz-status')).toContainText('6 pieces · Toy shop');
+    await expect(p.locator('#jigsaw-view .pz-status')).toContainText('54 pieces · Penny Pickles');
   }
 
-  // New puzzle brings both back to the picker, and Change game there takes both to Game Choice.
+  // New puzzle brings both back to Jigsaw's page with nothing picked, as leaving a game does (user,
+  // 2026-12-15), the last puzzle still marked: Play Jigsaw with everyone starts the next.
   bo.once('dialog', (d) => d.accept());
   await tapBar(bo, '#btn-menu');
   await bo.locator('#menu [data-menu-item="new-puzzle"]').click();
-  for (const picker of [annPicker, boPicker]) await expect(picker).toBeVisible();
-  await expect(boPicker.locator('.lobby-paper > :nth-last-child(2)')).toHaveAttribute('data-act', 'change');
-  await boPicker.locator('[data-act="change"]').click();
-  for (const p of [ann, bo]) {
-    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-    await expect(p.locator('.lobby-games [data-game="jigsaw"]')).toHaveAttribute('aria-pressed', 'true');
+  for (const p of [ann, bo]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  for (const p of [annPage, boPage]) {
+    await expect(p).toHaveAttribute('data-page', 'game');
+    await expect(p.locator('.gs-title')).toHaveText('Jigsaw');
+    await expect(p).not.toHaveAttribute('data-picked', '');
+    await expect(p.locator('.pz-image.picked')).toHaveAttribute('data-image', 'dog');
+    await expect(p.locator('[data-count="50"]')).toHaveClass(/picked/);
   }
-  await expect(ann.locator('#chat-log')).toContainText('Bo went back to pick another game.');
+  await expect(ann.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw with everyone');
+  // ‹ takes Bo to the games, with no Back to Jigsaw there: nothing is picked.
+  await bo.locator('#btn-back').click();
+  await expect(boPage).toHaveAttribute('data-page', 'landing');
+  await expect(bo.getByText('Back to Jigsaw')).toHaveCount(0);
+  await expect(annPage).toHaveAttribute('data-page', 'game');
   expect(errors).toEqual([]);
   await bo.context().close();
 });
 
-test('Play Tanks starts Tanks for everyone, with no Game Setup', async ({ page: host, browser }) => {
+test('Play Tanks starts Tanks for everyone at once', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', null);
   const friend = await newPlayer(browser, host);
   await joinByInvite(friend, code, 'Finn');
+  await notNow(host);
   await pickGame(friend, 'tanks');
   await expect(host.locator('#game')).toHaveAttribute('data-view', 'tanks');
   await expect(host.locator('#chat-log')).toContainText('Finn started Tanks.');
   await friend.context().close();
 });
 
-test('the countdown starts at the first I’m ready, and runs out into the game with seats given out', async ({ page: host, browser }) => {
+test('Play starts the countdown, and it runs out into the game, everyone in their seats', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'hearts');
   const friend = await newPlayer(browser, host);
   await joinByInvite(friend, code, 'Finn');
-  await friend.locator('.tb-seat.s-far').click();
-  await expect(host.locator('.tb-seat.s-far')).toContainText('Finn');
-  await ready(friend);
-  await expect(friend.locator('.tb-status')).toHaveText(/^You’re ready\. Starting in \d+ seconds?\.$/);
-  await expect(host.locator('.tb-status')).toHaveText(/^Finn is ready\. Starting in \d+ seconds?\.$/);
-  // Hana never says she's ready: when the countdown runs out the game starts, and she's given a
-  // seat, across from Finn, who kept the one he picked.
+  await notNow(host);
+  await pickGame(host, 'hearts');
+  await expect(host.locator('.tb-status')).toHaveText(/^You’re ready\. Starting in \d+ seconds?\.$/);
+  await expect(friend.locator('.tb-status')).toHaveText(/^Hana is ready\. Starting in \d+ seconds?\.$/);
+  // Finn never says he's ready: when the countdown runs out the game starts, with both in their
+  // seats, across from each other.
   for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts', { timeout: 20_000 });
   await expect(host.locator('.ct-hand .card')).toHaveCount(13);
   await expect(host.locator('#hearts-view .ct-pos-2')).toContainText('Finn');
@@ -371,11 +485,12 @@ test('the countdown starts at the first I’m ready, and runs out into the game 
   await friend.context().close();
 });
 
-test('a choice for the whole table starts the countdown again; Change game ends it', async ({ page: host, browser }) => {
+test('a choice for the whole table starts the countdown again; Not ready stops it', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'dominoes');
   const friend = await newPlayer(browser, host);
   await joinByInvite(friend, code, 'Finn');
-  await ready(host);
+  await notNow(host);
+  await pickGame(host, 'dominoes');
   const status = friend.locator('.tb-status');
   // (The server checks it once a second, never early: with 3 seconds showing, at least 2 are left.)
   await expect(status).toHaveText(/Starting in [23] seconds\.$/, { timeout: 15_000 });
@@ -383,12 +498,70 @@ test('a choice for the whole table starts the countdown again; Change game ends 
   await expect(status).toHaveText(/^Hana is ready\. Starting in ([4-9]|\d\d) seconds\.$/);
   await expect(host.locator('.tb-go [data-act="unready"]')).toBeVisible();
 
-  // Change game ends it: back on Game Setup later, nobody is ready and nothing is counting down.
-  await friend.locator('[data-act="change"]').click();
-  for (const p of [host, friend]) await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'choice');
-  await pickGame(host, 'dominoes');
+  // Not ready, with nobody else ready: the countdown stops, and Dominoes stays picked.
+  await host.locator('.tb-go [data-act="unready"]').click();
   await expect(host.locator('.tb-go [data-act="ready"]')).toBeVisible();
-  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'setup');
   await expect(status).toHaveCount(0);
+  await expect(friend.locator('#lobby-view')).toHaveAttribute('data-picked', '');
   await friend.context().close();
+});
+
+test('asking to swap seats: Asking to swap on their seat, a sheet for them, Swap seats or Stay here', async ({ page: jesse, browser }) => {
+  const errors = watchErrors(jesse);
+  const code = await createTable(jesse, 'Jesse', 'hearts');
+  const penny = await newPlayer(browser, jesse);
+  await joinByInvite(penny, code, 'Penny');
+  await notNow(jesse);
+  await penny.locator('.lobby-games [data-game="hearts"]').click();
+  // Penny is across from Jesse (the first two sit across from each other).
+  const pennySeat = jesse.locator('.tb-seat.s-far');
+  await expect(pennySeat.locator('.pc-nm')).toHaveText('Penny');
+  const sheet = penny.locator('#swap');
+
+  // Her seat says what a tap does, to a screen reader too (review 2026-12-15).
+  await expect(pennySeat).toHaveAttribute('aria-label', 'Penny: ask to swap seats');
+  // Tapping her seat asks her; tapping it again takes the ask back, and her sheet goes.
+  await pennySeat.click();
+  await expect(pennySeat.locator('small')).toHaveText('Asking to swap');
+  await expect(pennySeat).toHaveAttribute('aria-label', 'Penny: asking to swap. Tap to stop asking');
+  await expect(sheet).toBeVisible();
+  await expect(penny.locator('#swap-title')).toHaveText('Jesse wants to swap seats');
+  // (Jesse is the one across from her seat: just where she'd sit.)
+  await expect(penny.locator('#swap-text')).toHaveText('You’d sit where Jesse is now.');
+  await expect(penny.locator('#swap-yes')).toHaveText('Swap seats');
+  await expect(penny.locator('#swap-no')).toHaveText('Stay here');
+  await pennySeat.click();
+  await expect(sheet).toBeHidden();
+  await expect(pennySeat).not.toContainText('Asking to swap');
+
+  // Asked again (the same person only 15 seconds after the last ask: room.ts SWAP_REASK_MS,
+  // review 2026-12-15), Stay here: Jesse hears she'd rather stay put.
+  await jesse.waitForTimeout(15_100);
+  await pennySeat.click();
+  await expect(sheet).toBeVisible();
+  await penny.locator('#swap-no').click();
+  await expect(sheet).toBeHidden();
+  await expect(jesse.locator('#toasts')).toContainText('Penny would rather stay put.');
+  await expect(pennySeat).not.toContainText('Asking to swap');
+
+  // Penny moves to a side seat and asks Jesse: across from his seat now is the computer.
+  await penny.locator('.tb-seat.is-open').first().click();
+  const jesseSeat = penny.locator('.tb-seat', { has: penny.locator('.pc-nm', { hasText: /^Jesse$/ }) });
+  await expect(penny.locator('.tb-seat.is-mine')).not.toHaveAttribute('data-seat', '2');
+  const pennyWas = await penny.locator('.tb-seat.is-mine').getAttribute('data-seat');
+  await jesseSeat.click();
+  await expect(jesse.locator('#swap')).toBeVisible();
+  await expect(jesse.locator('#swap-title')).toHaveText('Penny wants to swap seats');
+  await expect(jesse.locator('#swap-text')).toHaveText('You’d sit where Penny is now, across from the computer.');
+  await jesse.locator('#swap-yes').click();
+  await expect(jesse.locator('#swap')).toBeHidden();
+  // They've swapped: each sees their own seat where the other's was, and Messages says so.
+  await expect(jesse.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', pennyWas!);
+  await expect(penny.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', '0');
+  // Each gets a note too (review 2026-12-15: the seats just changed).
+  await expect(jesse.locator('#toasts')).toContainText('You and Penny swapped seats.');
+  await expect(penny.locator('#toasts')).toContainText('You and Jesse swapped seats.');
+  for (const p of [jesse, penny]) await expect(p.locator('#chat-log')).toContainText('Penny and Jesse swapped seats.');
+  expect(errors).toEqual([]);
+  await penny.context().close();
 });

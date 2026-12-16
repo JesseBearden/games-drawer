@@ -42,7 +42,9 @@ describe('what the live box needs a fresh box for', () => {
   });
 });
 
-describe('the commands run on boxes', () => {
+// Each check starts bash: slow on Windows, and slower still with other tests running at once (one
+// took 4.9 of the usual 5 seconds).
+describe('the commands run on boxes', { timeout: 30_000 }, () => {
   const bash = findBash();
 
   it('are plain sh (Systems Manager runs them with dash)', () => {

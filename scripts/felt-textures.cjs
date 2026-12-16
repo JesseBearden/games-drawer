@@ -37,6 +37,10 @@ const FELTS = {
   // White: calmer than the swatch (user, 2026-11-20: it read a little dirty), so finer grain, few
   // dark flecks and hardly any hue wander.
   white: { colour: '#f6f2ea', grain: 1.1, skew: -0.08, clumps: 0.45, tint: [0.3, 0.45], paler: -0.2, heather: 0.05, curl: 0 },
+  // Linen: the pages (user, 2026-12-15, from pictures: "lets try the in between", then of steps on
+  // toward white: "Use 25%"). Five eighths of the way from paper to white in everything: colour,
+  // grain, clumps, hue wander, flecks (a quarter of the way from halfway to white).
+  linen: { colour: '#f2e9dc', grain: 1.475, skew: -0.17, clumps: 0.6525, tint: [0.465, 0.72], paler: -0.215, heather: 0.0875, curl: 0 },
   // Grey heather: a mix of light grey and charcoal wools (blend), crisp strands (sharp).
   mat: { colour: '#7e828d', grain: 8.1, skew: -0.08, clumps: 3.2, tint: [0.62, 0.61], paler: -0.02, heather: 2.2, curl: 0.5, blend: true, sharp: 0.6, thick: 1.5, density: 0.55 },
   cobalt: { colour: '#062fae', grain: 3.7, skew: 0.53, clumps: 1.4, tint: [2.61, 1.72], paler: -0.1, heather: 0.2, curl: 0 },

@@ -8,7 +8,7 @@
 const DOMINO_ICON =
   '<svg class="domino-icon" viewBox="0 0 24 44" width="1em" height="1.8em" aria-hidden="true"><rect x="1" y="1" width="22" height="42" rx="4" fill="#fffdf6" stroke="#1b1b28" stroke-width="2"/><line x1="4" y1="22" x2="20" y2="22" stroke="#1b1b28" stroke-width="2"/><circle cx="7" cy="7" r="2.4" fill="#1b1b28"/><circle cx="12" cy="12" r="2.4" fill="#1b1b28"/><circle cx="17" cy="17" r="2.4" fill="#1b1b28"/><circle cx="7" cy="27" r="2.4" fill="#1b1b28"/><circle cx="17" cy="27" r="2.4" fill="#1b1b28"/><circle cx="7" cy="37" r="2.4" fill="#1b1b28"/><circle cx="17" cy="37" r="2.4" fill="#1b1b28"/></svg>';
 
-export type GameId = 'tanks' | 'hearts' | 'spades' | 'dominoes' | 'threethirteen' | 'mahjong' | 'jigsaw' | 'river';
+export type GameId = 'tanks' | 'hearts' | 'spades' | 'dominoes' | 'threethirteen' | 'mahjong' | 'jigsaw' | 'river' | 'klondike' | 'spider' | 'freecell' | 'pyramid';
 
 export interface GameInfo {
   id: GameId;
@@ -46,19 +46,25 @@ export interface GameInfo {
    *  join while it's being played (user, 2026-11-25: six for Jigsaw, four for the rest so far). */
   maxPeople: number;
   /**
-   * How playing it starts. 'table': with Game Setup at the table (lobby.ts), where the table sets
-   * its choices, picks seats and gets ready. 'game': its Game Setup is the game's own first screen,
-   * Jigsaw's puzzle picker (user, 2026-12-06: "The puzzle doesn't need everyone to say ready as it
-   * kind of just flows"): Play starts the game for everyone and it opens there, and so does the
-   * game's own page. false: none, only Tanks (user, 2026-11-27): it's an ongoing game, fine to jump
-   * into, so Play Tanks starts it for everyone at once, and its page opens on Game Choice.
+   * How playing it with friends starts. 'table': Play <game> with everyone picks it for the table,
+   * everyone is brought to its page (one page, before and after: user, 2026-12-14), and it starts
+   * after the countdown or once everyone is ready. Jigsaw too, since its puzzle picker became part
+   * of its page (user, 2026-12-14: "Count down"). false: at once, only Tanks (user, 2026-11-27):
+   * it's an ongoing game, fine to jump into. (The solitaire games without one, from their own
+   * addresses, deal you straight in.)
    */
-  setup: 'table' | 'game' | false;
+  setup: 'table' | false;
   /** Its short clip is on the server: /clips/<id>.mp4, with a still of it at /clips/<id>.webp.
    *  Game Choice shows the clip on the game's card; without one, the card shows the game's felt
    *  and icon in the same rectangle, so it never changes height. Clips are filmed by
    *  `npm run clips -- <id>` (scripts/clips). */
   clip: boolean;
+  /**
+   * Everyone at the table plays a deal of their own (the solitaire games, user 2026-12-13: "the
+   * party is really just for chatting"). Its own page deals you straight in, on your own with the
+   * mic off, and makes up a name if this device doesn't know yours.
+   */
+  solo?: boolean;
 }
 
 export const GAMES: GameInfo[] = [
@@ -172,7 +178,7 @@ export const GAMES: GameInfo[] = [
     underConstruction: false,
     landscape: false,
     maxPeople: 6,
-    setup: 'game',
+    setup: 'table',
     clip: true,
   },
   {
@@ -192,22 +198,92 @@ export const GAMES: GameInfo[] = [
     setup: 'table',
     clip: true,
   },
+  {
+    id: 'klondike',
+    // (User, 2026-12-13: "Just Solitaire for now", for the game most people know as Solitaire.)
+    name: 'Solitaire',
+    title: 'Solitaire',
+    slug: 'solitaire',
+    aliases: ['klondike', 'klondike-solitaire', 'klondikesolitaire'],
+    icon: '🂡',
+    tagline: 'The classic: build each suit from Ace to King, turning one card or three at a time.',
+    players: 'Up to 6 · everyone plays their own game',
+    offered: true,
+    underConstruction: true,
+    landscape: false,
+    maxPeople: 6,
+    setup: false,
+    clip: true,
+    solo: true,
+  },
+  {
+    id: 'spider',
+    name: 'Spider',
+    title: 'Spider Solitaire',
+    slug: 'spider',
+    aliases: ['spidersolitaire', 'spider-solitaire'],
+    icon: '🕷️',
+    tagline: 'Build runs from King down to Ace in one suit, and clear the table.',
+    players: 'Up to 6 · everyone plays their own game',
+    offered: true,
+    underConstruction: true,
+    landscape: false,
+    maxPeople: 6,
+    setup: 'table',
+    clip: true,
+    solo: true,
+  },
+  {
+    id: 'freecell',
+    name: 'FreeCell',
+    title: 'FreeCell',
+    slug: 'freecell',
+    aliases: ['free-cell', 'freecellsolitaire', 'freecell-solitaire'],
+    icon: '🂮',
+    tagline: 'Every card is face up: use the four free cells to get them all home.',
+    players: 'Up to 6 · everyone plays their own game',
+    offered: true,
+    underConstruction: true,
+    landscape: false,
+    maxPeople: 6,
+    setup: false,
+    clip: true,
+    solo: true,
+  },
+  {
+    // (User, 2026-12-14: "can you also add pyramid solitaire? You can just use a generic icon for now.")
+    id: 'pyramid',
+    name: 'Pyramid',
+    title: 'Pyramid Solitaire',
+    slug: 'pyramid',
+    aliases: ['pyramidsolitaire', 'pyramid-solitaire'],
+    icon: '🂱',
+    tagline: 'Take the pyramid apart in pairs that add up to 13.',
+    players: 'Up to 6 · everyone plays their own game',
+    offered: true,
+    underConstruction: true,
+    landscape: false,
+    maxPeople: 6,
+    setup: false,
+    clip: true,
+    solo: true,
+  },
 ];
 
 export const GAME_IDS: GameId[] = GAMES.map((g) => g.id);
 /** Games where where you sit matters (turn order, partners): people pick their seats first. */
 export const SEATED_GAMES: readonly GameId[] = ['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong'];
 export const isSeated = (g: GameId | null): boolean => !!g && SEATED_GAMES.includes(g);
+/** Does everyone play their own deal (the solitaire games; see GameInfo.solo)? */
+export const isSolo = (g: GameId | null): boolean => !!g && !!gameInfo(g).solo;
 export const SEAT_COUNT = 4;
-/** Does Play take the table to Game Setup at the table, with I'm ready (see GameInfo.setup)? */
+/** Does Play <game> with everyone pick it for the table, with the countdown and I'm ready (see GameInfo.setup)? */
 export const hasSetup = (g: GameId): boolean => gameInfo(g).setup === 'table';
-/** Is this game's Game Setup its own first screen, so Play starts it (Jigsaw; see GameInfo.setup)? */
-export const setupInGame = (g: GameId): boolean => gameInfo(g).setup === 'game';
 /**
- * Game Setup's countdown (user, 2026-11-27: "I've had a few people drift off at that point"): the
- * first I'm ready starts it, and when it runs out the game starts with whoever is here. Everyone
- * ready sooner starts it at once. The server can be given a shorter one for tests
- * (READY_COUNTDOWN_MS).
+ * The countdown once a game is picked (user, 2026-11-27: "I've had a few people drift off at that
+ * point"): Play <game> with everyone starts it (it counts as that person's I'm ready: user,
+ * 2026-12-14), and when it runs out the game starts with whoever is here. Everyone ready sooner
+ * starts it at once. The server can be given a shorter one for tests (READY_COUNTDOWN_MS).
  */
 export const READY_COUNTDOWN_MS = 15_000;
 /** Most people a table holds, picking a game or playing one that takes that many (Jigsaw: 6). */
@@ -234,15 +310,27 @@ export const fewestPlayers = (g: GameId | null): number => (g === 'river' ? 1 : 
 /** How many play when the game is first picked: River Game just the people here, the rest a full table. */
 export const defaultPlayers = (g: GameId | null): number => (g === 'river' ? 1 : SEAT_COUNT);
 /**
- * The seats in play when `count` play: the ones people picked, then free ones, across from the
- * first picked seat first (so two face each other whichever seat was picked), then its sides.
- * The servers and the table's seat picker both count this way.
+ * The seats in play when `count` play: the ones people sit in, then free ones, across from the
+ * first taken seat first (so two face each other whichever seat was taken), then its sides.
+ * The servers and the table's seats on a game's page both count this way.
  */
 export function seatsInPlay(picked: readonly number[], count: number): number[] {
   const first = picked[0] ?? 0;
   const inPlay = new Set(picked);
   for (const step of [0, 2, 1, 3]) if (inPlay.size < count) inPlay.add((first + step) % SEAT_COUNT);
   return [...inPlay].sort((a, b) => a - b);
+}
+/**
+ * The seat someone arriving at the table is given (user, 2026-12-14: seats belong to the table):
+ * across from someone sitting alone first, so two people face each other, then the next free one
+ * in the order 0, 2, 1, 3. `taken`: which seats are taken. Null when all SEAT_COUNT are.
+ */
+export function seatForNewcomer(taken: readonly boolean[]): number | null {
+  const order = [0, 2, 1, 3];
+  const free = order.filter((s) => !taken[s]);
+  if (!free.length) return null;
+  // (A free seat across from a taken one: two people face each other.)
+  return free.find((s) => taken[(s + 2) % SEAT_COUNT]) ?? free[0];
 }
 export const GAME_NAMES = Object.fromEntries(GAMES.map((g) => [g.id, g.name])) as Record<GameId, string>;
 

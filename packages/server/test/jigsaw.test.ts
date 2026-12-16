@@ -3,20 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { cutPuzzle, pieceRoom, PIECE_COUNTS, PUZZLE_IMAGES, Rng, TAB_REACH, tableBounds, type Box, type ServerMessage, type GameId } from '@tank/shared';
+import { cutPuzzle, maxPieces, pieceRoom, PIECE_COUNTS, PUZZLE_IMAGES, puzzleImage, Rng, SURPRISE_IMAGE, surprisePictures, TAB_REACH, tableBounds, type Box, type PuzzlePick, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { JigsawGame } from '../src/games/jigsaw';
 import { RoomManager } from '../src/manager';
 import { PuzzleStore } from '../src/puzzleStore';
-import type { Conn, RoomDeps, Room } from '../src/room';
-
-/** Pick a game at the table and have everyone here say they're ready, so it starts. */
-function play(room: Room, game: GameId) {
-  const here = [...room.players.entries()].filter(([, p]) => p.conn);
-  if (here.length) room.handle(here[0][0], { t: 'pick', game });
-  for (const [s] of here) room.handle(s, { t: 'ready', ready: true });
-}
+import type { Conn, RoomDeps } from '../src/room';
+import { puzzleSummaries } from '../src/server';
 
 
 class FakeConn implements Conn {
@@ -68,23 +62,37 @@ function run(mgr: RoomManager, clock: { now: number }, ms: number) {
   }
 }
 
-function jigsawRoom(over: Partial<RoomDeps> = {}) {
+/**
+ * Two at a table. `start(pick)` is the puzzle picked on Jigsaw's page (Play Jigsaw with everyone,
+ * or a change of puzzle once it's picked) and everyone ready: the game, or null if it didn't start
+ * (the table is back on the page). It starts with `pick` (a 54-piece dog, 9 x 6, unless given).
+ */
+function jigsawRoom(over: Partial<RoomDeps> = {}, pick: PuzzlePick | null = { image: 'dog', pieces: 50 }) {
   const env = setup(over);
   const a = joinPrivate(env.mgr, 'session-aaaa');
   const b = joinPrivate(env.mgr, 'session-bbbb', a.room.code);
-  play(a.room, 'jigsaw');
-  const game = a.room.game as JigsawGame;
-  const send = (who: 'a' | 'b', m: object) => a.room.handle(`session-${who.repeat(4)}`, { t: 'g', m } as never);
-  return { ...env, a, b, game, send };
+  const room = a.room;
+  const send = (who: 'a' | 'b', m: object) => room.handle(`session-${who.repeat(4)}`, { t: 'g', m } as never);
+  const start = (p: PuzzlePick, who: 'a' | 'b' = 'a') => {
+    const by = `session-${who.repeat(4)}`;
+    if (room.tableSetup().pick === 'jigsaw') room.handle(by, { t: 'puzzle', pick: p });
+    room.handle(by, { t: 'pick', game: 'jigsaw', choices: { jigsaw: p } });
+    room.handle(who === 'a' ? 'session-bbbb' : 'session-aaaa', { t: 'ready', ready: true });
+    return room.game as JigsawGame | null;
+  };
+  const game = (pick ? start(pick) : null) as JigsawGame;
+  return { ...env, a, b, room, game, send, start };
 }
 
 /** A 54-piece dog puzzle (9 x 6). */
 function started(over: Partial<RoomDeps> = {}) {
   const r = jigsawRoom(over);
-  r.send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
   const s = r.game.state!;
   return { ...r, s, pw: s.width / s.cols, ph: s.height / s.rows };
 }
+
+/** A saved puzzle picked on Jigsaw's page to carry on (its picture and pieces as the browser has them). */
+const saved = (id: string): PuzzlePick => ({ image: 'dog', pieces: 54, resume: id, progress: 0 });
 
 async function withDir(fn: (dir: string) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-puzzles-'));
@@ -153,14 +161,10 @@ function expectNoneTouch(s: Laid, what: string, which = s.pieces.map((_, i) => i
   expect(wrong, what).toEqual([]);
 }
 
-/** The table's answer to "which saves are left?" comes once the disk has been read. */
-const savesAnswers = (c: FakeConn, n: number) => vi.waitFor(() => expect(pz(c, 'pz-saves')).toHaveLength(n));
 
 describe('jigsaw in a room', () => {
-  it('starts on the picker, then deals a puzzle with every piece off the frame', () => {
-    const { a, b, send, game } = jigsawRoom();
-    expect(pz(a.conn, 'pz-state').at(-1)!.phase).toBe('setup');
-    send('b', { t: 'pz-new', image: 'dog', pieces: 50 });
+  it('starts on the puzzle picked on its page, dealt with every piece off the frame', () => {
+    const { a, b, game } = jigsawRoom();
     const st = pz(a.conn, 'pz-state').at(-1)!;
     expect(st.phase).toBe('playing');
     const s = st.state!;
@@ -170,30 +174,65 @@ describe('jigsaw in a room', () => {
     const ph = s.height / s.rows;
     for (const p of s.pieces) expect(p.x + pw <= 0 || p.x >= s.width || p.y + ph <= 0 || p.y >= s.height).toBe(true);
     expect(new Set(s.pieces.map((p) => p.g)).size).toBe(54);
-    expect(lastChat(b.conn)).toContain('54-piece puzzle');
-    // Nobody can start another one over the top of it.
-    send('a', { t: 'pz-new', image: 'dog', pieces: 100 });
+    expect(lastChat(b.conn)).toContain('aaaa started a 54-piece puzzle');
     expect(game.state!.id).toBe(s.id);
   });
 
   it('deals every picture at every size neatly: on the table, off the frame, no two in one spot', () => {
     for (const img of PUZZLE_IMAGES) {
       for (const n of PIECE_COUNTS) {
-        const { send, game } = jigsawRoom();
-        send('a', { t: 'pz-new', image: img.id, pieces: n });
-        const s = game.state!;
-        const pw = s.width / s.cols;
-        const ph = s.height / s.rows;
-        expectLaidNeatly(s, `${img.id} ${n}`);
+        const { game } = jigsawRoom({}, { image: img.id, pieces: n });
+        expectLaidNeatly(game.state!, `${img.id} ${n}`);
       }
     }
   });
 
   it('ignores pictures and piece counts that are not on the list', () => {
-    const { send, game } = jigsawRoom();
-    send('a', { t: 'pz-new', image: 'nope', pieces: 50 });
-    send('a', { t: 'pz-new', image: 'dog', pieces: 77 });
-    expect(game.phase).toBe('setup');
+    const { room, start } = jigsawRoom({}, null);
+    const first = { image: 'dog', pieces: 50 };
+    room.handle('session-aaaa', { t: 'pick', game: 'jigsaw', choices: { jigsaw: first } });
+    for (const pick of [{ image: 'nope', pieces: 50 }, { image: 'dog', pieces: 77 }, { image: 'photo-AAAAAAAAAAAAAAAAAAAAAA', pieces: 20 }]) {
+      room.handle('session-bbbb', { t: 'puzzle', pick });
+      expect(room.tableSetup().jigsaw).toEqual(first);
+    }
+    expect(start({ image: 'nope', pieces: 50 })!.state).toMatchObject({ image: 'dog' });
+  });
+
+  it('Surprise me: everyone sees it picked; the server picks one of the site’s pictures that offers that many pieces', () => {
+    const { room, a, b, start } = jigsawRoom({}, null);
+    room.handle('session-aaaa', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: SURPRISE_IMAGE, pieces: 250 } } });
+    expect(b.conn.of('table').at(-1)!.table.jigsaw).toEqual({ image: SURPRISE_IMAGE, pieces: 250 });
+    // (Anyone can change it to Surprise me, too: a saved one or an odd size isn't.)
+    room.handle('session-bbbb', { t: 'puzzle', pick: { image: SURPRISE_IMAGE, pieces: 20, resume: 'abcdefgh01234567' } });
+    expect(room.tableSetup().jigsaw).toEqual({ image: SURPRISE_IMAGE, pieces: 250 });
+    room.handle('session-bbbb', { t: 'ready', ready: true });
+    const game = room.game as JigsawGame;
+    const img = puzzleImage(game.state!.image)!;
+    expect(PUZZLE_IMAGES).toContain(img);
+    expect(maxPieces(img.width, img.height)).toBeGreaterThanOrEqual(250);
+    // Its name, once it starts, as for any picture.
+    expect(lastChat(a.conn)).toMatch(new RegExp(`aaaa started a \\d+-piece puzzle: ${img.title}\\.`));
+    // At every size, only pictures that offer it.
+    for (const n of PIECE_COUNTS) {
+      a.room.handle('session-aaaa', { t: 'g', m: { t: 'pz-setup' } } as never);
+      const g = start({ image: SURPRISE_IMAGE, pieces: n })!;
+      expect(surprisePictures(n).map((i) => i.id)).toContain(g.state!.image);
+    }
+  });
+
+  it('Surprise me picks a picture not played at this table yet while there is one', () => {
+    const { a, start, clock } = jigsawRoom({}, null);
+    const seen: string[] = [];
+    // (At most 20 puzzles an hour at one table.)
+    for (let i = 0; i < 18; i++) {
+      const g = start({ image: SURPRISE_IMAGE, pieces: 500 })!;
+      seen.push(g.state!.image);
+      a.room.handle('session-aaaa', { t: 'g', m: { t: 'pz-setup' } } as never);
+      clock.now += 10_000;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    // Back on the page, Surprise me is still what's marked (a fresh surprise next time).
+    expect(a.conn.of('game').at(-1)).toEqual({ t: 'game', game: null, page: 'jigsaw', last: { image: SURPRISE_IMAGE, pieces: 500 } });
   });
 
   it('a piece held when its holder comes back on a new connection is let go', () => {
@@ -279,6 +318,9 @@ describe('jigsaw in a room', () => {
 
   it('does not snap pieces that are not neighbours, or too far off', () => {
     const { send, s, pw } = started();
+    // (Left of the frame, well clear of the table's edge: a drop past the edge is brought back in,
+    // and could be brought right into place.)
+    Object.assign(s.pieces[0], { x: -4 * pw, y: s.height / 2 });
     const anchor = { ...s.pieces[0] };
     send('a', { t: 'pz-grab', piece: 2 });
     send('a', { t: 'pz-drop', x: anchor.x + pw, y: anchor.y });
@@ -380,26 +422,33 @@ describe('jigsaw in a room', () => {
     const store = new PuzzleStore(null);
     let answer: (s: null) => void = () => {};
     vi.spyOn(store, 'load').mockImplementation(() => new Promise((r) => (answer = r)));
-    const { a, send, mgr, clock } = jigsawRoom({ puzzles: store });
+    const { a, room, start, mgr, clock } = jigsawRoom({ puzzles: store }, null);
     const said = () => a.conn.of('chat').filter((m) => m.msg.text.includes('wouldn\'t open just now')).length;
-    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    start(saved('abcdefgh01234567'));
+    // Reading it: the game waits on the disk, nothing out yet.
+    expect(room.game?.atSetup?.()).toBe(true);
     run(mgr, clock, 5000);
-    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
-    expect(store.load).toHaveBeenCalledTimes(1); // one read at a time
+    expect(store.load).toHaveBeenCalledTimes(1);
     run(mgr, clock, 6000);
+    // Given up on: back on Jigsaw's page with nothing picked (user, 2026-12-15), and the table is
+    // told. (A saved puzzle isn't marked there: it's carried on, or gone.)
     expect(said()).toBe(1);
-    // Given up on, but the disk still hasn't answered: Continue says so (every few seconds at most)
-    // rather than starting another read on top of it (on a stalled disk each holds a file thread).
-    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    expect(room.game).toBeNull();
+    expect(room.tableSetup().pick).toBeNull();
+    expect(a.conn.of('game').at(-1)).toEqual({ t: 'game', game: null, page: 'jigsaw' });
+    // The disk still hasn't answered: Continue says so (every few seconds at most) rather than
+    // starting another read on top of it (on a stalled disk each holds a file thread).
+    start(saved('abcdefgh01234567'));
     expect(said()).toBe(1);
+    expect(room.game).toBeNull();
     clock.now += 10_000;
-    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    start(saved('abcdefgh01234567'));
     expect(store.load).toHaveBeenCalledTimes(1);
     expect(said()).toBe(2);
     // Once the disk answers, Continue reads again.
     answer(null);
     await new Promise((r) => setTimeout(r, 0));
-    send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    start(saved('abcdefgh01234567'));
     expect(store.load).toHaveBeenCalledTimes(2);
   });
 
@@ -417,35 +466,53 @@ describe('jigsaw in a room', () => {
       const reads = vi.spyOn(fs.promises, 'readFile').mockImplementation(hang);
       const stats = vi.spyOn(fs.promises, 'stat').mockImplementation(hang);
       try {
-        const later = jigsawRoom({ puzzles: store });
-        for (const who of ['a', 'b'] as const) later.send(who, { t: 'pz-saves', ids: [id, 'zzzzzzzzzzzzzzzz'] });
+        // Two pages ask how their saves are going: four looks, and they hang.
+        for (let i = 0; i < 2; i++) void puzzleSummaries(store, [id, 'zzzzzzzzzzzzzzzz']);
         expect(stats).toHaveBeenCalledTimes(4);
         // Busy: a Continue is answered at once, and nothing is read.
-        const other = jigsawRoom({ puzzles: store });
-        other.send('b', { t: 'pz-saves', ids: [id] });
-        other.send('a', { t: 'pz-resume', id });
+        const other = jigsawRoom({ puzzles: store }, null);
+        const asked = puzzleSummaries(store, [id]);
+        other.start(saved(id));
         await vi.waitFor(() => expect(lastChat(other.a.conn)).toContain('wouldn\'t open just now'));
-        await savesAnswers(other.b.conn, 1);
         // The save isn't said to be gone (so the browser keeps it on its list).
-        expect(pz(other.b.conn, 'pz-saves').at(-1)).toEqual({ t: 'pz-saves', saves: [], gone: [] });
+        expect(await asked).toEqual({ saves: [], gone: [] });
         expect(stats).toHaveBeenCalledTimes(4);
         expect(reads).not.toHaveBeenCalled();
-        expect(other.game.phase).toBe('setup');
+        expect(other.room.game).toBeNull();
+        expect(other.room.tableSetup().pick).toBeNull();
       } finally {
         reads.mockRestore();
         stats.mockRestore();
       }
     }));
 
+  it('a puzzle that won’t start pops up for whoever asked, as well as going in Messages (review 2026-12-15)', async () => {
+    const { a, b, start, clock } = jigsawRoom({}, null);
+    start(saved('abcdefgh01234567'), 'b');
+    await new Promise((r) => setTimeout(r, 0));
+    const said = b.conn.of('chat').at(-1)!.msg;
+    expect(said).toMatchObject({ text: "That puzzle isn't saved any more, bbbb.", system: true, popFor: aliasOf(b.conn) });
+    // One line, the same for everyone at the table.
+    expect(a.conn.of('chat').at(-1)!.msg).toEqual(said);
+    // Too many this hour: the same.
+    for (let i = 0; i < 20; i++) {
+      start({ image: 'dog', pieces: 50 });
+      a.room.handle('session-aaaa', { t: 'g', m: { t: 'pz-setup' } });
+      clock.now += 10_000;
+    }
+    start({ image: 'dog', pieces: 50 }, 'b');
+    expect(b.conn.of('chat').at(-1)!.msg).toMatchObject({ text: "That's a lot of puzzles for one hour, bbbb. Try again in a few minutes.", popFor: aliasOf(b.conn) });
+  });
+
   it('a puzzle that couldn’t be opened doesn’t use up one of the hour’s starts', async () => {
-    const { game, send, mgr, clock } = jigsawRoom();
+    const { a, start, mgr, clock } = jigsawRoom({}, null);
     for (let i = 0; i < 25; i++) {
-      send('a', { t: 'pz-resume', id: 'abcdefgh01234567' });
+      start(saved('abcdefgh01234567'));
       await new Promise((r) => setTimeout(r, 0));
       run(mgr, clock, 1100);
     }
-    send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
-    expect(game.phase).toBe('playing');
+    expect(lastChat(a.conn)).toContain('isn\'t saved any more');
+    expect(start({ image: 'dog', pieces: 50 })?.phase).toBe('playing');
   });
 
   it('Tidy tapped over and over tidies once every few seconds, for the whole table', () => {
@@ -474,23 +541,23 @@ describe('jigsaw in a room', () => {
   });
 
   it('"a lot of puzzles" is said once every few seconds, however often people ask', () => {
-    const { a, b, send, clock } = jigsawRoom();
+    const { a, b, send, start, clock } = jigsawRoom({}, null);
     for (let i = 0; i < 20; i++) {
-      send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
+      start({ image: 'dog', pieces: 50 });
       send('a', { t: 'pz-setup' });
       clock.now += 10_000;
     }
     const said = (c: FakeConn) => c.of('chat').filter((m) => m.msg.text.includes('a lot of puzzles')).length;
-    for (let i = 0; i < 30; i++) {
-      send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
-      send('b', { t: 'pz-resume', id: 'abcdefgh01234567' });
+    for (let i = 0; i < 4; i++) {
+      start({ image: 'dog', pieces: 50 });
+      start(saved('abcdefgh01234567'), 'b');
     }
     expect([said(a.conn), said(b.conn)]).toEqual([1, 1]);
     clock.now += 9900;
-    send('b', { t: 'pz-new', image: 'dog', pieces: 50 });
+    start({ image: 'dog', pieces: 50 }, 'b');
     expect(said(b.conn)).toBe(1);
     clock.now += 100;
-    send('b', { t: 'pz-new', image: 'dog', pieces: 50 });
+    start({ image: 'dog', pieces: 50 }, 'b');
     expect(said(b.conn)).toBe(2);
     expect(lastChat(b.conn)).toContain(', bbbb.'); // the one asking this time is the one named
   });
@@ -529,13 +596,18 @@ describe('jigsaw in a room', () => {
 
   it('Tidy leaves no piece touching another, tabs and all, even with every piece loose, for every picture and size', { timeout: 30_000 }, () => {
     let slowest = 0;
+    // The work Tidy gives the server's own thread, in ms: its CPU time, so other tests running at
+    // once on the same machine don't count against it (by the clock, they did).
+    const worked = (since: NodeJS.CpuUsage) => {
+      const t = process.threadCpuUsage(since);
+      return (t.user + t.system) / 1000;
+    };
     for (const img of PUZZLE_IMAGES) {
       for (const n of PIECE_COUNTS) {
-        const { send, game } = jigsawRoom();
-        send('a', { t: 'pz-new', image: img.id, pieces: n });
-        const t0 = performance.now();
+        const { send, game } = jigsawRoom({}, { image: img.id, pieces: n });
+        const t0 = process.threadCpuUsage();
         send('a', { t: 'pz-tidy' });
-        slowest = Math.max(slowest, performance.now() - t0);
+        slowest = Math.max(slowest, worked(t0));
         expectNoneTouch(game.state!, `${img.id} ${n}`);
       }
     }
@@ -634,64 +706,50 @@ describe('jigsaw in a room', () => {
       // Saved a few seconds after the change (not on every move).
       run(first.mgr, first.clock, 5_000);
       await firstStore.flush();
-      const saved = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
-      expect(saved.pieces[1].g).toBe(saved.pieces[0].g);
+      const savedFile = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
+      expect(savedFile.pieces[1].g).toBe(savedFile.pieces[0].g);
 
-      // A different room, another day, picks it up again.
+      // A different room, another day: Jigsaw's page asks how it's going, and picks it up again.
       const laterStore = new PuzzleStore(dir);
-      const later = jigsawRoom({ puzzles: laterStore });
-      later.send('b', { t: 'pz-saves', ids: [id, 'zzzzzzzzzzzzzzzz'] });
-      await savesAnswers(later.b.conn, 1);
-      const saves = pz(later.b.conn, 'pz-saves').at(-1)!.saves;
+      const { saves, gone } = await puzzleSummaries(laterStore, [id, 'zzzzzzzzzzzzzzzz']);
+      expect(gone).toEqual(['zzzzzzzzzzzzzzzz']);
       expect(saves).toHaveLength(1);
       expect(saves[0]).toMatchObject({ id, image: 'dog', pieces: 54, done: false });
       expect(saves[0].progress).toBeCloseTo(2 / 54);
-      later.send('b', { t: 'pz-resume', id });
-      await vi.waitFor(() => expect(later.game.phase).toBe('playing'));
-      expect(later.game.state!.pieces).toEqual(saved.pieces);
-      expect(lastChat(later.a.conn)).toContain('brought back a puzzle');
+      const later = jigsawRoom({ puzzles: laterStore }, null);
+      const game = later.start(saved(id), 'b')!;
+      await vi.waitFor(() => expect(game.phase).toBe('playing'));
+      expect(game.state!.pieces).toEqual(savedFile.pieces);
+      expect(lastChat(later.a.conn)).toContain('bbbb brought back a puzzle');
 
       // Putting it away saves straight away.
       later.send('a', { t: 'pz-grab', piece: 30 });
       later.send('a', { t: 'pz-drop', x: -500, y: -400 });
-      const spot = { ...later.game.state!.pieces[30] };
+      const spot = { ...game.state!.pieces[30] };
       later.send('a', { t: 'pz-setup' });
-      expect(later.game.phase).toBe('setup');
+      expect(later.room.game).toBeNull();
       await laterStore.flush();
       const again = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
       expect(again.pieces[30]).toEqual(spot);
     }));
 
-  it('starts at most 20 puzzles an hour at one table, and answers "which saves are left?" every few seconds at most', () =>
+  it('starts at most 20 puzzles an hour at one table; one that can’t start leaves the table on Jigsaw’s page, the puzzle still marked', () =>
     withDir(async (dir) => {
       const store = new PuzzleStore(dir);
-      const r = jigsawRoom({ puzzles: store });
+      const r = jigsawRoom({ puzzles: store }, null);
       for (let i = 0; i < 20; i++) {
-        r.send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
-        expect(r.game.phase).toBe('playing');
+        expect(r.start({ image: 'dog', pieces: 50 })?.phase).toBe('playing');
         r.send('a', { t: 'pz-setup' });
         r.clock.now += 10_000;
       }
-      r.send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
-      expect(r.game.phase).toBe('setup');
+      expect(r.start({ image: 'sailboat', pieces: 20 })).toBeNull();
       expect(lastChat(r.a.conn)).toContain('a lot of puzzles for one hour');
+      // Nothing picked (user, 2026-12-15), but everyone lands on Jigsaw's page with it marked.
+      expect(r.room.tableSetup().pick).toBeNull();
+      expect(r.a.conn.of('game').at(-1)).toEqual({ t: 'game', game: null, page: 'jigsaw', last: { image: 'sailboat', pieces: 20 } });
       // An hour after the first ones, there's room again.
       r.clock.now += 60 * 60_000;
-      r.send('a', { t: 'pz-new', image: 'dog', pieces: 50 });
-      expect(r.game.phase).toBe('playing');
-
-      const asked = () => pz(r.b.conn, 'pz-saves').length;
-      const ids = Array.from({ length: 40 }, () => 'zzzzzzzzzzzzzzzz');
-      r.send('b', { t: 'pz-saves', ids });
-      await savesAnswers(r.b.conn, 1);
-      // Asked twice in the same moment (and with the same id 40 times): one answer, one look.
-      expect(pz(r.b.conn, 'pz-saves')[0].gone).toEqual(['zzzzzzzzzzzzzzzz']);
-      r.send('b', { t: 'pz-saves', ids });
-      await new Promise((res) => setTimeout(res, 50));
-      expect(asked()).toBe(1);
-      r.clock.now += 3_000;
-      r.send('b', { t: 'pz-saves', ids });
-      await savesAnswers(r.b.conn, 2);
+      expect(r.start({ image: 'dog', pieces: 50 })?.phase).toBe('playing');
       await store.flush();
     }));
 
@@ -717,31 +775,29 @@ describe('jigsaw in a room', () => {
   it('does not keep a puzzle nobody has moved a piece of', () =>
     withDir(async (dir) => {
       const store = new PuzzleStore(dir);
-      const { a, s, send, mgr, clock, game } = started({ puzzles: store });
+      const { a, s, send, start, room, mgr, clock } = started({ puzzles: store });
       const file = path.join(dir, `${s.id}.json`);
       run(mgr, clock, 5_000);
       await store.flush();
       expect(fs.existsSync(file)).toBe(false);
       expect(s.moved).toBeFalsy();
       send('b', { t: 'pz-setup' });
-      expect(game.phase).toBe('setup');
+      expect(room.game).toBeNull();
       await store.flush();
       expect(fs.existsSync(file)).toBe(false);
       expect(lastChat(a.conn)).toContain("wasn't kept");
-      // Asking about it says it's gone (so the browser forgets it); so does trying to continue it.
-      send('a', { t: 'pz-saves', ids: [s.id] });
-      await savesAnswers(a.conn, 1);
-      expect(pz(a.conn, 'pz-saves').at(-1)).toEqual({ t: 'pz-saves', saves: [], gone: [s.id] });
-      send('a', { t: 'pz-resume', id: s.id });
-      await savesAnswers(a.conn, 2);
-      expect(game.phase).toBe('setup');
-      expect(pz(a.conn, 'pz-saves').at(-1)!.gone).toEqual([s.id]);
+      // Asking about it says it's gone (so the browser forgets it); trying to continue it says so.
+      expect(await puzzleSummaries(store, [s.id])).toEqual({ saves: [], gone: [s.id] });
+      start(saved(s.id));
+      await vi.waitFor(() => expect(lastChat(a.conn)).toContain('isn\'t saved any more, aaaa'));
+      expect(room.game).toBeNull();
+      expect(room.tableSetup().pick).toBeNull();
     }));
 
   it('keeps a puzzle once a piece has been moved, even with nothing joined or in the frame', () =>
     withDir(async (dir) => {
       const store = new PuzzleStore(dir);
-      const { a, s, send, mgr, clock, game } = started({ puzzles: store });
+      const { a, s, send, mgr, clock, room } = started({ puzzles: store });
       const file = path.join(dir, `${s.id}.json`);
       // Sorting a piece into the middle of the frame, far from where it goes: nothing joins.
       send('a', { t: 'pz-grab', piece: 4 });
@@ -757,13 +813,11 @@ describe('jigsaw in a room', () => {
       const c = joinPrivate(mgr, 'session-cccc', a.room.code);
       expect(pz(c.conn, 'pz-state').at(-1)!.state).toMatchObject({ moved: true });
       send('b', { t: 'pz-setup' });
-      expect(game.phase).toBe('setup');
+      expect(room.game).toBeNull();
       await store.flush();
       expect(fs.existsSync(file)).toBe(true);
       expect(lastChat(a.conn)).toContain("it's saved");
-      send('a', { t: 'pz-saves', ids: [s.id] });
-      await savesAnswers(a.conn, 1);
-      expect(pz(a.conn, 'pz-saves').at(-1)!.saves.map((x) => x.id)).toEqual([s.id]);
+      expect((await puzzleSummaries(store, [s.id])).saves.map((x) => x.id)).toEqual([s.id]);
       // And it's still there for the start-up sweep.
       expect(await new PuzzleStore(dir).sweep(Date.now())).toBe(0);
     }));
@@ -791,9 +845,7 @@ describe('jigsaw in a room', () => {
       await store.flush();
       expect(fs.existsSync(path.join(dir, `${s.id}.json`))).toBe(true);
       expect(lastChat(a.conn)).toContain("it's saved");
-      send('a', { t: 'pz-saves', ids: [s.id] });
-      await savesAnswers(a.conn, 1);
-      expect(pz(a.conn, 'pz-saves').at(-1)!.saves.map((x) => x.id)).toEqual([s.id]);
+      expect((await puzzleSummaries(store, [s.id])).saves.map((x) => x.id)).toEqual([s.id]);
     }));
 
   it('clears out old saves with nothing placed when the server starts', () =>

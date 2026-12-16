@@ -59,6 +59,10 @@ body.pad-mode .card.pad-cursor {
   font: 800 60px var(--font);
   letter-spacing: -0.04em;
 }
+/* The phone face's rank, big in the corner (phoneFaceSvg). */
+#game .card .pc-big {
+  font: 800 94px var(--font);
+}
 body.pad-mode #game .card.pad-cursor {
   outline: 3px solid var(--ink);
   outline-offset: 2px;

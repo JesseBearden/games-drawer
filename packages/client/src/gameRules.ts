@@ -2,9 +2,8 @@ import { DOMINOES_RULES, type GameId } from '@tank/shared';
 
 /**
  * Each game's Game Rules: the help sheet that the menu's Game Rules opens during the game, and
- * the Game Rules button on Game Choice's card opens for the game you're looking at, before
- * anyone has picked it. Here rather than in each game's screen so they're the same words both
- * ways, without downloading the game.
+ * the How to play fold on the game's page. Here rather than in each game's
+ * screen so they're the same words both ways, without downloading the game.
  *
  * Each sheet is a few short parts, each with a bold heading on its own line and lists where there
  * are several things (user, 2026-12-06: the long paragraphs felt crowded). American spelling.
@@ -116,8 +115,8 @@ export const GAME_RULES: Record<GameId, string> = {
       list('<b>Pung</b> or <b>Kong</b>, from anyone', '<b>Chow</b>, only from the player on your left', '<b>Mahjong</b>, when it finishes your hand'),
       p('You have 15 seconds, or a minute when you’re the only person at the table. <b>Pass</b> moves things along.'),
     ),
-    part('Learning', p('Pick Learning at the table and every tile thrown away asks what you’d do with it, with no timer. Choose something that can’t be done and it explains why, lighting up the tiles it’s about.')),
-    part('Points', p('Pick Points at the table and a hand needs at least 3 points (faan) to win. The end of each hand lists what it was worth and why.')),
+    part('Learning', p('Pick Learning before the game starts and every tile thrown away asks what you’d do with it, with no timer. Choose something that can’t be done and it explains why, lighting up the tiles it’s about.')),
+    part('Points', p('Pick Points before the game starts and a hand needs at least 3 points (faan) to win. The end of each hand lists what it was worth and why.')),
     part('Good to know', list('Every Pung, Chow and Kong also shows in Messages.', 'Drag your tiles to put them in any order.', 'Tap anyone’s tiles to see their sets up close.')),
   ),
   jigsaw: sheet(
@@ -142,9 +141,73 @@ export const GAME_RULES: Record<GameId, string> = {
     part('On your own', p('Go 10 seconds without scoring and your points drain away, faster and faster. The clock shows how long your score has stayed above zero. Play for the best score, the longest time, or both.')),
     part(
       'With two or more players',
-      p('Everyone races on one river for the time picked at the table, with no draining. Highest score at the end wins. Your clock still goes back to zero with your points, so you can compare longest runs too.'),
+      p('Everyone races on one river for the time picked before it starts, with no draining. Highest score at the end wins. Your clock still goes back to zero with your points, so you can compare longest runs too.'),
       p('Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.'),
     ),
-    part('Computer players', p('Pick how many play at the table, 1 to 4, and computer players paddle the boats nobody here has. They take their time and sometimes slip up, so quick decisions beat them. Someone who joins partway takes over a computer’s boat.')),
+    part('Computer players', p('Pick how many play before it starts, 1 to 4, and computer players paddle the boats nobody here has. They take their time and sometimes slip up, so quick decisions beat them. Someone who joins partway takes over a computer’s boat.')),
+  ),
+  klondike: sheet(
+    part(null, p('Move every card home to the four piles at the top, one suit each, from Ace up to King. Everyone at the table plays their own game.')),
+    part(
+      'Moving cards',
+      list(
+        'In the columns, build down in alternating colors: a red 6 on a black 7.',
+        'You can move a card with the cards on it, as long as they’re in order.',
+        'Only a King goes in an empty column.',
+        'A face-down card turns over when you uncover it.',
+      ),
+    ),
+    part('The pile', p('Tap the pile to turn over cards: three at a time with Draw 3, one with Draw 1 (picked before you start). The top one is yours to play. When the pile runs out, tap the empty spot to turn it all back over: as many times as you like, or as many as were picked. With a limit, the number on the spot says how many times are left.')),
+    part('Tap or drag', p('Tap a card to send it where it goes best, home first. Or drag it where you want it.')),
+    part('Undo', p('With Undo on (picked before you start), <b>Undo</b> in the bottom corner takes back your last move, as many times as you like.')),
+    part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
+  ),
+  spider: sheet(
+    part(null, p('Build each suit from King down to Ace in one column, and that run is cleared away. Clear all eight to win. Everyone at the table plays their own game.')),
+    part('Suits', p('Pick 1, 2 or 4 suits before you start. One suit is the gentlest; four is a real challenge.')),
+    part(
+      'Moving cards',
+      list(
+        'Put any card on one a rank higher, whatever its suit: a 6 on any 7.',
+        'You can only move a group of cards together if they’re all one suit and in order.',
+        'Any card, or group, can go in an empty column.',
+        'A face-down card turns over when you uncover it.',
+      ),
+    ),
+    part('Dealing more', p('Tap the pile to deal one more card onto every column. Every column needs at least one card first.')),
+    part('Tap or drag', p('Tap a card to send it where it goes best. Or drag it where you want it.')),
+    part('Undo', p('With Undo on (picked before you start), <b>Undo</b> in the bottom corner takes back your last move, as many times as you like.')),
+    part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
+  ),
+  freecell: sheet(
+    part(null, p('Every card is face up from the start. Move them all home to the four piles on the right, one suit each, from Ace up to King. Everyone at the table plays their own game.')),
+    part(
+      'Moving cards',
+      list(
+        'In the columns, build down in alternating colors: a red 6 on a black 7.',
+        'The four free cells on the left each hold one card while you work.',
+        'Any card can go in an empty column.',
+        'You can move several cards at once when there are enough free cells and empty columns to move them one by one.',
+      ),
+    ),
+    part('Tap or drag', p('Tap a card to send it where it goes best, home first. Or drag it where you want it.')),
+    part('Undo', p('With Undo on (picked before you start), <b>Undo</b> in the bottom corner takes back your last move, as many times as you like.')),
+    part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
+  ),
+  pyramid: sheet(
+    part(null, p('Take the whole pyramid apart, two cards at a time. Everyone at the table plays their own game.')),
+    part(
+      'Pairs that make 13',
+      list(
+        'Take off two cards that add up to 13: a 6 and a 7, or a 9 and a 4.',
+        'An Ace counts 1, a Jack 11 and a Queen 12, so a Jack goes with a 2 and a Queen with an Ace.',
+        'A King is 13 on its own, so it comes off by itself.',
+        'Only a card with nothing on it can be used: both cards lying over it have to come off first.',
+      ),
+    ),
+    part('The pile', p('Tap the pile to turn over one card. The top one can pair with a card in the pyramid. When the pile runs out, tap the empty spot to turn it back over. You go through it three times, unless another number was picked before you start; the number on the spot says how many times are left.')),
+    part('Tap or drag', p('Tap a card to pick it up, then tap the one that makes 13 with it. Or drag one onto the other.')),
+    part('Undo', p('With Undo on (picked before you start), <b>Undo</b> in the bottom corner takes back your last move, as many times as you like.')),
+    part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
   ),
 };

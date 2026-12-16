@@ -1,0 +1,156 @@
+# Solitaire, Spider, FreeCell and Pyramid: design decisions
+
+What every game shares is in [DESIGN.md](../../DESIGN.md). This file holds what is the solitaire
+games' own, including the places where they depart from the shared rules on purpose.
+
+**Solitaire** (Klondike), **Spider** and **FreeCell** (user, 2026-12-13), and **Pyramid**
+(2026-12-14: "can you also add pyramid solitaire?"): a table of up to six where everyone plays
+their own deal; the table is for talking. All four are under construction.
+
+- **Names:** the tile and the strip say Solitaire, Spider, FreeCell and Pyramid; Spider's card says
+  Spider Solitaire, Pyramid's Pyramid Solitaire. /solitaire and /klondike both open Solitaire.
+- **Straight in:** a game's address starts a table and deals you in at once, mic off (the mic tab
+  is one tap away). With no name on the device yet, it makes one of a card word and a snack
+  ("Ace Pancake", `randomCardName`) and keeps it until they pick their own. Someone invited goes
+  through the join page as usual. From its address a game has its first rules (below: Spider
+  one suit); its page has the choices.
+- **Everyone's own deal:** Deal again (in the menu, on the win sheet and on the no-moves strip)
+  deals only you. Each deal has its own random card back (DESIGN.md says one per table, a new one
+  each game; here every deal is its own game). Deals come from a bank the deal finder proved can
+  be won (`scripts/solitaire-deals.ts`, `solitaireDeals.json`); each deal's suits are swapped
+  round, so one proved deal plays as several. Solitaire has a bank for each draw and limit on trips
+  through the pile (Draw 3 once through: only 2.7% of deals can be won; Draw 1 or Draw 3 with no
+  limit share the first bank, as turning one can do all that turning three can), Pyramid one for
+  once through (only 3.9% can be won) (`winnableSeeds`). 1000 deals in each new bank.
+- **Rules agreed:** Solitaire turns three at a time with no limit on trips through the pile. No
+  hint for now. No scores: a win goes in Messages ("Penny won Spider (2 suits)!").
+- **Optional rules** (user, 2026-12-15: "Can you add some optional rules to solitaire? Draw 1 vs.
+  Draw 3. Total trips through the deck. Undo: On / Off."), on each game's page under How to play,
+  the way Spider's suits are (`solHtml` in lobby.ts, `solChoices.ts` in shared):
+  - Solitaire: **How many cards to draw?** Draw 1 or Draw 3. **How many times through the pile?**
+    No limit, 3 times or Once. **Undo** On or Off.
+  - Pyramid: How many times through the pile? (3 times to start, as before) and Undo.
+  - Spider (after its suits) and FreeCell: Undo.
+  - Each starts as it was before there was a choice (Draw 3, no limit; Pyramid 3 times), with
+    Undo **on** (Claude's call, for the user's review: the old "no undo" was for now, and most
+    people expect it). From a game's address, those first rules.
+  - A line under each says what it means ("Tap the pile to turn over one card at a time: the
+    easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
+    back your last move, as many times as you like." / "Every move stands: no taking it back.").
+  - At a table they're the table's, like Spider's suits. Spider counts down, so anyone can change
+    its suits and Undo meanwhile, and Messages says so: "Jesse turned Undo off.", "Jesse chose
+    Draw 1.", "Jesse chose to go through the pile once." (or "3 times", or "no limit on times
+    through the pile"). Solitaire, FreeCell and Pyramid start at once when picked, as before, with
+    the rules on the page of whoever picked them (Claude's call, for the user's review: they could
+    count down like Spider instead, so everyone sees the rules first).
+  - With a limit, the empty pile shows how many more times it can be turned back over: a turning
+    arrow pressed into the cloth with the number inside (no number with no limit), and a plain cut
+    once it can't. Before there was nothing to tell Pyramid's last time through.
+- **Undo** (with it on): **Undo**, white felt in the bottom-left corner over the felt, takes back
+  your last move or tap on the pile, and again, back to the deal (`SOL_UNDO_STEPS`, 200 at most).
+  Everyone plays their own deal, so it only ever takes back your own move, in your own game,
+  whoever else is at the table; someone watching you sees it go back. Greyed (felt.css's disabled
+  look) until there's something to take back. A column under it closes up to end above it
+  (`measureUndo`), so no card hides behind it (on a phone on its side, Spider's first column).
+  At a win, while the game finishes itself, and with no moves left it steps out of sight but
+  keeps its place, so nothing moves; the no-moves strip then has its own Undo beside Deal again.
+  Not while watching someone. Nothing past a win or once it's finishing by itself.
+- **Words** (2026-12-15, for DESIGN.md's word list): **Draw 1** and **Draw 3** for the choice
+  (not "Turn 1"); tapping the pile still turns cards over. **the pile**, and **times through the
+  pile**: No limit, 3 times, Once (not trips, passes, rounds, recycles or the deck). **Undo**, with
+  On and Off for the choice; the button says Undo (not Take back, Go back, or an arrow on its own).
+- **Playing:** tap a card to send it where it goes best (home first, then a column; Spider, a
+  card of its own suit first; FreeCell, then a free cell); a card with nowhere to go gives a small
+  shake. Or drag it, and what's on it, where you want. Tap the pile to turn cards over (Spider:
+  to deal a row; with an empty column it says to fill it first). Once every card can just go home
+  (Solitaire: the pile used up and everything face up; FreeCell: every column running downward),
+  the game finishes itself, a card at a time. With nothing left that gets anywhere, a strip at
+  the foot says "No moves left." with Deal again. It looks one move further than that
+  (`solHasMove`, after the review of 2026-12-15 found winnable deals told to deal again): a move
+  that gets nowhere by itself counts if it makes room for one that does (FreeCell, cells full: a
+  card onto its twin so the one under it can move on its own; Spider: a run onto another of its
+  rank so the card under it can come off a face-down one; Solitaire: a card back down off its
+  foundation so one from the pile can go on it). Deal again is ignored for a second after the last
+  one, so a double tap deals once (`SOL_DEAL_GAP_MS`).
+- **FreeCell runs play out** (user, 2026-12-14: "the version I'm used to playing shows each card
+  moving really quickly"): a run tapped across a card at a time, as the rules count it
+  (`freecellSteps`): the top cards into the free cells, the bottom one across, the rest back onto
+  it; a run longer than the cells hold parks part of itself in an empty column first. 70 ms a
+  card, a long run in about 1.4 s (`STEP_MS`, `RUN_MS`). Someone watching sees the same. A run you
+  drag lands where you put it, without playing out; a press while one plays finishes it at once.
+  None with less motion asked for.
+- **Pyramid's rules** (mine, as the version most people know, Microsoft's; for the user to judge):
+  take off two cards that make 13 (Ace 1, Jack 11, Queen 12), a King on its own; only a card with
+  nothing lying on it can be used. The pile turns one card at a time, and only the top turned-up
+  card plays; once it runs out it can be turned back over twice (three times through, unless
+  another number is picked: `solTurnsLeft`). Clearing the pyramid wins, whatever is left in the pile. Tap a card to pick it up (it
+  lifts), then the one that makes 13 with it; tap it again to put it down, or another to pick that
+  instead. Or drag one onto the other. A King comes off with one tap. "No moves left" once no card
+  free in the pyramid can ever meet one that makes 13 with it (`pyramidHasMove`). Its deals come
+  from the bank too, proved by `scripts/solitaire/pyramid.ts` (3,000 at first; about 63% of deals
+  could be won).
+- **Pyramid's and FreeCell's icons** (user's picks, 2026-12-15) were drawn by Codex in the felt
+  icons' style, three options each. Pyramid's is six cards stacked as the game deals them (one,
+  two, three), all face up: K♥; Q♠ J♦; A♥ Q♣ J♠ (the user picked a pyramid of card backs under a
+  King, then: "redo Pyramid #1, but make all cards face up"). FreeCell's is the Ace of hearts
+  dropping into a blue felt pocket. The full-size originals are kept whole in `scripts/art/pyramid-icon.webp`
+  and `scripts/art/freecell-icon.webp`, as River Game's is; cut out, trimmed and fitted inside 172
+  px on the 176 px square like the rest. They replace Pyramid's stand-in (the phone Ace of hearts)
+  and FreeCell's frames over a King, Queen and Jack (`scripts/art/future-icons/freecell-faces.webp`).
+  Pyramid's tile stays on Spades' lilac (no felt left over is light enough for ink: DESIGN.md;
+  user, 2026-12-14: "Lilac is fine for now").
+- **Watching:** with others at the table, their name tags (in their own felt) run along the top;
+  tap one to watch their game as it happens, and **Back to my game** to return. A tag is a
+  button here, so it stands up (unlike name tags in other games, which lie flat). Names on the
+  tags follow DESIGN.md's rule as the card table's do (`fitStrip`): Text, then Note, then two
+  lines, and "…" only past two; on a phone Note to start, and held upright one line only. Two
+  lines break between words only: a word too long for a line of its own (six at a small phone)
+  ends in "…" rather than splitting ("Pen / ny"). Watching someone, the chip says **Watching**
+  on a line of its own with the name under it, so the name has the chip's whole width. The strip
+  is never under 40 px tall on the screen (`STRIP_MIN_PX`), and on a phone on its side it sits
+  between the bar's tabs, measured from table.css's `--tabs-l` and `--tabs-r` (the review,
+  2026-12-15: at 568 x 320 it ran under the mic tab).
+- **The board** is drawn at a fixed size for each of the card table's four designs and scaled
+  to fit (`CardStage`), on olive felt (user, 2026-12-14, over the green card table): a row along the top (Solitaire: the pile, the
+  turned-up cards, the four foundations; Spider: the runs put away, then the pile on the right;
+  FreeCell: the four free cells, then the four foundations) and the columns under it. Pyramid has
+  no columns: its seven rows each step half a card across and half a card down (`PYR_ROW`); held
+  upright the pile, the turned-up card and the cards taken off are the row along the top, over the
+  pyramid's ends; held sideways (and on a computer) there isn't the height for both, so the pile
+  and the turned-up card stand down the left and the cards taken off on the right
+  (`pyramidLayout`). On a phone
+  held sideways the row starts under the bar's tabs, the cards smaller to make the room (user,
+  2026-12-14: "The four blocks need to be across the top in this case, above the face up cards.
+  I'd rather shrink the cards a bit than separate out the blocks"). Wherever else the game runs
+  up under the tabs (a short window on its side), everything starts below them ("At a certain
+  size Klondike pops up into the bar"). The cards never come nearer the sides than 16 px of the
+  design (`SOL_EDGE`): on an iPhone a swipe in from the edge is Back, and dragging a card from an
+  outside column almost at the edge started one; Safari has no way to turn it off. A long column
+  closes up its cards to fit (`columnSteps`). Sizes are in `SPEC` and `solLayout` in
+  `solitaireView.ts`.
+- **Leaving by mistake** (user, 2026-12-14): on an iPhone or iPad Back leaves the table (main.ts),
+  so a deal waits 5 minutes for whoever left it (`SOL_KEEP_LEFT_MS`): back by the same tab
+  (Forward, or the table's link, then Join) or the same device, it's their game as they left it.
+  An empty table stays open as long (`keepsForLeavers`), instead of closing after a minute.
+- **Card faces** (user, 2026-12-14, from their own design): on phones (the two small designs)
+  the phone face, `phoneFaceSvg`: the rank big in the top-left corner with its flat suit right
+  beside it, all in the top fifth of the card, the user's papercraft suit big in the middle (a
+  picture at their word, 2026-12-14; DESIGN.md), and the Jacks, Queens and
+  Kings from the user's phone card art (`public/art/cards/phone`, cut by
+  `scripts/phone-royals.cjs`; the whole set is kept at `scripts/art/phone-cards/`). Code draws
+  the rank and suits, as for every card (DESIGN.md): "A is fine. So long as it matches". The
+  "10" keeps the site font's slashed zero. On tablets and computers, every card game's usual face
+  (`cardFaceSvg`), the columns spaced out so each card's corner suit shows ("separate out the
+  cards a little more so you can see the suits better"). This replaced the first version's
+  big-rank face (2026-12-13).
+- **Backs in a column** are drawn as the card's own shape with the card's own shadow, not with
+  `.felt-back`'s drop shadow: a deal can have 40 backs, and a filter each would be slow.
+- **Empty places** are a card's shape cut into the cloth; a foundation's has a faint A.
+- **A win:** the cards on the foundations hop one after another, then a sheet says "You won!"
+  with Deal again (someone you're watching: "Penny won!"). To iterate on (user, 2026-12-13).
+  Under it, "Every card is home."; Pyramid's says "The pyramid is cleared.", since its win can
+  leave cards in the pile. The whole table dims behind the sheet, the strip under the tabs too,
+  so no band stays bright along the top (user, 2026-12-15: on a computer "the whole screen grays
+  out except the top row"; Hearts' Scores sheet does the same).
+- **Tile colours** (for the user to judge): Solitaire white, Spider mist, FreeCell orange (mat
+  was tried first, but ink on it is only 3.45:1).

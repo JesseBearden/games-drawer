@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { ThreeThirteenView } from '../packages/shared/src/threeThirteen';
 import { expect, test } from './fixtures';
-import { createRoom, createTable, expectApart, expectBarFits, expectClearOf, expectHandFits, ready, smallestWords, watchErrors } from './helpers';
+import { createRoom, expectApart, expectBarFits, expectClearOf, expectHandFits, openPage, smallestWords, start, watchErrors } from './helpers';
 
 test('Three Thirteen: take a card, drag one to rearrange, and throw one away @smoke', async ({ page }) => {
   const errors = watchErrors(page);
@@ -43,14 +43,13 @@ test('Three Thirteen: take a card, drag one to rearrange, and throw one away @sm
 
 test('Three Thirteen: the table can choose 2 players, so only one computer joins you', async ({ page }) => {
   const errors = watchErrors(page);
-  await createTable(page, 'Tess', 'threethirteen');
+  // On your own, its page asks how many play: the computer plays the rest.
+  await openPage(page, 'threethirteen');
   await expect(page.locator('[data-players="4"]')).toHaveAttribute('aria-checked', 'true');
   await page.locator('[data-players="2"]').click();
   await expect(page.locator('[data-players="2"]')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('.tb-seats')).toContainText('2 players: you and a computer.');
-  await expect(page.locator('.tb-seat.is-off')).toHaveCount(2);
-  await ready(page);
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'threethirteen');
+  await expect(page.locator('#lobby-view .tb-sub').first()).toContainText('2 players: you and a computer.');
+  await start(page, 'threethirteen');
   const view = page.locator('#threethirteen-view');
   await expect(view.locator('.ct-seat:visible')).toHaveCount(2);
   await expect(view.locator('.ct-count')).toHaveText('101'); // 108 cards, two hands of 3, one face up

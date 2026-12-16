@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { bidButtonsHtml, handResultHtml, seatLine, teamCellHtml, teamName } = await import('../src/spadesView');
+const { bidButtonsHtml, bidSheetHtml, bidsSoFarHtml, handResultHtml, seatLine, teamCellHtml, teamName } = await import('../src/spadesView');
 
 /** The words, without the markup. */
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -107,5 +107,39 @@ describe('the bid buttons', () => {
 
   it('are all disabled while a bid is on its way', () => {
     expect(bidButtonsHtml(true).match(/ disabled>/g)).toHaveLength(14);
+  });
+});
+
+describe('the bid sheet', () => {
+  /** The words as read (no space where a name's span ends). */
+  const said = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const seats = (bids: (number | null)[]) => ['Jesse', 'Penny', 'Samantha', 'Judy'].map((name, i) => ({ name, bid: bids[i] }));
+
+  it('asks the question as its title, over Nil and 1 to 13 and who has bid so far', () => {
+    const html = bidSheetHtml('You bid first.', false);
+    expect(html).toContain('<h2 class="sp-bid-q" id="sp-bid-q">How many tricks will you take?</h2>');
+    expect(html.match(/data-bid=/g)).toHaveLength(14);
+    expect(html).toContain('<p class="sp-so-far">You bid first.</p>');
+    expect(bidSheetHtml('', true).match(/ disabled>/g)).toHaveLength(14);
+  });
+
+  it('says you bid first when nobody has yet', () => {
+    expect(said(bidsSoFarHtml({ seat: 0, dealer: 3, seats: seats([null, null, null, null]) } as never))).toBe('You bid first.');
+  });
+
+  it('lists the bids in the order they were made, naming your partner, each a sentence', () => {
+    // Dealer is Penny (1): Samantha (2, your partner) bid first, then Judy (3); now you.
+    const v = { seat: 0, dealer: 1, seats: seats([null, null, 4, 0]) } as never;
+    expect(said(bidsSoFarHtml(v))).toBe('Samantha, your partner, bid 4. Judy bid Nil.');
+    expect(bidsSoFarHtml(v).match(/class="sp-said"/g)).toHaveLength(2);
+    // You're last: everyone before you, from the dealer's left.
+    expect(said(bidsSoFarHtml({ seat: 0, dealer: 0, seats: seats([null, 2, 5, 13]) } as never))).toBe('Penny bid 2. Samantha, your partner, bid 5. Judy bid 13.');
+    // Seat 3's partner is seat 1.
+    expect(said(bidsSoFarHtml({ seat: 3, dealer: 0, seats: seats([null, 3, 1, null]) } as never))).toBe('Penny, your partner, bid 3. Samantha bid 1.');
+  });
+
+  it('keeps each name escaped and on one line', () => {
+    const v = { seat: 0, dealer: 0, seats: [{ name: 'me', bid: null }, { name: '<i>x</i>', bid: 1 }, { name: 'p', bid: null }, { name: 'q', bid: null }] } as never;
+    expect(bidsSoFarHtml(v)).toContain('<span class="pc-nw">&lt;i&gt;x&lt;/i&gt;</span> bid 1.');
   });
 });

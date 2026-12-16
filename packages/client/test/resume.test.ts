@@ -6,6 +6,10 @@ describe('going back to your table after a reload', () => {
     expect(resumesTable({ kind: 'join', code: 'BCDFG' }, 'BCDFG')).toBe(true);
   });
 
+  it('goes back in from the landing and the games’ pages: the table lives in the tab', () => {
+    expect(resumesTable({ kind: 'table' }, 'BCDFG')).toBe(true);
+  });
+
   it('follows an invite to another table instead of going back to the old one', () => {
     expect(resumesTable({ kind: 'join', code: 'HJKLM' }, 'BCDFG')).toBe(false);
   });
@@ -24,7 +28,7 @@ describe('going back to your table after a reload', () => {
     for (const junk of [null, '', '{', '7', '{}']) expect(readActive(junk)).toBeNull();
   });
 
-  it('stays on the home, start, privacy and rules pages when one of those was asked for', () => {
-    for (const kind of ['home', 'start', 'privacy', 'rules', 'faq']) expect(resumesTable({ kind }, 'BCDFG')).toBe(false);
+  it('stays on Join a friend and the reading pages when one of those was asked for', () => {
+    for (const kind of ['code', 'privacy', 'rules', 'faq']) expect(resumesTable({ kind }, 'BCDFG')).toBe(false);
   });
 });

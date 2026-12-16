@@ -1135,6 +1135,12 @@
   flex-direction: row;
   justify-self: center;
   height: 32px;
+  translate: var(--across-x, 0) 0;
+}
+/* (Moved along to clear the tabs when the middle won't do, and where even that won't, Invite
+   leaves the bar while this table shows: mahjongView fitAcross, user 2026-12-15.) */
+#game:has(> .arena > .mahjong-view:not([hidden]) .mj[data-tabs-tight]) #btn-invite {
+  display: none;
 }
 #game .mahjong-view .mj[data-layout='wide'] :is(.mj-pos-1, .mj-pos-3) {
   align-self: end;

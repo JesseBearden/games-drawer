@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { HeartsView } from '../packages/shared/src/hearts';
 import { expect, test } from './fixtures';
-import { createRoom, expectApart, expectHandFits, passThree } from './helpers';
+import { createRoom, createTable, expectApart, expectHandFits, joinByInvite, newPlayer, notNow, passThree, pickGame, ready } from './helpers';
 
 test.skip(({ isMobile }) => !isMobile, 'phone layout only');
 
@@ -51,7 +51,8 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   await expectHandFits(page);
 
   // A short window held upright keeps the bar (only short and wider than tall is on its side; user,
-  // 2026-12-03): the table shrinks to fit under it, and the player across stays clear of the mic tab.
+  // 2026-12-03): the table shrinks to fit under it, and the player across stays clear of the tabs
+  // (on your own, the menu's; the mic's too once a friend has come).
   await page.setViewportSize({ width: 360, height: 500 });
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
   await page.waitForTimeout(300);
@@ -59,15 +60,24 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
     const [a, b] = [(await page.locator(top).boundingBox())!, (await page.locator(over).boundingBox())!];
     return a.y - (b.y + b.height);
   };
-  await expect.poll(() => below('#hearts-view .ct-pos-2', '#btn-mic')).toBeGreaterThanOrEqual(0);
+  for (const tab of ['#btn-mic', '#btn-menu']) {
+    if (await page.locator(tab).isVisible()) await expect.poll(() => below('#hearts-view .ct-pos-2', tab)).toBeGreaterThanOrEqual(0);
+  }
   const box = (await stage.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(500.5);
   await expectHandFits(page);
   await expectTagsApart(page);
 });
 
-test('on a phone held sideways the Scores sheet’s heading keeps to the room between the tabs', async ({ page }) => {
-  await createRoom(page, 'Pip', 'hearts');
+test('on a phone held sideways the Scores sheet’s heading keeps to the room between the tabs', async ({ page, browser }) => {
+  // With a friend at the table, so the mic tab and Messages are there.
+  const code = await createTable(page, 'Pip', 'hearts');
+  const friend = await newPlayer(browser, page);
+  await joinByInvite(friend, code, 'Rue');
+  await notNow(page);
+  await pickGame(page, 'hearts');
+  for (const p of [page, friend]) await ready(p);
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'hearts');
   const scores = page.locator('#hearts-view .ct-scores');
   const heading = page.locator('#hearts-view .ht-panel h2');
   const close = page.locator('#hearts-view [data-act="close-scores"]');
@@ -80,14 +90,24 @@ test('on a phone held sideways the Scores sheet’s heading keeps to the room be
   // with the tabs, and its heading's box keeps between the mic tab and Messages, at least 6 from
   // each (user, 2026-12-05: two winners' names ran under the mic tab). (A heading too long for
   // that room takes a second line; no game here ends cheaply enough to show one.)
-  await page.setViewportSize({ width: 568, height: 320 });
-  await expect(page.locator('#hearts-view .ct-stage')).toHaveAttribute('data-design', 'small-sideways');
-  await scores.click();
-  await expect(heading).toBeVisible();
-  const [h, mic, chat] = await Promise.all([heading, page.locator('#btn-mic'), page.locator('#btn-chat')].map(async (l) => (await l.boundingBox())!));
-  expect(h.x).toBeGreaterThanOrEqual(mic.x + mic.width + 6);
-  expect(h.x + h.width).toBeLessThanOrEqual(chat.x - 6);
-  await close.click();
+  // Under 600 wide Invite leaves the bar in a game; wider, the heading keeps clear of it too (user,
+  // 2026-12-15: Invite in the bar in a game as well).
+  for (const [width, height, invite] of [
+    [568, 320, false],
+    [740, 360, true],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('#hearts-view .ct-stage')).toHaveAttribute('data-design', 'small-sideways');
+    await expect(page.locator('#btn-invite')).toBeVisible({ visible: invite });
+    await scores.click();
+    await expect(heading).toBeVisible();
+    const right = invite ? '#btn-invite' : '#btn-chat';
+    const [h, mic, tab] = await Promise.all([heading, page.locator('#btn-mic'), page.locator(right)].map(async (l) => (await l.boundingBox())!));
+    expect(h.x).toBeGreaterThanOrEqual(mic.x + mic.width + 6);
+    expect(h.x + h.width).toBeLessThanOrEqual(tab.x - 6 + 0.5);
+    await close.click();
+  }
+  await friend.context().close();
 });
 
 test('on a small phone a long name on the Scores sheet stays Text and ends in "…", and the others keep their size', async ({ page }) => {
@@ -142,4 +162,31 @@ test('on a small phone a long name on the Scores sheet stays Text and ends in "�
   // Nothing is wider than the sheet, and Close is in sight.
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await expect(page.locator('#hearts-view [data-act="close-scores"]')).toBeInViewport({ ratio: 1 });
+});
+
+test('brought to a game picked for everyone, the page scrolls so your seats and the strip are both in sight; a page you open starts at its top', async ({ page: jesse, browser }) => {
+  const code = await createTable(jesse, 'Jesse', null);
+  const sam = await newPlayer(browser, jesse);
+  await joinByInvite(sam, code, 'Samantha');
+  await notNow(jesse);
+  const view = sam.locator('#lobby-view');
+  const top = () => view.evaluate((el) => el.scrollTop);
+  // Hearts' page opened from its tile: at its top.
+  await sam.locator('.lobby-games [data-game="hearts"]').click();
+  await expect(view).toHaveAttribute('data-page', 'game');
+  expect(await top()).toBe(0);
+  await sam.locator('#btn-back').click();
+  await expect(view).toHaveAttribute('data-page', 'landing');
+  // Jesse plays Hearts with everyone: Samantha is brought there, the table and the strip in sight.
+  await pickGame(jesse, 'hearts');
+  await expect(view).toHaveAttribute('data-picked', '');
+  const inSight = async () => {
+    const ring = (await view.locator('.tb-ring').boundingBox())!;
+    const strip = (await sam.locator('.tb-go:visible').boundingBox())!;
+    return ring.y >= 0 && ring.y + ring.height <= strip.y + 1;
+  };
+  await expect.poll(inSight).toBe(true);
+  expect(await top()).toBeGreaterThan(0);
+  await expect(sam.locator('.tb-status')).toHaveText(/^Jesse is ready\. Starting in \d+ seconds?\.$/);
+  await sam.context().close();
 });

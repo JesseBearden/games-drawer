@@ -11,6 +11,10 @@
 //
 // Either way the clip is 960x540, H.264 High, encoded at about 1.1-1.2 Mbit/s (less with tab
 // capture when the page stands still), and fades in from and out to the clip card's white felt.
+// Tab capture can instead keep a steady quality (tabStart's `quantizer`): each picture gets the
+// bits it needs, so a big change (a whole column of cards lifted off the felt) comes out as sharp
+// as the rest, where at a set rate it's smeared until the page next changes. (Its fades are
+// coarser, and it needs few key frames: `keyEvery`.)
 // The MP4 is an ordinary one (not fragmented) with its index (moov) first, so an iPhone can start
 // playing it before the rest has come.
 //
@@ -100,7 +104,7 @@ function clipLead() {
 /** Runs in the filmed page: window.__clip films a box of it with getDisplayMedia and VideoEncoder. */
 function tabSide() {
   window.__clip = {
-    async start({ rect, veil, width, height, fps, bitrate, keyEvery, title }) {
+    async start({ rect, veil, width, height, fps, bitrate, quantizer, keyEvery, title }) {
       const box = document.createElement('div');
       box.id = 'clip-box';
       box.style.cssText = `position:fixed;left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px;z-index:2147483647;pointer-events:none;`;
@@ -129,7 +133,8 @@ function tabSide() {
       }));
       let codec = null;
       for (const c of ['avc1.64001f', 'avc1.4d401f', 'avc1.42e01f']) {
-        const cfg = { codec: c, width, height, bitrate, framerate: fps, latencyMode: 'quality', avc: { format: 'avc' } };
+        const rate = quantizer ? { bitrateMode: 'quantizer' } : { bitrate };
+        const cfg = { codec: c, width, height, ...rate, framerate: fps, latencyMode: 'quality', avc: { format: 'avc' } };
         if ((await VideoEncoder.isConfigSupported(cfg)).supported) {
           codec = cfg;
           break;
@@ -156,13 +161,15 @@ function tabSide() {
           out.srcH = frame.displayHeight;
           if (first === null) first = frame.timestamp;
           const t = frame.timestamp - first;
-          out.veils.push([t, Number(getComputedStyle(v).opacity)]);
+          const veiled = Number(getComputedStyle(v).opacity);
+          out.veils.push([t, veiled]);
           g.drawImage(frame, 0, 0, width, height);
           frame.close();
           const f = new VideoFrame(canvas, { timestamp: t });
           const key = t - lastKey >= keyEvery * 1e6;
           if (key) lastKey = t;
-          enc.encode(f, { keyFrame: key });
+          // (A steady quality: coarser under the veil, where the picture is fading anyway.)
+          enc.encode(f, quantizer ? { keyFrame: key, avc: { quantizer: veiled > 0.01 ? Math.min(51, quantizer + 10) : quantizer } } : { keyFrame: key });
           f.close();
         }
       })();
@@ -194,10 +201,14 @@ function tabSide() {
   };
 }
 
-/** Start filming `rect` (CSS pixels) with the veil up; frames are flowing when it returns. */
-async function tabStart(page, rect, { veil = CARD, bitrate = 1_200_000 } = {}) {
+/**
+ * Start filming `rect` (CSS pixels) with the veil up; frames are flowing when it returns.
+ * `quantizer` (H.264's 0-51, lower is sharper): a steady quality in place of `bitrate`.
+ * `keyEvery`: seconds between key frames.
+ */
+async function tabStart(page, rect, { veil = CARD, bitrate = 1_200_000, quantizer = 0, keyEvery = 2 } = {}) {
   await page.evaluate(tabSide);
-  await page.evaluate((o) => window.__clip.start(o), { rect, veil, width: W, height: H, fps: FPS, bitrate, keyEvery: 2, title: TITLE });
+  await page.evaluate((o) => window.__clip.start(o), { rect, veil, width: W, height: H, fps: FPS, bitrate, quantizer, keyEvery, title: TITLE });
   await page.waitForTimeout(250);
 }
 

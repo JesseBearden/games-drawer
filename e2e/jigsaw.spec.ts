@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, newPlayer, test } from './fixtures';
-import { createRoom, joinByInvite, watchErrors, tapBar } from './helpers';
+import { createTable, joinByInvite, notNow, openPage, ready, start, watchErrors, tapBar } from './helpers';
 import sharp from 'sharp';
-import { PUZZLE_IMAGES, cutPuzzle, pieceRoom, tableBounds } from '../packages/shared/src/puzzle';
+import { PUZZLE_IMAGES, cutPuzzle, findPictures, pieceRoom, tableBounds } from '../packages/shared/src/puzzle';
 
 /**
  * Screen spots well inside a piece (pieces are the only fully opaque pixels on the table; the
@@ -103,6 +103,25 @@ async function onScreen(page: Page, bx: number, by: number) {
   return { x: box.x + (bx - cx) * s, y: box.y + (by - cy) * s };
 }
 
+/** On Jigsaw's page (the puzzle picker is part of it: user, 2026-12-14): a picture and a size. */
+async function choose(page: Page, image: string, pieces: number) {
+  const lobby = page.locator('#lobby-view');
+  await lobby.locator(`.pz-image[data-image="${image}"]`).click();
+  await lobby.locator(`[data-count="${pieces}"]`).click();
+  await expect(lobby.locator(`[data-count="${pieces}"]`)).toHaveClass(/picked/);
+}
+
+/**
+ * A table of your own, opened with your name on Jigsaw's page (so friends can come by its code),
+ * and a puzzle chosen and started there. Returns the table's code.
+ */
+async function puzzleTable(page: Page, name: string, image = 'dog', pieces = 50) {
+  const code = await createTable(page, name, 'jigsaw');
+  await choose(page, image, pieces);
+  await start(page, 'jigsaw');
+  return code;
+}
+
 async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -113,17 +132,16 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 test('Jigsaw in a private room: build it together, put it away and pick it up again', async ({ page, browser }, info) => {
   const errors = watchErrors(page);
   const seen = watchPuzzle(page);
-  const code = await createRoom(page, 'Pip', 'jigsaw');
-  await expect(page.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
-  const view = page.locator('#jigsaw-view');
+  const code = await createTable(page, 'Pip', 'jigsaw');
+  const lobby = page.locator('#lobby-view');
 
-  // The picker: the dog photo (the order is shuffled, so pick it by name) and the piece counts.
-  await expect(view.locator('.pz-image')).not.toHaveCount(0);
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="50"]').click();
-  await expect(view.locator('[data-count="50"]')).toHaveClass(/picked/);
+  // The picker, on Jigsaw's page: the dog photo (the order is shuffled, so pick it by name) and
+  // the piece counts. On your own, Start puzzle starts it.
+  await expect(lobby.locator('.pz-image')).not.toHaveCount(0);
+  await choose(page, 'dog', 50);
   await page.screenshot({ path: info.outputPath('setup.png') });
-  await view.locator('.pz-start').click();
+  await start(page, 'jigsaw');
+  const view = page.locator('#jigsaw-view');
 
   await expect(view.locator('.pz-play')).toBeVisible();
   await expect(view.locator('.pz-loading')).toBeHidden();
@@ -134,6 +152,7 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
   const friend = await newPlayer(browser, page);
   // (They land straight in the puzzle, not the lobby.)
   await joinByInvite(friend, code, 'Rue');
+  await notNow(page);
   await expect(friend.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
   const fview = friend.locator('#jigsaw-view');
   await expect(fview.locator('.pz-play')).toBeVisible();
@@ -168,15 +187,28 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
   await view.locator('[data-pz="fit"]').click();
   await expect.poll(() => opaqueAt(page, to.x, to.y)).toBe(true);
 
-  // Put it away; it shows up under "Continue a puzzle" and comes back as it was.
+  // Put it away: both are back on Jigsaw's page with nothing picked, as after any game (user,
+  // 2026-12-15); it shows up under "Continue a puzzle", and Continue brings it back as it was for
+  // everyone once both are ready.
   page.once('dialog', (d) => d.accept());
   await tapBar(page, '#btn-menu');
   await page.locator('#menu [data-menu-item="new-puzzle"]').click();
-  await expect(view.locator('.pz-setup')).toBeVisible();
-  await expect(view.locator('.pz-saves li')).toHaveCount(1);
-  await expect(view.locator('.pz-saves')).toContainText('54 pieces · 4% done');
+  for (const p of [page, friend]) {
+    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+    await expect(p.locator('#lobby-view')).not.toHaveAttribute('data-picked', '');
+  }
+  await expect(lobby.locator('.pz-saves li')).toHaveCount(1);
+  await expect(lobby.locator('.pz-saves')).toContainText('54 pieces · 4% done');
+  // It stays while you search, so the pictures under it don't jump up (user, 2026-12-15).
+  await lobby.locator('#pz-search').fill('dogs');
+  await expect(lobby.locator('.pz-saves li')).toHaveCount(1);
+  await lobby.locator('#pz-search').fill('');
   await page.screenshot({ path: info.outputPath('continue.png') });
-  await view.locator('[data-resume]').click();
+  // (With friends, Continue is Play Jigsaw with everyone with that puzzle, and your I'm ready.)
+  await lobby.locator('[data-resume]').click();
+  await expect(friend.locator('#lobby-view .pz-grid')).toContainText('Continuing Penny Pickles: 54 pieces, 4% done.');
+  await ready(friend);
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
   // (The server reads the save first: until it answers, the canvas has no size to look at.)
   await expect(view.locator('.pz-canvas')).toBeVisible();
   await expect(view.locator('.pz-loading')).toBeHidden();
@@ -188,19 +220,20 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
   page.once('dialog', (d) => d.accept());
   await tapBar(page, '#btn-menu');
   await page.locator('#menu [data-menu-item="new-puzzle"]').click();
-  await expect(view.locator('.pz-saves li')).toHaveCount(1);
+  await expect(lobby.locator('.pz-saves li')).toHaveCount(1);
   let asked = '';
   page.once('dialog', (d) => {
     asked = d.message();
     void d.accept();
   });
-  await view.locator('[data-forget]').click();
-  await expect(view.locator('.pz-saves')).toHaveCount(0);
+  await lobby.locator('[data-forget]').click();
+  await expect(lobby.locator('.pz-saves')).toHaveCount(0);
   expect(asked).toContain('off your list');
   await page.reload();
-  await expect(page.locator('#jigsaw-view .pz-setup')).toBeVisible();
-  await expect(page.locator('#jigsaw-view .pz-image').first()).toBeVisible();
-  await expect(page.locator('#jigsaw-view .pz-saves')).toHaveCount(0);
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+  await expect(page.locator('#lobby-view .gs-title')).toHaveText('Jigsaw');
+  await expect(page.locator('#lobby-view .pz-image').first()).toBeVisible();
+  await expect(page.locator('#lobby-view .pz-saves')).toHaveCount(0);
 
   expect(errors).toEqual([]);
   await friend.context().close();
@@ -208,29 +241,42 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
 
 test('a 6-piece puzzle for little kids: big pieces, any picture', async ({ page }, info) => {
   const errors = watchErrors(page);
-  await createRoom(page, 'Tot', 'jigsaw');
-  const view = page.locator('#jigsaw-view');
-  // The site's own pictures (the 'Your photo' tile and any photos come first, apart from these).
-  const pictures = view.locator('.pz-images > .pz-image');
-  await expect(pictures).toHaveCount(PUZZLE_IMAGES.length);
-  // Sizes up to 500 (1000 was dropped); the first picture in the shuffled order is picked.
+  await createTable(page, 'Tot', 'jigsaw');
+  const view = page.locator('#lobby-view');
+  // Three rows of three (user, 2026-12-15: "lower that to 3"): the 'Your photo' and Surprise me
+  // tiles first, then the gallery's own order; Surprise me is picked when the page opens.
+  const pictures = view.locator('.pz-images > .pz-image:not(.pz-upload, .pz-surprise):not([data-image^="photo-"])');
+  const orderOf = () => pictures.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.image));
+  await expect(view.locator('.pz-images > .pz-image')).toHaveCount(9);
+  const n = 9 - (await view.locator('.pz-images > .pz-image:is(.pz-upload, .pz-surprise)').count());
+  const firstN = PUZZLE_IMAGES.slice(0, n).map((p) => p.id);
+  await expect.poll(orderOf).toEqual(firstN);
+  await expect(view.locator('.pz-surprise')).toHaveClass(/picked/);
+  // Sizes up to 500 (1000 was dropped); one picture is picked.
   await expect(view.locator('[data-count]')).toHaveCount(6);
   await expect(view.locator('[data-count="1000"]')).toHaveCount(0);
-  await expect(pictures.first()).toHaveClass(/picked/);
-  const orderOf = () => pictures.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.image));
-  const before = await orderOf();
+  await expect(view.locator('.pz-images .pz-image.picked')).toHaveCount(1);
   // Picking only moves the tick: the pictures aren't rebuilt (that made them all blink on iPhones).
   const firstPic = await pictures.locator('img').first().elementHandle();
-  await view.locator('[data-image="toy-shop"]').click();
-  await view.locator('[data-count="6"]').click();
+  await view.locator('[data-image="sailboat"]').click();
+  await expect(view.locator('[data-image="sailboat"]')).toHaveClass(/picked/);
   expect(await firstPic!.evaluate((el) => el.isConnected)).toBe(true);
+  // The toy shop is further along: found by searching, and then it's first on the page, in the
+  // last one's place.
+  await view.locator('#pz-search').fill('toys');
+  await expect.poll(orderOf).toEqual(['toy-shop']);
+  await view.locator('[data-image="toy-shop"]').click();
+  await view.locator('#pz-search').fill('');
+  await expect.poll(orderOf).toEqual(['toy-shop', ...firstN.slice(0, -1)]);
+  await view.locator('[data-count="6"]').click();
   await expect(view.locator('.pz-image.picked')).toHaveCount(1);
   await expect(view.locator('[data-image="toy-shop"]')).toHaveClass(/picked/);
-  await expect(view.locator('.pz-grid')).toHaveText('Toy shop: 6 pieces, 3 across and 2 down.');
+  await expect(view.locator('.pz-grid')).toContainText('Toy shop: 6 pieces, 3 across and 2 down.');
   await page.screenshot({ path: info.outputPath('picker.png'), fullPage: true });
-  await view.locator('.pz-start').click();
-  await expect(view.locator('.pz-loading')).toBeHidden();
-  await expect(view.locator('.pz-status')).toContainText('6 pieces');
+  await start(page, 'jigsaw');
+  const game = page.locator('#jigsaw-view');
+  await expect(game.locator('.pz-loading')).toBeHidden();
+  await expect(game.locator('.pz-status')).toContainText('6 pieces');
   // (Drawn on the next frame after the pieces are cut.)
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(100);
   await page.screenshot({ path: info.outputPath('six.png') });
@@ -244,22 +290,121 @@ test('a 6-piece puzzle for little kids: big pieces, any picture', async ({ page 
   });
   await tapBar(page, '#btn-menu');
   await page.locator('#menu [data-menu-item="new-puzzle"]').click();
-  await expect(view.locator('.pz-setup')).toBeVisible();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  // Back on Jigsaw's page with nothing picked, the last puzzle still marked (user, 2026-12-15).
+  await expect(view).toHaveAttribute('data-page', 'game');
+  await expect(view).not.toHaveAttribute('data-picked', '');
+  await expect(view.locator('.pz-image.picked')).toHaveAttribute('data-image', 'toy-shop');
+  await expect(view.locator('[data-count="6"]')).toHaveClass(/picked/);
+  await expect(page.locator('.tb-go [data-act="start"]')).toHaveText('Start puzzle');
   expect(asked).toEqual([]);
-  await expect(pictures).toHaveCount(PUZZLE_IMAGES.length);
-  // Back at the picker, the pictures come in a new order.
-  expect(await orderOf()).not.toEqual(before);
+  // The toy shop is still first, with the gallery's first ones after it.
+  expect(await orderOf()).toEqual(['toy-shop', ...firstN.slice(0, -1)]);
   await expect(view.locator('.pz-saves')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
+test('finding a picture: the search, Show more pictures and All pictures; the picture picked is always on the page', async ({ page, browser }, info) => {
+  const errors = watchErrors(page);
+  const code = await createTable(page, 'Judy', null);
+  await page.locator('.lobby-games [data-game="jigsaw"]').click();
+  const view = page.locator('#lobby-view');
+  const pictures = (where: Page) => where.locator('#lobby-view .pz-images > .pz-image[data-image]:not(.pz-surprise)');
+  const ids = (where: Page) => pictures(where).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.image));
+  await expect(view.locator('.pz-images > .pz-image')).toHaveCount(9);
+  const n = 9 - (await view.locator('.pz-images > .pz-image:is(.pz-upload, .pz-surprise)').count());
+  const firstN = PUZZLE_IMAGES.slice(0, n).map((p) => p.id);
+  await view.locator('.pz-image[data-image="sailboat"]').click();
+  await expect(view.locator('.pz-grid')).toContainText('Sailboat');
+  const more = view.getByRole('button', { name: 'Show more pictures' });
+  await expect(more).toBeVisible();
+
+  // The search, under Choose a puzzle: only what it finds, and nothing else, while it's typed.
+  const box = view.getByRole('searchbox', { name: 'Search the pictures' });
+  await expect(box).toHaveAttribute('placeholder', 'Search, like dogs, animals, flowers, paintings');
+  await expect(view.locator('.pz-hint')).toBeVisible();
+  await box.fill('pony');
+  await expect.poll(() => ids(page)).toEqual(['ranch-horses', 'bluegrass-horses', 'carousel']);
+  await expect(view.locator('.pz-upload, .pz-surprise')).toHaveCount(0);
+  await expect(view.locator('.pz-hint')).toBeHidden();
+  await expect(more).toHaveCount(0);
+  await box.fill('zebra');
+  await expect(view.locator('.pz-none')).toHaveText('No pictures match “zebra”. Try another word, like dogs or flowers.');
+  await expect(pictures(page)).toHaveCount(0);
+  // More than 9: the first 9 (three rows), and Show more pictures for the rest.
+  const outdoors = findPictures('outdoors');
+  expect(outdoors.length).toBeGreaterThan(9);
+  await box.fill('outdoors');
+  await expect.poll(() => ids(page)).toEqual(outdoors.slice(0, 9).map((p) => p.id));
+  // Searching is yours alone: what's picked stays.
+  await expect(view.locator('.pz-grid')).toContainText('Sailboat');
+  await page.screenshot({ path: info.outputPath('search.png') });
+
+  // Show more pictures: All pictures, with the same search and how many it found.
+  await more.click();
+  const sheet = page.locator('#pictures');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('heading')).toHaveText('All pictures');
+  const sheetBox = sheet.getByRole('searchbox', { name: 'Search the pictures' });
+  await expect(sheetBox).toHaveValue('outdoors');
+  await expect(sheet.locator('#pictures-count')).toHaveText(`${outdoors.length} pictures match “outdoors”.`);
+  await expect(sheet.locator('#pictures-grid .pz-image').first()).toHaveAttribute('data-image', outdoors[0].id);
+  // Esc, or the dimmed page around it, closes it.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await more.click();
+  await expect(sheet).toBeVisible();
+  await sheet.click({ position: { x: 4, y: (await sheet.boundingBox())!.height / 2 } });
+  await expect(sheet).toBeHidden();
+
+  // Emptied there, it's emptied on the page too; every picture, more of them as it scrolls.
+  await more.click();
+  await sheetBox.fill('');
+  await expect(sheet.locator('#pictures-count')).toBeHidden();
+  const tiles = sheet.locator('#pictures-grid .pz-image');
+  await expect(sheet.locator('#pictures-grid .pz-image.picked')).toHaveAttribute('data-image', 'sailboat');
+  expect(await tiles.count()).toBeLessThan(PUZZLE_IMAGES.length);
+  await expect
+    .poll(async () => {
+      await sheet.locator('.sheet-body').evaluate((b) => (b.scrollTop = b.scrollHeight));
+      return tiles.count();
+    })
+    .toBe(PUZZLE_IMAGES.length);
+  expect(await tiles.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.image))).toEqual(PUZZLE_IMAGES.map((p) => p.id));
+  await page.screenshot({ path: info.outputPath('all-pictures.png') });
+  // A picture tapped there is picked, the sheet closes, and it's first on the page, ticked.
+  const last = PUZZLE_IMAGES[PUZZLE_IMAGES.length - 1];
+  await sheet.locator(`#pictures-grid .pz-image[data-image="${last.id}"]`).click();
+  await expect(sheet).toBeHidden();
+  await expect(box).toHaveValue('');
+  await expect(view.locator('.pz-grid')).toContainText(last.title);
+  await expect.poll(() => ids(page)).toEqual([last.id, ...firstN.slice(0, -1)]);
+  await expect(pictures(page).first()).toHaveClass(/picked/);
+  await expect(pictures(page).first()).toBeInViewport();
+
+  // A friend's pick from further along shows first too, and their searching changes nothing.
+  const friend = await newPlayer(browser, page);
+  await joinByInvite(friend, code, 'Penny');
+  await notNow(page);
+  await page.locator('.tb-go [data-act="play"]').click();
+  const theirs = friend.locator('#lobby-view');
+  await expect(theirs).toHaveAttribute('data-picked', '');
+  await expect.poll(() => ids(friend)).toEqual([last.id, ...firstN.slice(0, -1)]);
+  await expect(theirs.locator('.pz-image.picked')).toHaveAttribute('data-image', last.id);
+  await theirs.getByRole('searchbox', { name: 'Search the pictures' }).fill('bison');
+  await expect.poll(() => ids(friend)).toEqual(['bison-calves']);
+  await expect(view.locator('.pz-image.picked')).toHaveAttribute('data-image', last.id);
+  await theirs.locator('.pz-image[data-image="bison-calves"]').click();
+  await expect(view.locator('.pz-image.picked')).toHaveAttribute('data-image', 'bison-calves');
+  await expect.poll(async () => (await ids(page))[0]).toBe('bison-calves');
+  expect(errors).toEqual([]);
+  await friend.context().close();
+});
+
 test('holding a piece at the edge of the screen scrolls the table', async ({ page }, info) => {
   const seen = watchPuzzle(page);
-  await createRoom(page, 'Edge', 'jigsaw');
+  await puzzleTable(page, 'Edge', 'dog', 100);
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="100"]').click();
-  await view.locator('.pz-start').click();
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
   // The magnifier's button is only on touch screens.
   await expect(view.locator('[data-pz="loupe"]')).toBeVisible({ visible: info.project.name === 'phone' });
@@ -305,11 +450,8 @@ test('holding a piece at the edge of the screen scrolls the table', async ({ pag
 });
 
 test('looking around stops at the edge of the table', async ({ page }) => {
-  await createRoom(page, 'Pan', 'jigsaw');
+  await puzzleTable(page, 'Pan', 'dog', 50);
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="50"]').click();
-  await view.locator('.pz-start').click();
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
   const canvas = view.locator('.pz-canvas');
   const box = (await canvas.boundingBox())!;
@@ -357,11 +499,8 @@ test('looking around stops at the edge of the table', async ({ page }) => {
 test('a finger dragging a piece gets a magnifier above it, and the piece stays under the finger', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone', 'touch only');
   const seen = watchPuzzle(page);
-  await createRoom(page, 'Thumb', 'jigsaw');
+  await puzzleTable(page, 'Thumb', 'dog', 50);
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="50"]').click();
-  await view.locator('.pz-start').click();
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
   const st = seen.state!;
   const pw = st.width / st.cols;
@@ -471,13 +610,20 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   await expect.poll(() => seen.state!.pieces[middle].x).not.toBeCloseTo(start.x, 0);
 
   // A group: join two neighbouring pieces in the middle of the screen (with the mouse, magnifier
-  // still off), then turn it back on: two with nothing close by, away from where they go.
+  // still off), then turn it back on: two away from where they go. (The deal never lays one piece
+  // over another, so any piece is picked up by its middle, but not near the two this test has
+  // moved, which may have landed on others. Asking for two with nothing close by at all, as the
+  // magnifier's pieces are, sometimes found none: review 2026-12-15.)
   const spot = { x: screen.x + screen.width * 0.4, y: screen.y + screen.height * 0.6 };
   const [cx0, cy0] = await cam();
   const spotOnTable = { x: cx0 + (spot.x - screen.x) / scale, y: cy0 + (spot.y - screen.y) / scale };
   const ps = seen.state!.pieces;
+  const moved = [ps[middle], ps[top]];
   const clear = (i: number) =>
-    i !== middle && i !== top && alone(i) && Math.hypot(ps[i].x + pw / 2 - spotOnTable.x, ps[i].y + ph / 2 - spotOnTable.y) > 2.5 * pw;
+    i !== middle &&
+    i !== top &&
+    moved.every((q) => Math.hypot(q.x - ps[i].x, q.y - ps[i].y) > 1.3 * pw) &&
+    Math.hypot(ps[i].x + pw / 2 - spotOnTable.x, ps[i].y + ph / 2 - spotOnTable.y) > 2.5 * pw;
   const a = ps.findIndex((_, i) => i % st.cols < st.cols - 1 && clear(i) && clear(i + 1));
   expect(a).toBeGreaterThanOrEqual(0);
   const pa = { ...ps[a] };
@@ -502,11 +648,8 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
 test('on a phone, a touch just off a piece picks it up; a wider miss, or one between two, moves the table', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone', 'touch only');
   const seen = watchPuzzle(page);
-  await createRoom(page, 'Thumb', 'jigsaw');
+  await puzzleTable(page, 'Thumb', 'dog', 50);
   const view = page.locator('#jigsaw-view');
-  await view.locator('[data-image="dog"]').click();
-  await view.locator('[data-count="50"]').click();
-  await view.locator('.pz-start').click();
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
   const st = seen.state!;
   const pw = st.width / st.cols;
@@ -598,8 +741,8 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
 
 test('your own photo: checked, shared with the table, puzzled together, never saved', async ({ page, browser }) => {
   const errors = watchErrors(page);
-  const code = await createRoom(page, 'Pip', 'jigsaw');
-  const view = page.locator('#jigsaw-view');
+  const code = await createTable(page, 'Pip', 'jigsaw');
+  const view = page.locator('#lobby-view');
   // (The test server's pretend check refuses a photo exactly 404 pixels wide.)
   const jpeg = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: { r: 240, g: 140, b: 90 } } }).jpeg().toBuffer();
 
@@ -643,7 +786,7 @@ test('your own photo: checked, shared with the table, puzzled together, never sa
   await page.unroute(isUpload);
 
   await view.locator('.pz-photo-file').setInputFiles({ name: 'beach.jpg', mimeType: 'image/jpeg', buffer: await jpeg(1200, 800) });
-  const tile = view.locator('.pz-own [data-image^="photo-"]');
+  const tile = view.locator('.pz-images [data-image^="photo-"]');
   await expect(tile).toHaveCount(1);
   await expect(tile).toHaveClass(/picked/);
   await expect(tile).toContainText('Pip’s photo');
@@ -662,15 +805,21 @@ test('your own photo: checked, shared with the table, puzzled together, never sa
   await expect(view.locator('.pz-photo-refused')).toBeHidden();
   await view.locator('[data-pz="photo-cancel"]').click();
 
-  // A friend who joins has it in their picker too.
+  // A friend who joins has it on Jigsaw's page too.
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Rue');
-  await expect(friend.locator('#jigsaw-view .pz-own [data-image^="photo-"]')).toHaveCount(1);
+  await notNow(page);
+  await friend.locator('.lobby-games [data-game="jigsaw"]').click();
+  await expect(friend.locator('#lobby-view .pz-images [data-image^="photo-"]')).toHaveCount(1);
 
+  // Play Jigsaw with everyone: Rue sees it picked, and it starts once Rue is ready.
   await view.locator('[data-count="20"]').click();
-  await view.locator('.pz-start').click();
-  await expect(view.locator('.pz-loading')).toBeHidden();
-  await expect(view.locator('.pz-status')).toContainText('Pip’s photo');
+  await view.locator('.tb-go [data-act="play"]').click();
+  await expect(friend.locator('#lobby-view .pz-images [data-image^="photo-"]')).toHaveClass(/picked/);
+  await ready(friend);
+  const game = page.locator('#jigsaw-view');
+  await expect(game.locator('.pz-loading')).toBeHidden();
+  await expect(game.locator('.pz-status')).toContainText('Pip’s photo');
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(20);
   await expect.poll(async () => (await pieceSpots(friend)).length).toBeGreaterThan(20);
 
@@ -683,9 +832,37 @@ test('your own photo: checked, shared with the table, puzzled together, never sa
   });
   await tapBar(page, '#btn-menu');
   await page.locator('#menu [data-menu-item="new-puzzle"]').click();
-  await expect(view.locator('.pz-setup')).toBeVisible();
+  await expect(view).toHaveAttribute('data-page', 'game');
+  await expect(view).not.toHaveAttribute('data-picked', '');
   expect(asked).toContain('aren’t saved');
   await expect(view.locator('.pz-saves')).toHaveCount(0);
   expect(errors).toEqual([]);
   await friend.context().close();
+});
+
+test('Surprise me: a tile after Your photo, picked when the page opens; the puzzle starts with a gallery picture that has the pieces', async ({ page }) => {
+  const errors = watchErrors(page);
+  await openPage(page, 'jigsaw');
+  const view = page.locator('#lobby-view');
+  const tile = view.locator('.pz-upload + .pz-surprise');
+  await expect(tile).toHaveText('Surprise me');
+  // Picked when the page opens (user, 2026-12-15: "I think the default should be 'Surprise me'").
+  await expect(tile).toHaveClass(/picked/);
+  // Another picture, then Surprise me again.
+  await view.locator('.pz-image[data-image="sailboat"]').click();
+  await expect(tile).not.toHaveClass(/picked/);
+  await tile.click();
+  await expect(tile).toHaveClass(/picked/);
+  await expect(view.locator('.pz-image.picked')).toHaveCount(1);
+  await view.locator('[data-count="50"]').click();
+  await expect(view.locator('.pz-grid')).toContainText('Surprise me: a picture picked when the puzzle starts, about 50 pieces.');
+  await start(page, 'jigsaw');
+  const game = page.locator('#jigsaw-view');
+  await expect(game.locator('.pz-loading')).toBeHidden();
+  // The status names the picture it picked, one of the site's own.
+  await expect(game.locator('.pz-status')).toContainText('pieces');
+  const status = (await game.locator('.pz-status').textContent()) ?? '';
+  expect(status).not.toContain('Surprise me');
+  expect(PUZZLE_IMAGES.some((p) => status.includes(p.title))).toBe(true);
+  expect(errors).toEqual([]);
 });

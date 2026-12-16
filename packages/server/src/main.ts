@@ -24,7 +24,7 @@ import { isSlot, type GameConfig } from '@tank/shared';
  *   STATS_TOKEN        required as ?token= for /stats in production
  *   EMPTY_ROOM_MS, MAX_PRIVATE_ROOMS   timers/caps (shorten to test)
  *   IDLE_ROOM_MS       close a table after this long with nobody playing or talking (default 10 min)
- *   READY_COUNTDOWN_MS Game Setup's countdown after the first I'm ready (default 15 s; shorten to test)
+ *   READY_COUNTDOWN_MS the countdown once a game is picked (default 15 s; shorten to test)
  *   LOG_DIR            where JSONL logs go (default ./logs)
  *   GAME_CONFIG        JSON gameplay overrides for playtesting, e.g. {"winLevel":3}
  *   VOICE_ICE_SERVERS  JSON list of STUN/TURN servers for voice chat (default: a public STUN server)
@@ -95,7 +95,7 @@ try {
   console.error((err as Error).message);
   process.exit(1);
 }
-if (env.READY_COUNTDOWN_MS) console.log(`Game Setup's countdown: ${settings.readyCountdownMs} ms`);
+if (env.READY_COUNTDOWN_MS) console.log(`The countdown once a game is picked: ${settings.readyCountdownMs} ms`);
 const slot = env.SLOT || undefined;
 if (slot !== undefined && !isSlot(slot)) {
   console.error('SLOT must be one of a, b, c or d.');

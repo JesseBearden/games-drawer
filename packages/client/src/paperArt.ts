@@ -112,3 +112,41 @@ export function cardFaceSvg(rank: Rank, s: Suit) {
 export function feltBackHtml(n: number) {
   return `<img class="felt-back" src="/art/backs/back-${String(n).padStart(2, '0')}.webp" alt="" draggable="false" />`;
 }
+
+/**
+ * Each rank's width in the site's font at 800 and 100 px, to its ink's right edge (measured in a
+ * browser, 2026-12-14): the phone face's suit sits just after its rank.
+ */
+const RANK_INK: Record<Rank, number> = { A: 71, '2': 56, '3': 57, '4': 60, '5': 58, '6': 60, '7': 53, '8': 60, '9': 53, '10': 109, J: 54, Q: 79, K: 68 };
+/** The phone face's rank: its capitals 64 tall (the font's are 0.68 of its size), from x 16 to the foot at y 77. */
+const PHONE_RANK_PX = 94;
+const PHONE_RANK_X = 16;
+/** "10" is squeezed to this width, as the user's design has it. */
+const PHONE_TEN_W = 95;
+
+/**
+ * The phone face (user, 2026-12-14, from their own design: "So long as it matches"), drawn on the
+ * same 250 x 350 box for the small card layouts (CardDesign small-upright and small-sideways),
+ * where cards are small and overlap: the rank big in the top-left corner with its flat suit right
+ * beside it, all of it in the top fifth (to y 77), and one big suit in the middle. The big suit is
+ * the user's papercraft suit, a lighter one stuck on a darker one ("The small icon at the top
+ * though should remain without the layers"), from scripts/art/papercraft-suits at 256 px
+ * (public/art/cards/phone/suit-<S>.webp): a picture, not code, at the user's word (DESIGN.md).
+ * Its square is placed so each suit is the size it is in the user's design. The Jacks, Queens and
+ * Kings are the user's portraits from that design (public/art/cards/phone, cut by
+ * scripts/phone-royals.cjs), under the corner. There's no corner at the foot: it never shows.
+ */
+export function phoneFaceSvg(rank: Rank, s: Suit) {
+  const ten = rank === '10';
+  const w = ten ? PHONE_TEN_W : (RANK_INK[rank] * PHONE_RANK_PX) / 100;
+  const corner =
+    `<text x="${PHONE_RANK_X}" y="77" class="pc-big"${ten ? ` textLength="${PHONE_TEN_W + 2}" lengthAdjust="spacingAndGlyphs"` : ''}>${rank}</text>` +
+    pip(s, PHONE_RANK_X + w + 12 + 31, 45, 62);
+  const middle =
+    rank === 'J' || rank === 'Q' || rank === 'K'
+      ? `<image href="/art/cards/phone/${rank}${s}.webp" x="10" y="92.5" width="230" height="242"/>`
+      : `<image href="/art/cards/phone/suit-${s}.webp" x="32" y="119" width="186" height="186"/>`;
+  // Red is the papercraft suits' own red, a touch deeper than the other faces' (felt.css).
+  const ink = s === 'H' || s === 'D' ? 'var(--card-red-paper)' : suitColor(s);
+  return `<svg viewBox="0 0 250 350" fill="${ink}" role="img" aria-label="${RANK_NAME[rank]} of ${SUIT_NAME[s]}">${middle}${corner}</svg>`;
+}

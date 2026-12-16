@@ -27,9 +27,13 @@ export interface TablePhoto {
   jpeg: Buffer;
   width: number;
   height: number;
-  /** Who added it (alias and name at the time). */
+  /** Who added it (alias): its title is after their name as it is now (Room.photoList). */
   by: string;
-  byName: string;
+  /**
+   * The last name they chose, for the title once they've left; null while theirs is one the page
+   * made up, which never reaches anyone (DESIGN.md, Names).
+   */
+  byName: string | null;
   at: number;
 }
 

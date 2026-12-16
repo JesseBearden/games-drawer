@@ -17,6 +17,9 @@
 :root {
   --paper: #e9dac4;
   --white: #f6f2ea;
+  /* The pages (the landing, a game's page, Join a friend, Privacy…): between paper and white,
+     nearer white (user, 2026-12-15, from pictures: "lets try the in between", then "Use 25%"). */
+  --linen: #f2e9dc;
   --mat: #7e828d;
   --cobalt: #062fae;
   --sunflower: #fbb505;
@@ -32,6 +35,7 @@
 
   --paper-img: url('/art/felt/paper.webp');
   --white-img: url('/art/felt/white.webp');
+  --linen-img: url('/art/felt/linen.webp');
   --mat-img: url('/art/felt/mat.webp');
   --cobalt-img: url('/art/felt/cobalt.webp');
   --sunflower-img: url('/art/felt/sunflower.webp');
@@ -91,8 +95,13 @@
     inset -2px 0 3px -2px rgb(var(--shade) / 0.1);
 
   /* Boxes you type into are cut into the felt: white felt at the bottom of the cut, a shadow along
-     its top wall and a darker rim. */
-  --cut-in: inset 0 2px 4px rgb(var(--shade) / 0.32), inset 0 0 0 1.5px rgb(var(--shade) / 0.4);
+     its top wall, soft all round, and light catching its lower lip. (It had a darker rim, 1.5 px,
+     which read as a thin grey outline: the critique's B8, softened with the user's OK and a
+     before/after, 2026-12-15.) */
+  --cut-in: inset 0 2px 4px rgb(var(--shade) / 0.32), inset 0 0 3px rgb(var(--shade) / 0.24), inset 0 -1px 0 rgb(var(--light) / 0.5);
+  /* A spot pressed deep into the cloth, where something goes (Solitaire's empty spots, the vote's
+     timer): the cut with its darker rim, which the green table needs for the spot to show. */
+  --cut-deep: inset 0 2px 4px rgb(var(--shade) / 0.32), inset 0 0 0 1.5px rgb(var(--shade) / 0.4);
   /* A line between two groups is cut in too, shallower, with a lit lower lip (user, 2026-12-07:
      under who's here at the table, and over Under construction). */
   --cut-line: inset 0 1px 2px rgb(var(--shade) / 0.4), inset 0 -1px 0 rgb(var(--light) / 0.35);
@@ -126,6 +135,8 @@
   --card-img: url('/art/card-stock.webp');
   --card-red: #d4351f;
   --card-red-light: #ec5a3e;
+  /* The phone face's red (phoneFaceSvg): the papercraft suits' own, so its corner matches its middle. */
+  --card-red-paper: #bc251c;
   --card-black: #1d2443;
   --card-black-light: #34406e;
   /* Dominoes' ceramic (cards.css; its face and pips are the SVG gradients in index.html): the thick
@@ -334,13 +345,15 @@ body {
 
 /* Felt that moves with the words (background-attachment: local, above and in entry.css) isn't
    painted under a styled bar in Chrome: the dimmed table, or the page's navy, showed through. So
-   the bar on these lies on a strip of their own felt (paper, on every one of them), cut to their
+   the bar on these lies on a strip of their own felt (paper; linen on the pages), cut to their
    round corners. (Your table looked the same either way: the game screen behind it is paper too.) */
 #game .ht-panel,
-#game .sheet:not(.has-top),
+#game .sheet:not(.has-top) {
+  --scroll-strip: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+}
 #game .lobby-view,
 .entry.pc-page {
-  --scroll-strip: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --scroll-strip: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
 }
 #game .ht-panel,
 #game .sheet:not(.has-top) {
@@ -517,8 +530,9 @@ body {
   font: 400 var(--type-text) var(--font);
 }
 .pc-input::placeholder {
-  /* (Ink at 60% on the box's near-white: soft, but still easy to read.) */
-  color: color-mix(in oklab, var(--ink) 60%, transparent);
+  /* (Ink at 70% on the box's near-white: soft, and 5.3:1, past DESIGN.md's 4.5. It was 60%,
+     4.0:1: review 2026-12-15.) */
+  color: color-mix(in oklab, var(--ink) 70%, transparent);
 }
 .pc-input-code {
   font-weight: 800;
@@ -604,8 +618,9 @@ body {
 .pc-tag .pc-you {
   font-weight: 400;
 }
-/* Away (dropped or in another tab): the tag is still there but faded. */
-.pc-tag.is-away {
+/* Away (dropped or in another tab): the tag (or seat) is still there but faded. */
+.pc-tag.is-away,
+.tb-seat.is-away {
   opacity: 0.55;
 }
 
@@ -760,10 +775,39 @@ body {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     center / 17px no-repeat;
 }
+/* Keep playing, in a vote to switch games (user, 2026-12-14): an ink cross where the tick goes,
+   on the proposer's sheet. (Ink, not tomato: a no to switching isn't something gone wrong.) */
+.pc-tag.is-no::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 7.5l9 9M16.5 7.5l-9 9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / 17px no-repeat;
+}
 
-/* A mark for each person's mic on their name tag (user, 2026-11-25): on, or struck through when
-   off (grey) or muted (tomato: only ever your own). */
-.pc-tag .pc-mic {
+/* An empty seat's small computer screen, after "Computer" (user, 2026-12-15), the size of a mic's
+   mark and in the seat's cobalt words. */
+.tb-seat .tb-cpu {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.tb-seat .tb-cpu svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* A mark for each person's mic on their name tag and their seat (user, 2026-11-25): on, or
+   struck through when off (grey) or muted (tomato, anyone's: user, 2026-12-13). */
+.pc-tag .pc-mic,
+.tb-seat .pc-mic {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -772,7 +816,9 @@ body {
   color: var(--ink);
 }
 .pc-tag .pc-mic svg,
-.pc-tag .pc-edit svg {
+.tb-seat .pc-mic svg,
+.pc-tag .pc-edit svg,
+.tb-seat .pc-edit svg {
   width: 100%;
   height: 100%;
   fill: none;
@@ -781,11 +827,13 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.pc-tag .pc-mic.is-off {
+.pc-tag .pc-mic.is-off,
+.tb-seat .pc-mic.is-off {
   color: var(--ink-soft);
   opacity: 0.7;
 }
-.pc-tag .pc-mic.is-muted {
+.pc-tag .pc-mic.is-muted,
+.tb-seat .pc-mic.is-muted {
   color: var(--tomato);
 }
 /* Your own tag in the menu is a button (tap it to change your name): it stands up off the felt,
@@ -812,7 +860,8 @@ body {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
-.pc-tag .pc-edit {
+.pc-tag .pc-edit,
+.tb-seat .pc-edit {
   display: inline-grid;
   flex: none;
   width: 16px;
@@ -905,4 +954,19 @@ body {
 .paper-kraft {
   --fc: var(--kraft);
   background: var(--kraft) var(--kraft-img) 0 0 / var(--paper-size);
+}
+/* The solitaire games' tiles (2026-12-13, for the user to judge): Solitaire white, Spider mist,
+   FreeCell orange (ink on mat was only 3.45:1). Pyramid shares Spades' lilac for now (user:
+   "Lilac is fine for now"; no felt left over is light enough for ink). */
+.paper-white {
+  --fc: var(--white);
+  background: var(--white) var(--white-img) 0 0 / var(--paper-size);
+}
+.paper-mist {
+  --fc: var(--mist);
+  background: var(--mist) var(--mist-img) 0 0 / var(--paper-size);
+}
+.paper-orange {
+  --fc: var(--orange);
+  background: var(--orange) var(--orange-img) 0 0 / var(--paper-size);
 }

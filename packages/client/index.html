@@ -4,16 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <title>Games Drawer</title>
-    <!-- Until the stylesheet loads (page.css shows the page): the page's paper colour, not a white flash. -->
+    <!-- Until the stylesheet loads (page.css shows the page): the pages' linen colour, not a white
+         flash. (felt.css's --linen, written out: no stylesheet yet. The browser bar's colour below and
+         the home screen app's, manifest.webmanifest, are it too: review 2026-12-15, they were a
+         different cream from the page's.) -->
     <style>
       html {
-        background: #fffcf5;
+        background: #f2e9dc;
       }
       body {
         visibility: hidden;
       }
     </style>
-    <meta name="description" content="Play a game together: talk and play at your own private table with the people you invite." />
+    <meta name="description" content="From across the couch or across the country. Share a link and catch up over a game with built-in voice chat. It’s free: no apps, no logins, no ads." />
     <!-- The link preview (Facebook, Reddit, Messages and the like). The server puts each page's own
          title and description in (static.ts pageMeta: a game's page, a table's link, Privacy…);
          a table's link never names anyone. A game's page gets its own picture, art/og/<game>.jpg
@@ -31,7 +34,7 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Two felt hands fitting two jigsaw pieces together, over the words Play a game together." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#fffcf5" />
+    <meta name="theme-color" content="#f2e9dc" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <!-- From the home screen on an iPhone the page sits below the status bar. ("black-translucent"
@@ -48,48 +51,38 @@
   <body>
     <!-- Shared SVG paper: the card stock as a fill (domino faces use it: that screen fetches the picture). -->
     <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="gd-ivory" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fffbf2" /><stop offset="0.55" stop-color="#f6eedd" /><stop offset="1" stop-color="#ebdfc6" /></linearGradient><linearGradient id="gd-ceramic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4efe7" /><stop offset="0.6" stop-color="#ede7dd" /><stop offset="1" stop-color="#e4ddd1" /></linearGradient><linearGradient id="gd-pip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070d1c" /><stop offset="0.55" stop-color="#141d33" /><stop offset="1" stop-color="#2c3754" /></linearGradient><linearGradient id="gd-bevel" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.75" /><stop offset="0.12" stop-color="#fff" stop-opacity="0.2" /><stop offset="0.5" stop-color="#fff" stop-opacity="0" /><stop offset="0.88" stop-color="#8a7046" stop-opacity="0.12" /><stop offset="1" stop-color="#7d6342" stop-opacity="0.4" /></linearGradient></defs></svg>
-    <!-- The way in: home (/), starting a table (/start, or a game's own address like /jigsaw),
-         and joining one (/r/CODE, an invite link), laid out by entry.css. -->
+    <!-- The way-in pages that aren't a table's own: Join a friend (/join), joining a table from its
+         invite link (/r/CODE), and the reading pages, laid out by entry.css. The landing (/) and
+         each game's page (/jigsaw) are the table's pages, in #game (lobby.ts). -->
     <main id="landing" class="entry pc-page">
       <div class="entry-wrap">
         <a class="pc-brand" href="/" data-nav="/"><img src="/art/brand.webp" alt="" width="44" height="44" />Games Drawer</a>
 
-        <section id="page-home" class="entry-page" hidden>
-          <div class="pc-hero"><img src="/art/together.webp" srcset="/art/together-768.webp 768w, /art/together-1024.webp 1024w, /art/together.webp 1536w" sizes="(max-width: 600px) 340px, (max-width: 1012px) 92vw, 980px" alt="" width="1536" height="498" /></div>
-          <div class="entry-welcome">
-            <h1 class="pc-h1">Play a game together.</h1>
-            <p class="pc-lead">Talk and play at your own private table. Just you and the people you invite, up to six in all.</p>
-          </div>
-          <div class="entry-home-actions">
-            <a id="home-start" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" href="/start" data-nav="/start">Start a table</a>
-            <form id="code-form" class="entry-code" novalidate>
-              <label class="pc-field" for="code-input">Have a table code?</label>
-              <div class="entry-row">
-                <input id="code-input" class="pc-input pc-input-code" maxlength="120" placeholder="6 letters" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" />
-                <button class="pc-btn pc-btn-plain" type="submit">Join</button>
-              </div>
-            </form>
-          </div>
-        </section>
-
-        <section id="page-start" class="entry-page" hidden>
-          <div class="pc-hero"><img src="/art/together.webp" srcset="/art/together-768.webp 768w, /art/together-1024.webp 1024w, /art/together.webp 1536w" sizes="(max-width: 600px) 340px, (max-width: 1012px) 92vw, 980px" alt="" width="1536" height="498" /></div>
-          <h1 class="pc-h2">Start a table</h1>
-          <p id="start-detail" class="pc-lead entry-detail"></p>
-          <form id="start-form" class="entry-form" novalidate>
-            <div class="entry-name" data-name-for="start"></div>
-            <div class="entry-mic">
-              <button class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="submit" value="on">Start with mic on</button>
-              <button class="pc-btn pc-btn-plain pc-btn-wide" type="submit" value="off">Start with mic off</button>
+        <!-- Join a friend (/join, user 2026-12-14): an address easy to say over the phone, with the
+             code box ready to type. The landing and the games' pages are the table's own (#game).
+             (Its picture and the join page's wait until shown: loading="lazy". Hidden, they were
+             found first on every page and fetched a copy nobody saw; review 2026-12-15.) -->
+        <section id="page-code" class="entry-page" hidden>
+          <div class="pc-hero"><img src="/art/together.webp" srcset="/art/together-768.webp 768w, /art/together-1024.webp 1024w, /art/together.webp 1536w" sizes="(max-width: 600px) 340px, (max-width: 1012px) 92vw, 980px" alt="" width="1536" height="498" loading="lazy" /></div>
+          <h1 class="pc-h2">Join a friend’s table</h1>
+          <p class="pc-lead entry-detail">Type the table code they gave you. It’s 6 letters.</p>
+          <form id="code-form" class="entry-code" novalidate>
+            <label class="pc-field" for="code-input">Table code</label>
+            <div class="entry-row">
+              <input id="code-input" class="pc-input pc-input-code" maxlength="120" placeholder="6 letters" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" />
+              <button class="pc-btn pc-btn-main" type="submit">Join</button>
             </div>
           </form>
-          <a class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>
         </section>
 
         <section id="page-join" class="entry-page" hidden>
-          <div class="pc-hero"><img src="/art/together.webp" srcset="/art/together-768.webp 768w, /art/together-1024.webp 1024w, /art/together.webp 1536w" sizes="(max-width: 600px) 340px, (max-width: 1012px) 92vw, 980px" alt="" width="1536" height="498" /></div>
+          <div class="pc-hero"><img src="/art/together.webp" srcset="/art/together-768.webp 768w, /art/together-1024.webp 1024w, /art/together.webp 1536w" sizes="(max-width: 600px) 340px, (max-width: 1012px) 92vw, 980px" alt="" width="1536" height="498" loading="lazy" /></div>
           <h1 id="join-title" class="pc-h2">Join the table</h1>
           <p id="join-detail" class="pc-lead entry-detail"></p>
+          <!-- What the site is, for a friend who's never seen it (user, 2026-12-15, agreed from
+               Claude's recommendation): the landing's own claims, nothing new, and "talk", not
+               "voice chat" (DESIGN.md, Words). Only on a table you can join. -->
+          <p id="join-about" class="pc-lead entry-detail">Games to play together while you talk. It’s free: no apps, no logins, no ads.</p>
           <form id="join-form" class="entry-form" novalidate>
             <div class="entry-name" data-name-for="join"></div>
             <div class="entry-mic">
@@ -97,7 +90,9 @@
               <button class="pc-btn pc-btn-plain pc-btn-wide" type="submit" value="off">Join with mic off</button>
             </div>
           </form>
-          <a id="join-home" class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>
+          <!-- Only on a table you can't join (closed, full, too many tries): the page's one button.
+               Elsewhere Games Drawer at the top goes back (user, 2026-12-15). -->
+          <a id="join-home" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide entry-home" href="/" data-nav="/" hidden>See the games</a>
         </section>
 
         <!-- What the site keeps, and the rules (user, 2026-11-20). Keep them true to the code:
@@ -147,7 +142,6 @@
             <p>Want something deleted, or have a question? Write to us on <a class="entry-link" href="https://discord.gg/MjevqA8mDK" target="_blank" rel="noopener">Discord</a>.</p>
             <p class="pc-small">Last updated December 13, 2026. If this page changes, so will this date.</p>
           </div>
-          <a class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>
         </section>
 
         <section id="page-rules" class="entry-page entry-doc" hidden>
@@ -171,7 +165,6 @@
             </ul>
             <p class="pc-small">Last updated December 7, 2026. If these rules change, so will this date.</p>
           </div>
-          <a class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>
         </section>
 
         <!-- Questions people ask (user, 2026-12-07: the questions and answers are theirs, tidied).
@@ -185,11 +178,11 @@
             <h2>Is it free?</h2>
             <p>Yes. There are no ads, no accounts and nothing to buy.</p>
             <h2>Do I need to download anything or make an account?</h2>
-            <p>No. It runs in the web browser on a phone, tablet or computer. Type a name and you’re in. On a phone, you can add it to your home screen so it opens like an app.</p>
+            <p>No. It runs in the web browser on a phone, tablet or computer. Pick a game and you’re in. On a phone, you can add it to your home screen so it opens like an app.</p>
             <h2>How do I play with my family?</h2>
-            <p>Start a table, pick a game, and tap <b>Invite someone</b> in the Menu to share the table’s link or code. Everyone can see who’s at a table before they join.</p>
+            <p>Tap <b>Invite a friend</b> to send them a link to your table, or have them tap <b>Join a friend</b> and type your table’s code. Everyone can see who’s at a table before they join.</p>
             <h2>Do I have to use the microphone?</h2>
-            <p>No. You can join with your mic off and use Messages, or just play. But the games are made for talking while you play, and they’re a lot more fun with voice.</p>
+            <p>No. Your mic stays off until you turn it on, so you can use Messages instead, or just play. But the games are made for talking while you play, and they’re a lot more fun with voice.</p>
             <h2>Is it safe for my kids or grandkids?</h2>
             <p>Only people with a table’s link or code can join it. Kids under 13 should play with a grown-up at their table. See the <a class="entry-link" href="/rules" data-nav="/rules">house rules</a>.</p>
             <h2>How was AI used to make this site?</h2>
@@ -199,7 +192,6 @@
             <h2>Where can I report a problem or ask for a feature?</h2>
             <p>On our <a class="entry-link" href="https://discord.gg/MjevqA8mDK" target="_blank" rel="noopener">Discord</a>. It helps to say which game, what happened, and whether you were on a phone, tablet or computer.</p>
           </div>
-          <a class="pc-btn pc-btn-plain entry-home" href="/" data-nav="/">Back to home</a>
         </section>
 
         <p id="landing-error" class="entry-error" role="alert" hidden></p>
@@ -259,6 +251,8 @@
         </div>
 
         <div id="lobby-view" class="view lobby-view" hidden></div>
+        <!-- For screen readers only: who's ready and the countdown, said once each (lobby.ts sayAloud). -->
+        <p id="lobby-said" class="said-aloud" aria-live="polite"></p>
         <div id="hearts-view" class="view hearts-view" hidden></div>
         <div id="spades-view" class="view hearts-view spades-view" hidden></div>
         <div id="dominoes-view" class="view hearts-view dominoes-view" hidden></div>
@@ -266,13 +260,33 @@
         <div id="mahjong-view" class="view mahjong-view" hidden></div>
         <div id="jigsaw-view" class="view jigsaw-view" hidden></div>
         <div id="river-view" class="view river-view" hidden></div>
+        <div id="solitaire-view" class="view solitaire-view" hidden></div>
         <div id="toasts" class="toasts" aria-live="polite"></div>
 
-        <!-- The table's bar (user, 2026-11-25), on every screen: your mic as a tab in the top-left
-             corner; Messages and the menu as two tabs in the top-right corner (Invite and Help are
-             in the menu). Messages is by where its panel opens; it hides while Messages is open. -->
+        <!-- The table's bar (user, 2026-11-25; 2026-12-14): tabs hanging in the corners, for where
+             you are (shell.ts renderBar). Top left: ‹ on a game's page, and your mic once a friend
+             has come. Top right: Join a friend on the landing on your own; otherwise Invite
+             (user, 2026-12-15), then Messages and the menu once a friend has come (the menu also
+             once a game starts). Messages is by where its panel opens; it hides while Messages is
+             open. -->
         <nav class="toolbar pc-toolbar" aria-label="Table">
+          <!-- ‹ on a game's page, back to the games (only you: a game picked for everyone stays
+               picked), in the top-left corner; the mic tab sits beside it once it shows (user, 2026-12-14). -->
+          <button id="btn-back" class="bar-tab" type="button" aria-label="Back to the games" title="Back to the games" hidden>
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
           <button id="btn-mic" class="pc-btn pc-btn-main" type="button" hidden>Mute mic</button>
+          <!-- Invite a friend (user, 2026-12-15: "It needs to just be an icon ... I think the person if
+               it fits is better"): a person with a plus, a paper tab left of Messages and the menu,
+               on the table's pages and in a running game too (user, 2026-12-15, overruling
+               2026-11-25's menu-only: "we've made it a lot quicker to get into a game"); not
+               beside Join a friend on the landing on your own. It opens Invite, as + Invite a
+               friend in Who's here does. -->
+          <button id="btn-invite" class="bar-tab" type="button" aria-label="Invite a friend" title="Invite a friend" hidden>
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="8" r="3.6" /><path d="M3 20a6.5 6.5 0 0 1 13 0M19 7.5v6M16 10.5h6" /></g></svg>
+          </button>
+          <!-- Join a friend, a word tab in the top-right corner of the landing while you're on your own. -->
+          <button id="btn-join" class="pc-btn pc-btn-plain bar-word" type="button" hidden>Join a friend</button>
           <button id="btn-chat" class="bar-tab chat-toggle" type="button" aria-label="Messages" title="Messages">
             <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" /></svg>
             <span id="chat-unread" class="bar-dot" hidden></span>
@@ -282,11 +296,12 @@
           </button>
         </nav>
 
-        <!-- How to play the game on screen. -->
+        <!-- Game Rules: how to play the game on screen. Titled as the menu's button is (user,
+             2026-12-15; it was "How to play Hearts"). A game's page keeps its How to play fold. -->
         <div id="help" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet has-top help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
             <div class="sheet-top">
-              <h2 id="help-title" class="pc-h3">How to play</h2>
+              <h2 id="help-title" class="pc-h3">Game Rules</h2>
               <button id="help-close" class="pc-btn pc-btn-plain" type="button">Close</button>
             </div>
             <div class="sheet-body">
@@ -296,19 +311,98 @@
           </div>
         </div>
 
-        <!-- Invite someone: a link from you, optionally for one person by name. -->
+        <!-- Jigsaw's All pictures (user, 2026-12-15: "'Show more pictures' should open up the search
+             window from C, but again no tags"): Done, the search (the page's, kept in step), then
+             every picture it finds, more as you scroll. Jigsaw's picker fills it (jigsawPicker.ts). -->
+        <div id="pictures" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet has-top pictures-sheet" role="dialog" aria-modal="true" aria-labelledby="pictures-title" tabindex="-1">
+            <div class="sheet-top">
+              <h2 id="pictures-title" class="pc-h3">All pictures</h2>
+              <button id="pictures-close" class="pc-btn pc-btn-plain" type="button">Done</button>
+            </div>
+            <div class="pictures-find">
+              <div class="pz-find">
+                <label class="said-aloud" for="pictures-search">Search the pictures</label>
+                <input id="pictures-search" class="pc-input pz-search" type="search" placeholder="Search, like dogs, animals, flowers, paintings" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
+                <span class="pz-hint" aria-hidden="true"><span class="pz-hint-long">Search, like dogs, animals, flowers, paintings</span><span class="pz-hint-mid">Search, like dogs, flowers, paintings</span><span class="pz-hint-short">Search, like dogs, flowers</span></span>
+              </div>
+              <p id="pictures-count" class="pz-found" hidden></p>
+            </div>
+            <div class="sheet-body">
+              <div id="pictures-grid" class="pz-images"></div>
+              <div id="pictures-end" class="pz-end" aria-hidden="true"></div>
+            </div>
+            <p id="pictures-said" class="said-aloud" role="status"></p>
+          </div>
+        </div>
+
+        <!-- Invite a friend (user, 2026-12-14, from pictures): your name first while you don't have
+             one, then a link from you, optionally for one person by name, or the table code to
+             type at /join. The code only shows once the table knows your name (shell.ts). -->
         <div id="invite" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="invite-title">
-            <h2 id="invite-title" class="pc-h2">Invite someone</h2>
-            <p>Send them a link. When they open it, they come straight to this table.</p>
+            <h2 id="invite-title" class="pc-h2">Invite a friend</h2>
+            <div id="invite-you" class="pc-field">
+              <label for="invite-you-name">Your name</label>
+              <input id="invite-you-name" class="pc-input" maxlength="15" placeholder="Like Jesse" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="done" />
+              <p id="invite-you-note" class="entry-error invite-note" role="alert" hidden></p>
+            </div>
             <div class="pc-field">
-              <label for="invite-name">Their name <span class="pc-small">(you can leave it blank)</span></label>
+              <label for="invite-name">Their name <span class="pc-small invite-optional">Optional</span></label>
               <input id="invite-name" class="pc-input" maxlength="15" placeholder="Like Penny" autocomplete="off" autocapitalize="words" spellcheck="false" />
             </div>
-            <p class="pc-small sheet-note">With a name, it’s filled in for them, so they just tap Join.</p>
             <button id="invite-send" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Send the invite</button>
-            <p class="invite-code">Or tell them the table code: <b id="invite-code"></b></p>
+            <hr class="lobby-cut invite-cut" />
+            <p class="invite-or">Or have them join you at <a id="invite-join" href="/join" target="_blank" rel="noopener">gamesdrawer.com/join</a> with this code:</p>
+            <div class="invite-codebox">
+              <input id="invite-code" class="pc-input pc-input-code" readonly aria-label="Table code" hidden />
+              <!-- In the code's place until the table knows your name: words, not a placeholder,
+                   so they're read and kept (review 2026-12-15). -->
+              <span id="invite-code-wait" class="invite-code-wait">Add your name first</span>
+              <button id="invite-copy" class="pc-btn pc-btn-plain" type="button" disabled>Copy</button>
+            </div>
             <button id="invite-close" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Done</button>
+          </div>
+        </div>
+
+        <!-- The first friend to come to your table (user, 2026-12-14): the mic, asked now rather
+             than at Invite, so nobody has a live mic at an empty table (shell.ts arrivalSheet). -->
+        <div id="arrive" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="arrive-title">
+            <h2 id="arrive-title" class="pc-h2">Samantha is here.</h2>
+            <p>Turn on your mic to talk while you play.</p>
+            <button id="arrive-mic" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Turn on mic</button>
+            <button id="arrive-later" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Not now</button>
+          </div>
+        </div>
+
+        <!-- A vote to switch games (user, 2026-12-14; shell.ts renderVote): over everyone else's game,
+             who wants what, the time left, Okay and Keep playing; the proposer sees everyone's
+             answers come in as marks on their tags, and Cancel. Nothing pauses under it. -->
+        <div id="vote" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet vote-sheet" role="dialog" aria-modal="true" aria-labelledby="vote-title">
+            <h2 id="vote-title" class="pc-h2"></h2>
+            <p id="vote-text"></p>
+            <div class="vote-timer">
+              <span id="vote-pie" class="vote-pie" aria-hidden="true"></span>
+              <span><b id="vote-left"></b>No answer counts as Okay.</span>
+            </div>
+            <ul id="vote-people" class="lobby-people"></ul>
+            <button id="vote-okay" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Okay</button>
+            <button id="vote-keep" class="pc-btn pc-btn-plain pc-btn-wide" type="button"></button>
+            <button id="vote-cancel" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Someone asks to swap seats with you (user, 2026-12-15; shell.ts renderSwap): who, where
+             you'd sit, Swap seats or Stay here. Closing it any other way is Stay here. It goes when
+             the ask ends (taken back, either of you moves or leaves, the game starts, 30 seconds). -->
+        <div id="swap" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet" role="alertdialog" aria-modal="true" aria-labelledby="swap-title" aria-describedby="swap-text">
+            <h2 id="swap-title" class="pc-h2"></h2>
+            <p id="swap-text"></p>
+            <button id="swap-yes" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Swap seats</button>
+            <button id="swap-no" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Stay here</button>
           </div>
         </div>
 
@@ -341,7 +435,7 @@
         <div id="leave" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet" role="alertdialog" aria-modal="true" aria-labelledby="leave-title">
             <h2 id="leave-title" class="pc-h2">Leave the table?</h2>
-            <p>Going back takes you away from this table.</p>
+            <p id="leave-text">Going back takes you away from this table.</p>
             <button id="leave-stay" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Stay at the table</button>
             <button id="leave-go" class="pc-btn pc-btn-alert pc-btn-wide" type="button">Leave table</button>
           </div>
@@ -350,16 +444,19 @@
         <div id="mic-help" class="sheet-wrap" hidden>
           <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="mic-help-title">
             <h2 id="mic-help-title" class="pc-h2">Your mic is blocked</h2>
-            <p>Your browser isn’t letting Games Drawer use the microphone. To allow it:</p>
+            <!-- After the first no only the line, Try again and Show me how; the steps after that,
+                 or once Show me how is tapped (shell.ts micHelp). -->
+            <p>Your browser isn’t letting Games Drawer use the microphone.<span class="mic-help-step"> To allow it:</span></p>
             <!-- Only the steps for the browser you're in show (shell.ts micHelp). -->
-            <ul class="help-steps">
+            <ul class="help-steps mic-help-step">
               <li data-for="ios-safari"><b>iPhone or iPad:</b> tap <b>aA</b> at the left of the address bar, then <b>Website Settings</b>, then set <b>Microphone</b> to <b>Allow</b>. Then tap <b>Try again</b>.</li>
               <li data-for="ios-app"><b>iPhone or iPad:</b> tap <b>Reload the page</b>, then <b>Allow</b> when it asks. If it doesn’t ask, open the <b>Settings</b> app, find <b>Chrome</b> (or the app you’re in) under <b>Apps</b>, and turn on <b>Microphone</b>.</li>
               <li data-for="android"><b>Android:</b> tap the icon at the left of the address bar, then <b>Permissions</b>, and turn on <b>Microphone</b>. Then tap <b>Try again</b>.</li>
               <li data-for="computer"><b>Computer:</b> click the icon at the left of the address bar and allow the <b>Microphone</b>. Then click <b>Try again</b>.</li>
             </ul>
             <button id="mic-help-retry" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Try again</button>
-            <button id="mic-help-reload" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Reload the page</button>
+            <button id="mic-help-how" class="pc-btn pc-btn-plain pc-btn-wide" type="button" hidden>Show me how</button>
+            <button id="mic-help-reload" class="pc-btn pc-btn-plain pc-btn-wide mic-help-step" type="button">Reload the page</button>
             <button id="mic-help-close" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Not now</button>
           </div>
         </div>
@@ -376,19 +473,13 @@
                 <!-- The game on screen can add its own actions here (Jigsaw: New puzzle). -->
                 <div id="menu-game" class="menu-game"></div>
                 <button id="menu-lobby" class="pc-btn pc-btn-plain pc-btn-wide" type="button" hidden>Switch game</button>
-                <button id="menu-leave" class="pc-btn pc-btn-alert pc-btn-wide" type="button">Leave table</button>
               </div>
               <!-- Who's at the table, as on Your table (talking rings and mics, yours too): tap yours
-                   to change your name, or the empty one with a + to invite someone. Then your mic.
-                   (Invite is in the menu, not the bar: once a game is going, few people invite
-                   anyone. User, 2026-11-25.) -->
+                   to change your name (the Your name sheet, over the menu), or the empty one with a
+                   + to invite someone. Then your mic. (Invite is in the bar too, in a game as well:
+                   user, 2026-12-15, overruling 2026-11-25's "in the menu, not the bar".) -->
               <section class="sheet-part tb-here menu-here" aria-label="At the table">
                 <ul id="menu-people" class="lobby-people"></ul>
-                <div id="menu-name-row" class="entry-row menu-name-row" hidden>
-                  <input id="menu-name" class="pc-input" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Your name" />
-                  <button id="menu-name-save" class="pc-btn pc-btn-main" type="button">Save</button>
-                  <button id="menu-name-cancel" class="pc-btn pc-btn-plain" type="button">Cancel</button>
-                </div>
                 <div id="menu-mic" class="menu-mic"></div>
               </section>
               <!-- (No heading: a narrow cut in the felt between the parts says where one ends. User, 2026-11-25 and 30.) -->
@@ -405,10 +496,27 @@
                   <button id="btn-fullscreen" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Full screen</button>
                 </div>
                 <button id="btn-help" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Game Rules</button>
+                <!-- At the bottom (user, 2026-12-15: "Lets move leave table to the bottom of the menu
+                     dialog"; people mostly just put their phone down). It asks first. -->
+                <button id="menu-leave" class="pc-btn pc-btn-alert pc-btn-wide" type="button">Leave table</button>
               </section>
               <!-- New tabs, so reading them doesn't leave the table. -->
               <p class="pc-small menu-legal"><a class="entry-link" href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a class="entry-link" href="/rules" target="_blank" rel="noopener">House rules</a> · <a class="entry-link" href="/faq" target="_blank" rel="noopener">FAQ</a></p>
             </div>
+          </div>
+        </div>
+        <!-- Your name (user, 2026-12-15: the box in the menu was clunky): the one place to change it,
+             from your tag in the menu or the pencil on your tag or seat. Over the menu when it
+             opens from there (it stays open beneath), so it's after it here. Enter saves; Escape
+             cancels (shell.ts openName). -->
+        <div id="name" class="sheet-wrap" hidden>
+          <div class="pc-sheet sheet" role="dialog" aria-modal="true" aria-labelledby="name-title" aria-describedby="name-about">
+            <h2 id="name-title" class="pc-h2">Your name</h2>
+            <p id="name-about">Everyone at the table sees it.</p>
+            <input id="name-box" class="pc-input" maxlength="15" placeholder="Like Jesse" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-labelledby="name-title" />
+            <p id="name-note" class="entry-error invite-note" role="alert" hidden></p>
+            <button id="name-save" class="pc-btn pc-btn-main pc-btn-big pc-btn-wide" type="button">Save</button>
+            <button id="name-cancel" class="pc-btn pc-btn-plain pc-btn-wide" type="button">Cancel</button>
           </div>
         </div>
         <div id="reconnect" class="overlay" hidden><div class="overlay-card">Reconnecting…</div></div>

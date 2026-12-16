@@ -23,6 +23,14 @@ export function escapeHtml(s: string) {
 export const AWAY_SVG =
   '<svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 8.5h3.6l-3.6 4h3.6M6.5 4.8h4.4l-4.4 4.6h4.4M12.6 1h4.4l-4.4 4.8h4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+/**
+ * A small computer screen: a computer player, after its name on a name tag (a mark, as above), and
+ * on an empty seat beside "Computer" (user, 2026-12-15: "Maybe just add the little computer
+ * icon?").
+ */
+export const COMPUTER_SVG =
+  '<svg viewBox="0 0 16 14" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10v2.5M4.8 12.6h6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+
 const namedColours = new Map<string, string>();
 /** A colour from felt.css by its name (DESIGN.md: a colour is used by its name), read once. */
 export function named(name: string): string {

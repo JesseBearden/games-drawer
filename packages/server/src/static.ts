@@ -3,10 +3,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { gameForPath, gameInfo, isStagingHost, type GameId, type GameInfo } from '@tank/shared';
+import { gameForPath, gameInfo, HERO_PICTURE, HERO_WIDE_PICTURE, isStagingHost, WIDE_PX, type GameId, type GameInfo, type HeroPicture } from '@tank/shared';
 import { originHostname } from './guard';
 
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The landing's picture, asked for from the page's head on `/` (review 2026-12-15): the page's
+ * code draws the landing, so without this the picture was asked for only once that code had come,
+ * about a second in on a slow phone. The same copies and sizes as the picture on the page (shared
+ * landingPicture.ts), so the browser shows this copy rather than fetching another; and no href, so
+ * a browser that can't pick from a list of copies here asks for nothing. Each picture says when
+ * it's the one the landing is first drawn with (Messages closed; client lobby.ts roomForWide): the
+ * wide one from WIDE_PX across, unless the window is short enough for a phone's (under 600 on a
+ * touch screen, main.ts) or as small as one (under 500, shell.ts COMPACT_PX); the one-column one
+ * narrower, or under 500. A window that wide and 500 to 600 tall could be either, so it gets
+ * neither, and the page asks for its own picture as before. Only `/`: a game's page and a table's
+ * link (/r/CODE) don't show it.
+ */
+const preloadOf = (p: HeroPicture, media: string) => `<link rel="preload" as="image" imagesrcset="${p.srcset}" imagesizes="${p.sizes}" media="${media}" fetchpriority="high" />`;
+const LANDING_PRELOAD =
+  preloadOf(HERO_PICTURE, `(max-width: ${WIDE_PX - 0.02}px), (max-height: 499.98px)`) +
+  preloadOf(HERO_WIDE_PICTURE, `(min-width: ${WIDE_PX}px) and (min-height: 600px)`);
+
+/** The page for an address, with the landing's picture asked for from its head on `/`. */
+export function withLandingPreload(html: string, pathname: string): string {
+  return pathname === '/' ? html.replace('</head>', `${LANDING_PRELOAD}</head>`) : html;
+}
 
 /** What a page's link preview says: its title and description, and for a game its own picture. */
 export interface PageMeta {
@@ -35,6 +58,7 @@ export function pageMeta(pathname: string, onStaging = false, tableGame: GameId 
     if (!at) return { title: 'Join my table · Games Drawer', description: 'Come play a game with us. Tap to join.' };
     return { title: 'Join my table · Games Drawer', description: `Come play ${at.name} with us. Tap to join.`, ...gamePicture(at) };
   }
+  if (pathname === '/join') return { title: 'Join a friend · Games Drawer', description: 'Type the table code a friend gave you, and play together.' };
   if (pathname === '/privacy') return { title: 'Privacy · Games Drawer', description: 'What Games Drawer keeps, and for how long.' };
   if (pathname === '/rules') return { title: 'House rules · Games Drawer', description: 'A few rules that keep every table friendly.' };
   if (pathname === '/faq') return { title: 'FAQ · Games Drawer', description: 'Questions people ask about Games Drawer.' };
@@ -242,7 +266,7 @@ export function serveStatic(dir: string, pathname: string, req: IncomingMessage,
     // Link previews (Facebook, Messages and friends) need an absolute image URL; fill in our
     // address, so staging's links show staging's pictures.
     const host = req.headers.host && /^[A-Za-z0-9.:[\]-]{1,255}$/.test(req.headers.host) ? req.headers.host : null;
-    let html = withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host)), tableGame));
+    let html = withLandingPreload(withPageMeta(fs.readFileSync(file, 'utf8'), pageMeta(decoded, !!host && isStagingHost(originHostname(host)), tableGame)), decoded);
     if (host) {
       const local = /^(localhost|127\.|\[::1\])/.test(host);
       html = html.replace(/content="(\/art\/og(?:\/[a-z]+)?\.jpg)"/g, `content="${local ? 'http' : 'https'}://${host}$1"`);

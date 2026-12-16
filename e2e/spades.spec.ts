@@ -8,12 +8,19 @@ test('Spades in a private room: bid, then play your cards', async ({ page }) => 
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'spades');
   await expect(page.locator('#spades-view .ct-hand .card')).toHaveCount(13);
 
-  // You (seat 0) bid first: pick 3.
-  const bids = page.locator('#spades-view .ct-bids');
-  await expect(bids).toBeVisible();
+  // You (seat 0) bid first, on a sheet over the table (user, 2026-12-15): pick 3, and it closes.
+  const sheet = page.getByRole('dialog', { name: 'How many tricks will you take?' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText('You bid first.');
+  const bids = sheet.locator('.ct-bids');
   await expect(bids.locator('button')).toHaveCount(14);
+  // The dimmed table isn't a way out: you bid to close it. (A tap on the player across lands on the shade.)
+  const across = (await page.locator('#spades-view .ct-pos-2').boundingBox())!;
+  await page.mouse.click(across.x + across.width / 2, across.y + across.height / 2);
+  await expect(sheet).toBeVisible();
   await bids.locator('button[data-bid="3"]').click();
-  await expect(bids).toBeHidden();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#spades-view .sp-bid-shade')).toBeHidden();
   await expect(page.locator('#spades-view .ct-pos-0')).toContainText('Bid 3');
 
   // The bots bid, then play starts; play two of your cards when it's your turn.
@@ -40,11 +47,43 @@ async function smallestWords(page: Page) {
   );
 }
 
-/** The tags, the bar (Us, Them and Scores), the line and any bid buttons: none lies on another. */
+/** The tags, the bar (Us, Them and Scores) and the line: none lies on another. */
 const expectPiecesApart = async (page: Page) => {
-  await expectApart(page, '#spades-view :is(.ct-seat, .ct-bar, .ct-status, .ct-bids button)');
+  await expectApart(page, '#spades-view :is(.ct-seat, .ct-bar, .ct-status)');
   await expectBarFits(page, '#spades-view');
 };
+
+/**
+ * The bid sheet: all of it on the screen, clear of your cards (which stay bright: they lie over
+ * the shade) and of the tabs in the top corners, and its bids at least 44 px square.
+ */
+async function expectBidSheetFits(page: Page) {
+  await expect(page.locator('#spades-view .sp-bid')).toBeVisible();
+  // (It eases in.)
+  await page.waitForTimeout(300);
+  const { sheet, cards, tabs, bid, view, handOver } = await page.evaluate(() => {
+    const box = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
+    const hand = document.querySelector('#spades-view .ct-hand')!;
+    return {
+      sheet: box(document.querySelector('#spades-view .sp-bid')!),
+      cards: Array.from(hand.querySelectorAll('.card')).map(box),
+      tabs: Array.from(document.querySelectorAll('#game .toolbar :is(.bar-tab, #btn-mic)'))
+        .filter((t) => t.getClientRects().length)
+        .map(box),
+      bid: box(document.querySelector('#spades-view .sp-bid [data-bid="5"]')!),
+      view: { width: innerWidth, height: innerHeight },
+      handOver: Number(getComputedStyle(hand).zIndex) > Number(getComputedStyle(document.querySelector('#spades-view .sp-bid-shade')!).zIndex),
+    };
+  });
+  expect(sheet.x).toBeGreaterThanOrEqual(0);
+  expect(sheet.y).toBeGreaterThanOrEqual(0);
+  expect(sheet.x + sheet.width).toBeLessThanOrEqual(view.width);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual(view.height);
+  for (const card of cards) expect(overlaps(sheet, card), 'the bid sheet on a card in your hand').toBe(false);
+  for (const tab of tabs) expect(overlaps(sheet, tab), 'a tab on the bid sheet').toBe(false);
+  expect(handOver, 'your cards over the shade').toBe(true);
+  expect(Math.min(bid.width, bid.height)).toBeGreaterThanOrEqual(44);
+}
 
 /** The bar never lies under a card played (only settled cards count: one sliding in starts by its player's tag). */
 async function expectBarClearOfTrick(page: Page) {
@@ -64,22 +103,23 @@ test('Spades fits a phone held either way: the bids and the bar clear of the tag
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
   const bids = page.locator('#spades-view .ct-bids');
   await expect(bids).toBeVisible();
-  // Bidding, upright: the buttons, the question, the bar and the tags each have their own room.
+  // Bidding, upright: the sheet fits above your cards, and the tags, the bar and the line under it
+  // each keep their own room. No tag says "Bidding…" (the sunflower band shows whose turn it is).
+  await expectBidSheetFits(page);
   await expectPiecesApart(page);
   expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
-  // No tag says "Bidding…" (the sunflower band shows whose turn it is), and the question and the
-  // buttons sit in the middle of the felt between the player across and the bar: well clear of
-  // both, and as far from one as from the other.
   await expect(page.locator('#spades-view .ct-seat', { hasText: 'Bidding' })).toHaveCount(0);
-  const [buttons, question, across, bar] = await Promise.all(['.ct-bids', '.ct-status', '.ct-pos-2', '.ct-bar'].map((s) => page.locator(`#spades-view ${s}`).boundingBox()));
-  const above = question!.y - (across!.y + across!.height);
-  const below = bar!.y - (buttons!.y + buttons!.height);
-  expect(above).toBeGreaterThanOrEqual(24);
-  expect(below).toBeGreaterThanOrEqual(24);
-  expect(Math.abs(above - below)).toBeLessThanOrEqual(3);
-  // Sideways, still bidding.
+  // Sideways, still bidding: the sheet starts under the tabs, with the mic tab and Messages there
+  // too, as with a friend at the table (the widest the corners get).
   await page.setViewportSize({ width: 711, height: 340 });
   await expect(stage).toHaveAttribute('data-design', 'small-sideways');
+  await page.evaluate(() => {
+    const mic = document.getElementById('btn-mic')!;
+    mic.hidden = false;
+    mic.textContent = 'Unmute mic';
+    document.getElementById('btn-chat')!.hidden = false;
+  });
+  await expectBidSheetFits(page);
   await expectPiecesApart(page);
   await expectHandFits(page);
   expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
@@ -124,6 +164,7 @@ test('Spades is a fixed design scaled to the window, with no words under Note', 
   const bids = page.locator('#spades-view .ct-bids');
   await expect(bids).toBeVisible();
   expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  await expectBidSheetFits(page);
   await expectPiecesApart(page);
   // A long name shows whole in your tag here, beside the bar: with room kept for "Bid 13 · 13
   // won" it doesn't fit one line, so it's two lines of Note, as on the other tags, and not cut.
@@ -133,6 +174,7 @@ test('Spades is a fixed design scaled to the window, with no words under Note', 
   // A tablet held upright gets its own design, bids and all.
   await page.setViewportSize({ width: 780, height: 980 });
   await expect(stage).toHaveAttribute('data-design', 'large-upright');
+  await expectBidSheetFits(page);
   await expectPiecesApart(page);
 
   // Playing: Us and Them say how the hand is going, still at Note or bigger.

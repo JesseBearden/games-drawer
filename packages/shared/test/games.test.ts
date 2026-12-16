@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAMES, gameForPath, gameInfo, hasSetup, isOffered, isStagingHost, setupInGame } from '../src/games';
+import { GAMES, gameForPath, gameInfo, hasSetup, isOffered, isStagingHost, seatForNewcomer } from '../src/games';
 
 describe('games offered on staging only', () => {
   it('the staging site and your own computer count as staging; the live site does not', () => {
@@ -38,20 +38,33 @@ describe('games offered on staging only', () => {
 
   it('every game on the live site today is switched on for everyone', () => {
     const live = GAMES.filter((g) => isOffered(g.id, false)).map((g) => g.id);
-    expect(live).toEqual(['tanks', 'hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'jigsaw', 'river']);
+    expect(live).toEqual(['tanks', 'hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'jigsaw', 'river', 'klondike', 'spider', 'freecell', 'pyramid']);
     expect(gameForPath('/river', false)?.id).toBe('river');
   });
 });
 
 describe('how playing a game starts', () => {
-  it('Jigsaw’s Game Setup is its own puzzle picker, Tanks has none, and the rest have one at the table', () => {
-    expect(hasSetup('jigsaw')).toBe(false);
-    expect(setupInGame('jigsaw')).toBe(true);
-    expect(hasSetup('tanks')).toBe(false);
-    expect(setupInGame('tanks')).toBe(false);
-    for (const g of GAMES.filter((x) => x.id !== 'jigsaw' && x.id !== 'tanks')) {
-      expect(hasSetup(g.id), g.id).toBe(true);
-      expect(setupInGame(g.id), g.id).toBe(false);
-    }
+  it('Tanks, Solitaire, FreeCell and Pyramid start at once; the rest, Jigsaw too, count down once picked', () => {
+    for (const id of ['tanks', 'klondike', 'freecell', 'pyramid'] as const) expect(hasSetup(id), id).toBe(false);
+    for (const g of GAMES.filter((x) => !['tanks', 'klondike', 'freecell', 'pyramid'].includes(x.id))) expect(hasSetup(g.id), g.id).toBe(true);
+  });
+});
+
+describe('seats for people arriving', () => {
+  const seat = (taken: number[]) => seatForNewcomer([0, 1, 2, 3].map((i) => taken.includes(i)));
+  it('the first sits at seat 0, the next across (2), then the sides', () => {
+    expect(seat([])).toBe(0);
+    expect(seat([0])).toBe(2);
+    expect(seat([0, 2])).toBe(1);
+    expect(seat([0, 1, 2])).toBe(3);
+    expect(seat([0, 1, 2, 3])).toBeNull();
+  });
+  it('across from someone sitting alone first', () => {
+    // (Seat 0 left: the next comes across from whoever is still there.)
+    expect(seat([2])).toBe(0);
+    expect(seat([1])).toBe(3);
+    expect(seat([3])).toBe(1);
+    expect(seat([1, 3])).toBe(0);
+    expect(seat([0, 1])).toBe(2);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, cleanText, freshBotName, freshName, isReservedName, MAX_NAME_LENGTH, NAME_SNACKS, NAME_TITLES, randomName, Rng, ROBOT_NAMES, uniqueName } from '../src/index';
+import { cleanName, cleanText, freshBotName, freshName, isReservedName, MAX_NAME_LENGTH, NAME_CARD_WORDS, NAME_SNACKS, NAME_TITLES, randomCardName, randomName, Rng, ROBOT_NAMES, uniqueName } from '../src/index';
 
 describe('player names', () => {
   it('are a title and a snack, and always fit the length limit', () => {
@@ -8,6 +8,16 @@ describe('player names', () => {
       const n = randomName(rng);
       expect(n.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
       expect(NAME_TITLES.some((t) => n.startsWith(t + ' ') && NAME_SNACKS.includes(n.slice(t.length + 1)))).toBe(true);
+    }
+  });
+
+  it('for the solitaire games, a card word and a snack, which fit too and pass the name rules', () => {
+    const rng = new Rng(4);
+    for (let i = 0; i < 2000; i++) {
+      const n = randomCardName(rng);
+      expect(n.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+      expect(NAME_CARD_WORDS.some((t) => n.startsWith(t + ' ') && NAME_SNACKS.includes(n.slice(t.length + 1)))).toBe(true);
+      expect(cleanName(n)).toBe(n);
     }
   });
 
@@ -53,6 +63,12 @@ describe('player names', () => {
   it('nobody can be called the site', () => {
     for (const n of ['Games Drawer', 'ADMIN', '\u0410dmin', 'moderator']) expect(isReservedName(n), n).toBe(true);
     for (const n of ['Adam', 'Drew', 'Captain Pancake']) expect(isReservedName(n), n).toBe(false);
+  });
+
+  it('nobody can be called what the pages say in place of a name: You, Computer (review 2026-12-15)', () => {
+    // Look-alikes too: Cyrillic о, full-width letters, a zero-width space, padding, upper case.
+    for (const n of ['You', 'YOU', 'Yоu', 'Ｙｏｕ', 'Y​ou', ' you ', 'You!', 'Computer', 'COMPUTER', 'Cоmputer']) expect(isReservedName(n), n).toBe(true);
+    for (const n of ['Yolanda', 'Your Aunt', 'Yousef', 'Compton', 'Penny']) expect(isReservedName(n), n).toBe(false);
   });
 
   it('computer players get made-up robot names, never two the same at a table', () => {

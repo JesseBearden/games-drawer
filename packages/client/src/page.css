@@ -88,6 +88,17 @@ button {
   display: none !important;
 }
 
+/* Words for a screen reader only (#lobby-said): kept off the page. */
+.said-aloud {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 input {
   font: inherit;
   font-size: 17px;

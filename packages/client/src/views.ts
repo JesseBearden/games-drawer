@@ -1,4 +1,4 @@
-import type { ChatFilterMode, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, TableSetup } from '@tank/shared';
+import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
 
@@ -21,24 +21,82 @@ export interface ShellApi {
   sendGame(input: GameInput): void;
   /** At the table between games: the game picked to play next, the seats, and who's ready. */
   table(): TableSetup;
-  /** Pick the game for the whole table (Play <game>), or null: Change game, back to Game Choice. */
-  pickGame(game: GameId | null): void;
   /**
-   * The game you're looking at on Game Choice: yours alone, never sent. The shell keeps it while
-   * the page is drawn again (a reconnect), and sets it to the game just played when one ends.
+   * Pick the game for the whole table (Play <game> with everyone), with the choices on its page:
+   * it counts as your I'm ready, and everyone is brought to its page. (Null lets the pick go.)
    */
-  shownGame: GameId;
-  /** Open Game Rules (the help sheet), as the view says it (helpTitle, helpHtml) right now. */
+  pickGame(game: GameId | null, choices?: GameChoices): void;
+  /**
+   * The page you're on between games: null for the landing, or a game's own page. Yours alone,
+   * never sent. The shell keeps it while the page is drawn again (a reconnect).
+   */
+  readonly page: GameId | null;
+  /** Go to the landing (null) or a game's page: a step in the browser's history. */
+  goTo(page: GameId | null): void;
+  /**
+   * Start on a game's page, on your own (user, 2026-12-14): the game starts at once, with those
+   * choices. The table opens on the server now, if it isn't open yet.
+   */
+  start(game: GameId, choices: GameChoices): void;
+  /** Your choices on a game's page (before anyone picks it): kept while this page is open. */
+  choices(game: GameId): GameChoices;
+  setChoices(game: GameId, choices: GameChoices): void;
+  /** Start or Invite was just pressed and the table is opening on the server. */
+  readonly opening: boolean;
+  /** Open Game Rules (the help sheet), with the rules the view has (helpHtml) right now. */
   openRules(): void;
+  /**
+   * Open Jigsaw's All pictures sheet (Show more pictures, user 2026-12-15), or close it if it's
+   * open. Jigsaw's picker fills it.
+   */
+  showPictures(open: boolean): void;
   sit(seat: number): void;
+  /**
+   * Ask someone sitting at the table (their alias) to swap seats, from the page of a game played
+   * in seats (user, 2026-12-15); take your ask back; and the ask you're in now, either way (null:
+   * none). The one asked answers on a sheet of the shell's.
+   */
+  askSwap(to: string, game: GameId): void;
+  withdrawSwap(): void;
+  readonly swap: SwapAsk | null;
+  /** Open the Your name sheet (the pencil on your own tag or seat: user, 2026-12-15). */
+  rename(): void;
   /** How many play the picked game (2 to 4), for games that let the table choose. */
   setPlayers(n: number): void;
   /** Mahjong at the table: with points or not, and with points, one round or a full game. */
   setMahjongRules(rules: MjRules): void;
   /** River Game at the table: how long a timed round lasts (2, 3 or 5 minutes). */
   setRiverRules(minutes: number): void;
+  /** Spider at the table: how many suits (1, 2 or 4). */
+  setSpiderRules(suits: number): void;
+  /** A solitaire game at the table: its optional rules (Draw 1 or 3, trips through the pile, Undo). */
+  setSolRules(rules: SolRules): void;
+  /** Jigsaw at the table: the puzzle (anyone can change it while Jigsaw is picked). */
+  setPuzzle(pick: PuzzlePick): void;
+  /** Photos people at this table added for a jigsaw, and whether adding them is on. */
+  photos(): { on: boolean; photos: TablePhotoInfo[] };
+  /**
+   * The table on the server, opened now if this is a table of one (adding your own photo for a
+   * jigsaw: a photo is kept with a table). True once it's open; false if it couldn't be.
+   */
+  openTable(): Promise<boolean>;
   setReady(ready: boolean): void;
   toLobby(): void;
+  /**
+   * The game going on that you stepped out of to look at the others (the in-game menu's Switch
+   * game with friends, user 2026-12-14), or null: you're not out.
+   */
+  readonly running: GameId | null;
+  /** Back to <game>: into the running game again. */
+  backToGame(): void;
+  /** Propose <game> to everyone, with its page's choices: a vote to switch games. */
+  propose(game: GameId, choices: GameChoices): void;
+  /** A vote to switch games is running at the table: Propose is off for everyone. */
+  readonly voting: boolean;
+  /** After most wanted to keep playing: when you may propose again (performance.now()), or 0. */
+  readonly proposeAgainAt: number;
+  /** That wait is from a vote of yours that kept the game (else a proposal turned down as one too many). */
+  readonly proposeAgainKept: boolean;
   toast(text: string): void;
   /** They're still here, though they've sent nothing (the table stays open). Cheap to call often. */
   stillHere(): void;
@@ -71,16 +129,20 @@ export type SafariGesture = Event & { scale: number; clientX?: number; clientY?:
 export interface View {
   /** Phone players should hold the phone sideways for this view. */
   readonly landscape: boolean;
-  /** Shown in the menu. */
+  /** Game Rules, from the menu. */
   readonly helpHtml: string;
-  /** The help sheet's title, if not "How to play" the game on screen (Game Choice's follows the game you look at). */
-  readonly helpTitle?: string;
   onGameMessage?(m: GameServerMessage): void;
   onMembers?(members: MemberInfo[]): void;
   /** Your own mic went on or off, or couldn't. */
   onVoiceChanged?(): void;
   /** The table's pick, seats or readiness changed (between games). */
   onTable?(table: TableSetup): void;
+  /** The table's photos for a jigsaw changed (or whether adding them is on). */
+  onPhotos?(): void;
+  /** An ask to swap seats you're in began or ended (ShellApi.swap). */
+  onSwap?(): void;
+  /** The page between games changed (ShellApi.page): a link, Back, or the table moving. */
+  onPage?(): void;
   /** Aliases of people talking in voice right now. */
   onSpeaking?(aliases: Set<string>): void;
   onPong?(at: number): void;

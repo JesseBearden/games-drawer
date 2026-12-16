@@ -133,6 +133,8 @@ export class Net {
     private h: NetHandlers,
     /** Phone, tablet or computer (deviceKind.ts), for the site's counts. */
     private kind?: DeviceKind,
+    /** The name is one the page made up, not one you chose (only a new table takes it). */
+    private madeUp: () => boolean = () => false,
   ) {
     this.room = room;
     if (room.kind === 'private') this.roomCode = room.code;
@@ -166,6 +168,7 @@ export class Net {
         batch: true,
         ...(deviceId && { deviceId }),
         ...(automated() && { auto: true }),
+        ...(this.madeUp() && { madeUp: true }),
       });
     };
     const take = (msg: ServerMessage) => {
@@ -192,6 +195,9 @@ export class Net {
           // on it (after "replaced", the server would take that as the new tab leaving).
           this.ws = null;
           ws.close();
+          // Done with for good: its timers and listeners go too (nobody calls close() on a
+          // connection that never got in, and each refused try left them running).
+          this.stop();
           this.h.onFatal(msg);
           return;
         }
@@ -273,15 +279,20 @@ export class Net {
 
   close() {
     this.closedByUs = true;
-    problems.disconnected(this);
-    clearTimeout(this.retryTimer);
-    clearInterval(this.watchdog);
-    document.removeEventListener('visibilitychange', this.onVisible);
-    window.removeEventListener('online', this.onVisible);
+    this.stop();
     if (this.ws) {
       this.send({ t: 'leave' });
       this.ws.close();
     }
     this.ws = null;
+  }
+
+  /** No more tries: the retry, the watchdog and the listeners go. */
+  private stop() {
+    problems.disconnected(this);
+    clearTimeout(this.retryTimer);
+    clearInterval(this.watchdog);
+    document.removeEventListener('visibilitychange', this.onVisible);
+    window.removeEventListener('online', this.onVisible);
   }
 }

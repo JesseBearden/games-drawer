@@ -36,6 +36,14 @@ export function patchHtml(el: Element, html: string): boolean {
   return true;
 }
 
+/**
+ * Part of `el`, drawn by patchHtml, was changed by hand (one line, as a second goes): its next
+ * patchHtml compares with what's there, even if the html is the same as last time's.
+ */
+export function changedByHand(el: Element) {
+  shown.delete(el);
+}
+
 function patchChildren(parent: Element, next: ParentNode) {
   const wanted = [...next.childNodes];
   const keys = new Set(wanted.map(keyOf).filter((k) => k !== null));

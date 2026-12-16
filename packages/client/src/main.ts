@@ -22,7 +22,8 @@ import {
   maxPeople,
   normalizeRoomCode,
   roomCodeFromEntry,
-  randomName,
+  randomCardName,
+  isSolo,
   ROOM_CODE_LENGTH,
   slotOfCode,
   TABLE_MAX_PEOPLE,
@@ -31,7 +32,8 @@ import {
   type ServerMessage,
   type TableInfo,
 } from '@tank/shared';
-import { RoomApp, type EntryChoice } from './shell';
+import { localWelcome, RoomApp, type EntryChoice, type ShellHooks } from './shell';
+import { defaultChoices } from './lobby';
 import { onStaging } from './staging';
 import type { Device } from './views';
 import { Sfx } from './audio';
@@ -75,10 +77,16 @@ function store(key: string, value: string) {
 
 // ------------------------------------------------------------------ the pages
 
-/** Which page an address is: home, starting a table (maybe with a game picked), or joining one. */
-type Page = { kind: 'home' } | { kind: 'start'; game: GameId | null } | { kind: 'join'; code: string; token: string | null } | { kind: 'privacy' } | { kind: 'rules' } | { kind: 'faq' };
+/**
+ * Which page an address is (the way in, user 2026-12-14). The landing (`/`) and each game's own
+ * page (`/hearts`) are the table's pages, shown in #game from the first load: a table of one on
+ * this page until Start or Invite opens the real one (shell.ts). The rest are the way-in pages in
+ * #landing: Join a friend (`/join`, the code box), a table's invite link (`/r/CODE`), and the
+ * reading pages.
+ */
+type Route = { kind: 'table'; game: GameId | null } | { kind: 'code' } | { kind: 'join'; code: string; token: string | null } | { kind: 'privacy' } | { kind: 'rules' } | { kind: 'faq' };
 
-function pageFor(): Page {
+function routeFor(): Route {
   const path = location.pathname;
   const params = new URLSearchParams(location.search);
   // Invite links look like /r/BCDFG, with ?i=<token> when they're from someone (and maybe for someone).
@@ -88,145 +96,172 @@ function pageFor(): Page {
     const token = params.get('i');
     if (isRoomCode(code)) return { kind: 'join', code, token: isInviteToken(token) ? token : null };
   }
+  if (path === '/join') return { kind: 'code' };
   // What the site keeps, and the house rules (plain pages, linked under every way-in page).
   if (path === '/privacy') return { kind: 'privacy' };
   if (path === '/rules') return { kind: 'rules' };
   if (path === '/faq') return { kind: 'faq' };
+  // The old Start a table page (/start, /start?game=hearts) is the landing or the game's page now.
   if (path === '/start') {
     const g = params.get('game');
-    return { kind: 'start', game: isGameId(g) && isOffered(g, onStaging()) ? g : null };
+    return { kind: 'table', game: isGameId(g) && isOffered(g, onStaging()) ? g : null };
   }
-  // A game's own address (/jigsaw, /tanks…) starts a table with that game picked.
+  // A game's own address (/jigsaw, /tanks…): its page.
   const game = gameForPath(path, onStaging());
-  if (game) return { kind: 'start', game: game.id };
-  return { kind: 'home' };
+  return { kind: 'table', game: game?.id ?? null };
 }
 
-let page: Page = pageFor();
+let route: Route = routeFor();
 
+/** A table page's address as it's written: the landing's is /, a game's has its own name (/jigsaw). */
+const tablePath = (game: GameId | null) => (game ? `/${gameInfo(game).slug}` : '/');
 
-/**
- * Show the page for the address. `straight`: Start a table (or a game's own address) may start the
- * table straight away when this device knows your name. Not when the browser's Back or Forward
- * lands there, so going through history never opens a table by itself, and not when starting that
- * way has just failed.
- */
-function showPage(straight = true) {
-  page = pageFor();
-  // Old and unknown addresses settle on home; game addresses keep their name (/jigsaw).
-  if (page.kind === 'home' && location.pathname !== '/') history.replaceState(null, '', '/');
-  if (page.kind === 'start') {
-    const g = gameForPath(location.pathname, onStaging());
-    if (g && location.pathname !== `/${g.slug}`) history.replaceState(null, '', `/${g.slug}`);
+/** Show the page for the address. */
+function showRoute() {
+  route = routeFor();
+  showError(null);
+  nameEditing = false;
+  if (route.kind === 'table') {
+    // Old and unknown addresses settle on the landing; game addresses keep their name (/jigsaw).
+    const want = tablePath(route.game);
+    if (location.pathname !== want || location.search) history.replaceState(history.state, '', want);
+    if (!app) app = makeLocal(route.game);
+    else app.setPage(route.game);
+    enterGame();
+    return;
   }
-  // With a name this device already knows, there's nothing to fill in on Start a table, so it
-  // starts the table instead (user, 2026-12-05). Home stays up for the moment that takes, rather
-  // than the page flashing by. A first visit still gets the page, to type a name.
-  const name = straight && page.kind === 'start' ? knownName() : null;
-  const shown: Page['kind'] = name ? 'home' : page.kind;
-  $('page-home').hidden = shown !== 'home';
-  $('page-start').hidden = shown !== 'start';
+  const shown = route.kind;
+  $('game').hidden = true;
+  $('landing').hidden = false;
+  $('page-code').hidden = shown !== 'code';
   $('page-join').hidden = shown !== 'join';
   $('page-privacy').hidden = shown !== 'privacy';
   $('page-rules').hidden = shown !== 'rules';
   $('page-faq').hidden = shown !== 'faq';
   // (The reading pages line Games Drawer up with their column of words: entry.css.)
   $('landing').classList.toggle('entry-reading', shown === 'privacy' || shown === 'rules' || shown === 'faq');
-  showError(null);
-  nameEditing = false;
-  if (page.kind === 'home') {
-    document.title = 'Games Drawer';
-  } else if (page.kind === 'start') {
-    document.title = page.game ? `${gameInfo(page.game).name} · Games Drawer` : 'Start a table · Games Drawer';
-    renderStartDetail(page.game);
-    // The name as this device has it now: it may have been changed at a table since this page
-    // loaded, and it's the one a straight start uses.
-    suggestedName = knownName() ?? suggestedName;
-    renderName('start');
-    if (name) startStraightAway(page.game, name);
-  } else if (page.kind === 'privacy') {
-    document.title = 'Privacy · Games Drawer';
-  } else if (page.kind === 'rules') {
-    document.title = 'House rules · Games Drawer';
-  } else if (page.kind === 'faq') {
-    document.title = 'FAQ · Games Drawer';
-  } else {
+  if (shown === 'code') {
+    document.title = 'Join a friend · Games Drawer';
+    // On a computer, straight into the box; on a phone the keyboard would cover the page.
+    if (!detectDevice().touch) $('code-input').focus();
+  } else if (shown === 'privacy') document.title = 'Privacy · Games Drawer';
+  else if (shown === 'rules') document.title = 'House rules · Games Drawer';
+  else if (shown === 'faq') document.title = 'FAQ · Games Drawer';
+  else if (route.kind === 'join') {
     document.title = 'Join a table · Games Drawer';
-    void loadJoin(page);
+    void loadJoin(route);
   }
 }
 
 function navigate(path: string) {
-  // Start a table tapped again while its table is on the way (home is still showing): that
-  // table, not a second one.
+  // Join tapped again while that table is on the way: that table, not a second try.
   if (waitingToJoin && path === location.pathname + location.search) return;
   cancelJoin();
   if (path !== location.pathname + location.search) history.pushState(null, '', path);
-  showPage();
+  showRoute();
   $('landing').scrollTo(0, 0);
 }
 
-$('landing').addEventListener('click', (e) => {
-  const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
-  if (link) {
-    e.preventDefault();
-    navigate(link.dataset.nav!);
-  }
-});
+// Links between the pages (the landing's foot is in #game; the way-in pages' in #landing).
+for (const id of ['landing', 'game']) {
+  $(id).addEventListener('click', (e) => {
+    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
+    if (link) {
+      e.preventDefault();
+      navigate(link.dataset.nav!);
+    }
+  });
+}
+// Join a friend: the tab on the landing.
+$('btn-join').addEventListener('click', () => navigate('/join'));
+
+/**
+ * The browser's Back and Forward. Between the landing and a game's page, while you look around,
+ * they're ordinary steps (user, 2026-12-14). With a game on or picked, Back asks first (armBack).
+ */
 window.addEventListener('popstate', () => {
-  // leave() stepping off the table's extra step: that step's address is home's too now.
+  // Stepping off Back's extra step (stepOffBack): the address is what's on screen.
   if (leavingBack) {
     leavingBack = false;
-    history.replaceState(null, '', '/');
+    if (app && route.kind === 'table') history.replaceState(history.state, '', app.address());
     return;
   }
-  if (app && backLeaves) {
-    // An iPhone or iPad: Back has already shown the page it went to, so that's where you are.
-    leaveTable();
-    cancelJoin();
-    showPage(false);
-    return;
-  }
-  if (app) {
-    // Back took the table's extra step: ask. (Forward onto it again: the question goes away.)
+  if (app && app.held() && !$('game').hidden) {
+    // An iPhone or iPad: Back has already shown the page it went to (see armBack).
+    if (backLeaves) {
+      if (app.alone()) {
+        // On your own: your game ends and its page shows (no question); a pick goes back to the games.
+        if (app.inGame) app.endAlone();
+        else app.switchGame();
+      } else leaveFriends();
+      return;
+    }
+    // Back took the extra step: ask. (Forward onto it again: the question goes away.)
     if ((history.state as BackStep | null)?.gdTable) app.closeLeaveAsk();
+    else if (app.alone() && !app.inGame) app.switchGame();
     else app.askLeave();
     return;
   }
   cancelJoin();
-  showPage(false);
+  showRoute();
 });
+
+/** A step back to the landing, or on to a game's page (the shell's ‹ and the game tiles). */
+function goToPage(page: GameId | null) {
+  // Stepped out of a game with friends, or with a game picked for everyone, the pages take turns
+  // on the table's own step, so Back still asks before leaving the table, from any of them
+  // (DESIGN.md, Back at a table asks first).
+  if (app?.steppedOut || app?.picked) {
+    history.replaceState(history.state, '', tablePath(page));
+    app.setPage(page);
+    return;
+  }
+  if (page === null && (history.state as PageStep | null)?.gdPage) {
+    // Came here from the landing: back there (popstate shows it).
+    history.back();
+    return;
+  }
+  if (page === null) history.replaceState(null, '', '/');
+  else history.pushState({ gdPage: true } satisfies PageStep, '', tablePath(page));
+  app?.setPage(page);
+}
+/** A game's page opened from the landing (so ‹ is Back). */
+interface PageStep {
+  gdPage: true;
+}
 
 /**
  * Back at a table asks before leaving (user, 2026-12-07, from the Android test: a swipe in from a
  * phone's edge is Android's Back, easy to make by accident while dragging a puzzle piece, and it
- * took you out of the table). The table keeps one extra step in the browser's history at its own
- * address; Back uses it up, and "Leave the table?" opens (shell.ts askLeave). Staying puts the
- * step back. Called on the way in, and on the first tap after a reload put you straight back in:
- * Chrome skips a step a page added without being touched.
+ * took you out of the table). While a game is on or picked, the table keeps one extra step in the
+ * browser's history at its own address; Back uses it up, and "Leave the table?" opens (shell.ts
+ * askLeave), or on your own, "End your game?" (user, 2026-12-14). Staying puts the step back.
+ * Called as a game starts or is picked, and on the first tap after a reload put you straight
+ * back in: Chrome skips a step a page added without being touched.
  *
  * Not on an iPhone or iPad (any browser there: they're all Safari underneath). Safari slides the
  * page Back goes to into view before this page hears about it, so asking then made the table jump
  * back over it (user's iPad recording, 2026-12-08). There Back just leaves the table, and the page
- * it slid in is the one you're on (user, 2026-12-10).
+ * it slid in is the one you're on (user, 2026-12-10); on your own, it ends your game.
  */
 interface BackStep {
   gdTable: true;
 }
 const backLeaves = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-let tablePath: string | null = null;
 let leavingBack = false;
 function armBack() {
-  if (!app || !tablePath) return;
-  if (backLeaves) {
-    // Just the table's address, with no extra step.
-    if (location.pathname !== tablePath) history.replaceState(null, '', tablePath);
-    return;
-  }
+  if (!app || !app.held() || backLeaves || $('game').hidden) return;
   if ((history.state as BackStep | null)?.gdTable) return;
   // (After two Backs the address may have moved off the table: it comes back.)
-  history.replaceState(null, '', tablePath);
-  history.pushState({ gdTable: true } satisfies BackStep, '', tablePath);
+  const path = app.address();
+  history.replaceState(history.state, '', path);
+  history.pushState({ gdTable: true } satisfies BackStep, '', path);
+}
+/** The game ended (or the table went): off Back's extra step, so Back doesn't stop on it. */
+function stepOffBack() {
+  if (!(history.state as BackStep | null)?.gdTable) return;
+  leavingBack = true;
+  history.back();
 }
 document.addEventListener(
   'pointerdown',
@@ -236,37 +271,34 @@ document.addEventListener(
   true,
 );
 
-// ------------------------------------------------------------------ starting: what happens next
-
-/**
- * The game is picked at the table, together; a game's own page (/dominoes) picks it to begin with
- * and names it here. "hang&nbsp;out" is joined so a line never ends on "hang".
- */
-function renderStartDetail(game: GameId | null) {
-  $('start-detail').innerHTML = game
-    ? `A table is your own private space to invite your friends to play <b class="pc-nw">${escapeHtml(gameInfo(game).name)}</b>, hang&nbsp;out and chat.`
-    : 'A table is your own private space to invite your friends to play games, hang&nbsp;out and chat.';
-}
-
 // ------------------------------------------------------------------ your name
 
-const DICE_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><g fill="currentColor"><circle cx="8" cy="8" r="1.7"/><circle cx="16" cy="8" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8" cy="16" r="1.7"/><circle cx="16" cy="16" r="1.7"/></g></svg>';
-
 /**
- * The name remembered on this device, cleaned as starting a table would; null without one, or for
- * one cleanName turns down (as on a first visit).
+ * The name you chose, remembered on this device, cleaned as joining would; null without one, or
+ * for one cleanName turns down (as on a first visit).
  */
 function knownName(): string | null {
   return cleanName(stored(NAME_KEY) ?? '') || null;
 }
 
-/** The name we'd use: the one remembered on this device, or the one an invite was made for. */
+/**
+ * Until you choose a name, the page makes one up (the way in, user 2026-12-14), Solitaire's kind
+ * ("Ace Pancake"). It's never kept, and never reaches anyone else: the server marks it made up
+ * (no line names you, no invite can come from it, and the table can't be joined), and your own
+ * screen says "You" wherever it would show. (From 2026-12-13 a solitaire game's own address kept
+ * one as your name; now it's never kept.)
+ */
+const madeUpName = randomCardName();
+
+/** The name we'd use on the join page: the one remembered on this device, or the one an invite was made for. */
 let suggestedName: string | null = stored(NAME_KEY);
 let nameEditing = false;
 
-/** A known name shows as a line with Change; otherwise a box (with a dice for a random one). */
-function renderName(form: 'start' | 'join') {
+/**
+ * A known name shows as a line with Change; otherwise a box. (The dice beside it for a random name
+ * went, user 2026-12-15: you join as yourself. The landing's made-up names stay.)
+ */
+function renderName(form: 'join') {
   const box = document.querySelector<HTMLElement>(`[data-name-for="${form}"]`)!;
   const name = suggestedName;
   if (name && !nameEditing) {
@@ -274,34 +306,22 @@ function renderName(form: 'start' | 'join') {
     return;
   }
   box.innerHTML = `<div class="pc-field"><label for="${form}-name">Your name</label>
-    <div class="entry-row">
-      <input id="${form}-name" class="pc-input" name="name" maxlength="${MAX_NAME_LENGTH}" placeholder="First name, like Mike or Mike B" autocomplete="given-name" autocapitalize="words" spellcheck="false" value="${escapeHtml(name ?? '')}" />
-      <button type="button" class="pc-btn pc-btn-plain entry-dice" data-name-act="dice" aria-label="Pick a random name" title="Pick a random name">${DICE_SVG}</button>
-    </div></div>`;
+    <input id="${form}-name" class="pc-input" name="name" maxlength="${MAX_NAME_LENGTH}" placeholder="First name, like Penny or Penny B" autocomplete="given-name" autocapitalize="words" spellcheck="false" value="${escapeHtml(name ?? '')}" /></div>`;
 }
 
 document.addEventListener('click', (e) => {
-  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-name-act]');
+  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-name-act="change"]');
   if (!act) return;
-  const box = act.closest<HTMLElement>('[data-name-for]')!;
-  const form = box.dataset.nameFor as 'start' | 'join';
-  if (act.dataset.nameAct === 'change') {
-    nameEditing = true;
-    renderName(form);
-    const input = $<HTMLInputElement>(`${form}-name`);
-    input.focus();
-    input.select();
-  } else {
-    const input = $<HTMLInputElement>(`${form}-name`);
-    let n = randomName();
-    while (n === input.value) n = randomName();
-    input.value = n;
-    showError(null);
-  }
+  const form = 'join';
+  nameEditing = true;
+  renderName(form);
+  const input = $<HTMLInputElement>(`${form}-name`);
+  input.focus();
+  input.select();
 });
 
 /** The name to join with, or null (with the box pointed out) when there isn't one yet. */
-function chosenName(form: 'start' | 'join'): string | null {
+function chosenName(form: 'join'): string | null {
   const input = document.getElementById(`${form}-name`) as HTMLInputElement | null;
   const typed = input ? input.value : (suggestedName ?? '');
   const name = cleanName(typed);
@@ -317,7 +337,7 @@ function chosenName(form: 'start' | 'join'): string | null {
   return name;
 }
 
-// ------------------------------------------------------------------ home: a code
+// ------------------------------------------------------------------ Join a friend: a code
 
 $('code-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -327,8 +347,36 @@ $('code-form').addEventListener('submit', (e) => {
     $('code-input').focus();
     return;
   }
-  navigate(`/r/${code}`);
+  void lookUpCode(code);
 });
+
+/**
+ * A typed code is looked up before its join page opens (review 2026-12-15): one that finds no
+ * table keeps you here, the code still in its box so a letter misheard over the phone is quick to
+ * fix, with a line that says only what's known. (The server answers a wrong code and a table
+ * that's gone alike, and counts both as a wrong try, as the join page's own look does.)
+ */
+let lookingUp = false;
+async function lookUpCode(code: string) {
+  if (lookingUp) return;
+  lookingUp = true;
+  let info: TableInfo | null = null;
+  try {
+    // x-gd: it's our own page asking, as on the join page (server.ts).
+    const res = await fetch(`/api/table?${new URLSearchParams({ code, slot: slotOfCode(code) })}`, { cache: 'no-store', headers: { 'x-gd': '1' } });
+    if (res.ok) info = (await res.json()) as TableInfo;
+  } catch {
+    /* offline or an old server: the join page says what it can */
+  }
+  lookingUp = false;
+  // (Gone to another page meanwhile.)
+  if (route.kind !== 'code') return;
+  if (info && !info.ok) {
+    showError(info.reason === 'busy' ? 'Too many tries. Wait a few minutes, then try the code again.' : 'We couldn’t find a table with that code. Check the letters with whoever gave it to you.', $('code-form'));
+    return;
+  }
+  navigate(`/r/${code}`);
+}
 $('code-input').addEventListener('input', () => {
   showError(null);
   // A pasted invite link: keep just its code, so the box shows what will be joined.
@@ -338,36 +386,6 @@ $('code-input').addEventListener('input', () => {
     if (code) box.value = code;
   }
 });
-
-// ------------------------------------------------------------------ start a table
-
-$('start-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const form = $<HTMLFormElement>('start-form');
-  const name = chosenName('start');
-  if (!name) return;
-  const game = page.kind === 'start' ? page.game : null;
-  const mic = (e as SubmitEvent).submitter?.getAttribute('value') !== 'off';
-  start(game ? { kind: 'create-private', game } : { kind: 'create-private' }, { mic, name }, form);
-});
-
-/**
- * Start a table without the Start a table page, as "Start with mic off" would: the name this device
- * knows, and the mic off (it's one tap away at the table). "Setting up your table…" shows under home.
- */
-function startStraightAway(game: GameId | null, name: string) {
-  start(game ? { kind: 'create-private', game } : { kind: 'create-private' }, { mic: false, name, straight: true }, $('page-home'));
-}
-
-/**
- * Starting straight away didn't work (the server is full, no internet…): the Start a table page
- * after all, with the reason under its buttons as usual, to try again from.
- */
-function showStartPage() {
-  if (page.kind !== 'start') return;
-  showPage(false);
-  errorAnchor = $('start-form');
-}
 
 // ------------------------------------------------------------------ join a table
 
@@ -379,37 +397,42 @@ const namesHtml = (people: string[]) => {
 };
 
 /** How each game reads in "Join Jesse for …". */
-const GAME_PHRASE: Record<GameId, string> = { jigsaw: 'a puzzle', dominoes: 'Dominoes', hearts: 'Hearts', spades: 'Spades', threethirteen: 'Three Thirteen', mahjong: 'Mahjong', tanks: 'Tanks', river: 'River Game' };
+const GAME_PHRASE: Record<GameId, string> = { jigsaw: 'a puzzle', dominoes: 'Dominoes', hearts: 'Hearts', spades: 'Spades', threethirteen: 'Three Thirteen', mahjong: 'Mahjong', tanks: 'Tanks', river: 'River Game', klondike: 'Solitaire', spider: 'Spider', freecell: 'FreeCell', pyramid: 'Pyramid' };
 
 /** The join page re-checks who's there this often, so someone arriving or leaving shows before you join. */
 const JOIN_REFRESH_MS = 8000;
 /** Sooner while you're still at the table from a tab you've just closed: you're let back in once it's noticed. */
 const JOIN_REFRESH_HERE_MS = 2500;
 let joinTimer = 0;
+/**
+ * The table this join page has seen open (its code), so a look that then finds nothing can say it
+ * has closed: the server's answer is the same for a code that was never a table's.
+ */
+let seenOpen: string | null = null;
 
 /**
- * A table you can't join (closed, full, too many tries): no join buttons, and Back to home is
- * the page's one main button. (Not a page to optimise: it's rare.)
+ * A table you can't join (closed, full, too many tries): no join buttons, and See the games is
+ * the page's one main button. It's only there then (user, 2026-12-15): a table you can join has
+ * Games Drawer at the top to go back. (Not a page to optimise: it's rare.)
  */
 function setJoinClosed(closed: boolean) {
-  // With no form under it, the message is centred like home's (left-aligned, it looked lopsided).
+  // (With no form under it, the page is just the message: entry.css.)
   $('page-join').classList.toggle('is-closed', closed);
   // The page itself says what's wrong: no second, red note saying it again.
   if (closed) showError(null);
-  const home = $('join-home');
-  home.classList.toggle('pc-btn-main', closed);
-  home.classList.toggle('pc-btn-big', closed);
-  home.classList.toggle('pc-btn-wide', closed);
-  home.classList.toggle('pc-btn-plain', !closed);
+  $('join-home').hidden = !closed;
+  // What the site is goes with the form: a table you can't join is just the message.
+  $('join-about').hidden = closed;
 }
 
 /** Open the join page: reset it, then look the table up. */
-function loadJoin(p: Extract<Page, { kind: 'join' }>) {
+function loadJoin(p: Extract<Route, { kind: 'join' }>) {
   $('join-title').textContent = 'Join the table';
   $('join-detail').textContent = '';
   $('join-form').hidden = false;
   setJoinClosed(false);
   renderName('join');
+  seenOpen = null;
   return refreshJoin(p, true);
 }
 
@@ -417,7 +440,7 @@ function loadJoin(p: Extract<Page, { kind: 'join' }>) {
  * Look the table up (who's there, what they're playing, who invited you) and fill in the page.
  * Everyone at the table is named before you join, so you can choose not to.
  */
-async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
+async function refreshJoin(p: Extract<Route, { kind: 'join' }>, first = false) {
   clearTimeout(joinTimer);
   const title = $('join-title');
   const detail = $('join-detail');
@@ -436,7 +459,7 @@ async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
     /* offline or an old server: the page still works, just without names */
   }
   // The address may have changed (or you joined) while we waited.
-  const stillHere = () => !app && page.kind === 'join' && page.code === p.code;
+  const stillHere = () => route.kind === 'join' && route.code === p.code && !$('landing').hidden;
   if (!stillHere()) return;
   const again = (ms = JOIN_REFRESH_MS) => {
     joinTimer = window.setTimeout(() => {
@@ -455,12 +478,18 @@ async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
     if (info.reason === 'busy') {
       title.textContent = 'Too many tries';
       detail.textContent = 'Wait a few minutes, then try the code again.';
-    } else {
+    } else if (seenOpen === p.code) {
+      // It was open a moment ago, on this page: it has closed.
       title.textContent = 'This table has closed';
-      detail.textContent = 'Ask whoever invited you for a new link, or start your own table.';
+      detail.textContent = 'Ask whoever invited you for a new link. Until then, the games are here to play on your own.';
+    } else {
+      // Nothing found: a table that has gone, or a link with a letter wrong. Only what's known.
+      title.textContent = 'We couldn’t find this table';
+      detail.textContent = 'It may have closed. Ask whoever invited you for a new link. Until then, the games are here to play on your own.';
     }
     return;
   }
+  seenOpen = p.code;
   const who = namesHtml(info.people);
   // A seat you left here (this device's): joining gives it back, full table or not.
   const back = info.back ?? null;
@@ -481,7 +510,7 @@ async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
     const forGame = info.game && info.people.length + info.away.length < TABLE_MAX_PEOPLE;
     detail.innerHTML = forGame
       ? `${who} ${info.people.length === 1 ? 'is' : 'are'} playing ${GAME_PHRASE[info.game!]}, which is for up to ${maxPeople(info.game!)}. You can join when they’re back at the table, or doing a puzzle: this page lets you in once there’s room.`
-      : `${who || 'Six people'} ${info.people.length === 1 ? 'is' : 'are'} already playing. Ask them to make room, or start your own table.`;
+      : `${who || 'Six people'} ${info.people.length === 1 ? 'is' : 'are'} already playing. Ask them to make room, or play a game on your own until then.`;
     again();
     return;
   }
@@ -522,11 +551,11 @@ async function refreshJoin(p: Extract<Page, { kind: 'join' }>, first = false) {
 
 $('join-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (page.kind !== 'join') return;
+  if (route.kind !== 'join') return;
   const name = chosenName('join');
   if (!name) return;
   const mic = (e as SubmitEvent).submitter?.getAttribute('value') !== 'off';
-  start({ kind: 'private', code: page.code }, { mic, name }, $('join-form'));
+  connect({ kind: 'private', code: route.code }, { mic }, 'join', $('join-form'));
 });
 
 // ------------------------------------------------------------------ notices
@@ -540,7 +569,7 @@ let pendingTimer = 0;
 
 function placeNotice(text: string, kind: 'error' | 'pending', anchor?: HTMLElement) {
   const el = $('landing-error');
-  const at = anchor ?? errorAnchor ?? $(`page-${page.kind}`);
+  const at = anchor ?? errorAnchor ?? document.getElementById(`page-${route.kind}`) ?? $('page-code');
   if (el.previousElementSibling !== at) at.after(el);
   el.classList.toggle('pending', kind === 'pending');
   el.classList.remove('retrying');
@@ -572,19 +601,24 @@ function setBusy(busy: boolean) {
 
 // ------------------------------------------------------------------ playing
 
+/** The table on screen: a table of one on this page, or the real one (shell.ts). */
 let app: RoomApp | null = null;
+/** The real table's connection, once it's open. */
 let net: Net | null = null;
-/** Who we're waiting to be let in as: set from a tap on Join or Start until it works out or doesn't. */
+/** A connection on its way: joining from an invite page, opening on Start or Invite, or coming back after a reload. */
+let pending: Net | null = null;
+/** `pending` is opening the table on screen (Start, Invite, a reload), which waits for it. */
+let pendingAttach = false;
+/** Who we're waiting to be let in as, from a join page: set from a tap on Join until it works out or doesn't. */
 let waitingToJoin: EntryChoice | null = null;
 
-/** Going to another page (Back to home, the browser's Back) while joining: that cancels it. */
+/** Going to another page (Games Drawer at the top, the browser's Back) while joining: that cancels it. */
 function cancelJoin() {
   if (!waitingToJoin) return;
-  net?.close();
-  net = null;
+  pending?.close();
+  pending = null;
   dropEntry(waitingToJoin);
   waitingToJoin = null;
-  setActive(null);
   setBusy(false);
 }
 
@@ -631,11 +665,57 @@ function tapAudioContext(): AudioContext | null {
   }
 }
 
+/** What the shell asks of this page (shell.ts ShellHooks). */
+const hooks: ShellHooks = {
+  open: (start) => connect(start ? { kind: 'create-private', game: start.game, start: start.choices } : { kind: 'create-private' }, { mic: false, game: start?.game ?? null }, 'attach'),
+  leave: () => leaveFriends(),
+  goTo: (page) => goToPage(page),
+  address: (path) => history.replaceState(history.state, '', path),
+  held: (held) => (held ? armBack() : stepOffBack()),
+  madeUp: () => !knownName(),
+};
+
+/** How you're at a table of one: no mic, nothing to keep. */
+const quietEntry = (): EntryChoice => ({ mic: false, muted: false, mutedPeople: [], keep: () => {}, resumed: false, micStream: null, audioCtx: null });
+
+/** A table of one on this page, at the landing or a game's page: nothing is sent until Start or Invite. */
+function makeLocal(page: GameId | null): RoomApp {
+  const a = new RoomApp(localWelcome(knownName() ?? madeUpName), null, sfx, detectDevice(), hooks, pads, quietEntry(), page);
+  a.onStay = armBack;
+  if (import.meta.env.DEV) (window as unknown as { __tank: RoomApp }).__tank = a;
+  return a;
+}
+
 /**
- * Join or open a table. `from` is what was tapped: if it doesn't work out, the reason shows there.
- * `straight`: started without the Start a table page, which then shows if it doesn't work out.
+ * The real table is gone (you left your friends, or it closed): back to a table of one, at `page`,
+ * with `why` said if there's a reason to. On your own, a table closing (idle) says nothing: you
+ * carry on as before (user, 2026-12-14).
  */
-async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; name: string; resumed?: boolean; straight?: boolean }, from?: HTMLElement) {
+function goLocal(page: GameId | null, why: string | null = null) {
+  setActive(null);
+  net?.close();
+  net = null;
+  const onBackStep = !!(history.state as BackStep | null)?.gdTable;
+  app?.dispose();
+  app = makeLocal(page);
+  if (route.kind === 'table') {
+    history.replaceState(onBackStep ? history.state : null, '', app.address());
+    if (onBackStep) stepOffBack();
+  }
+  if (why) app.toast(why);
+}
+
+/** Leave table (asked first): back to the landing, on your own ("Leaving friends takes you to the landing"). */
+function leaveFriends() {
+  goLocal(null);
+}
+
+/**
+ * Join a table (`how` 'join', from its invite page; `from` is what was tapped, where a reason it
+ * didn't work shows), or open one for the table of one on screen ('attach': Start, Invite, or
+ * coming back after a reload, `resumed`).
+ */
+function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; resumed?: boolean; game?: GameId | null }, how: 'join' | 'attach', from?: HTMLElement) {
   // Called from a button tap, so sound is allowed to start (required on iPhone).
   sfx.unlock();
   let table: RoomRequest | null = null;
@@ -650,66 +730,120 @@ async function start(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean;
     resumed: !!opts.resumed,
     micStream: opts.mic && !opts.resumed ? requestMic() : null,
     audioCtx: opts.mic ? tapAudioContext() : null,
-    game: room.kind === 'create-private' ? (room.game ?? null) : null,
+    game: opts.game ?? null,
   };
-  errorAnchor = from ?? null;
-  showPending(room.kind === 'private' ? 'Joining the table…' : 'Setting up your table…');
-  setBusy(true);
-  waitingToJoin = entry;
+  if (how === 'join') {
+    errorAnchor = from ?? null;
+    showPending('Joining the table…');
+    setBusy(true);
+    waitingToJoin = entry;
+  }
   const device = detectDevice();
-  net?.close();
-  const thisNet = new Net(room, () => stored(NAME_KEY) || opts.name, device.touch ? 'phone' : 'desktop', {
-    onMessage: (msg: ServerMessage) => {
-      if (msg.t === 'welcome' && !app) {
-        waitingToJoin = null;
-        table = { kind: 'private', code: msg.room.code };
-        setActive({ room: table, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople });
-        enterGame();
-        app = new RoomApp(msg, thisNet, sfx, device, leave, pads, entry);
-        tablePath = `/r/${msg.room.code}`;
-        app.onStay = armBack;
-        armBack();
-        if (import.meta.env.DEV) (window as unknown as { __tank: RoomApp }).__tank = app;
-        return;
-      }
-      app?.onMessage(msg);
-    },
-    onFatal: (err) => {
-      if (err.code === 'version' && reloadForUpdate()) return;
-      waitingToJoin = null;
-      const wasIn = !!app;
-      if (app) leave();
-      dropEntry(entry);
-      setActive(null);
-      setBusy(false);
-      const why = inTableWords(err.message);
-      // Not getting in from a table's join page (it has closed, filled up, too many tries): look
-      // again. If the page now says why itself ("This table has closed"), a red note saying it
-      // twice is noise.
-      if (!wasIn && page.kind === 'join') {
-        void refreshJoin(page).then(() => {
-          if (!$('page-join').classList.contains('is-closed')) showError(why);
-        });
-        return;
-      }
-      if (!wasIn && opts.straight) showStartPage();
-      showError(why);
-    },
-    onReconnecting: () => {
-      if (app) app.showReconnecting();
-      else {
-        waitingToJoin = null;
+  // Joining another table while this one's own was opening (or coming back): it stops waiting,
+  // so Start and Invite work again if the join doesn't.
+  if (pending && pendingAttach) app?.openFailed(null);
+  pending?.close();
+  let toldFailed = false;
+  const thisNet = new Net(
+    room,
+    () => knownName() ?? madeUpName,
+    device.touch ? 'phone' : 'desktop',
+    {
+      onMessage: (msg: ServerMessage) => {
+        if (msg.t === 'welcome' && thisNet !== net) {
+          if (pending === thisNet) pending = null;
+          waitingToJoin = null;
+          table = { kind: 'private', code: msg.room.code };
+          setActive({ room: table, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople });
+          if (how === 'attach' && app && !app.attached) {
+            // Start or Invite (or a reload): the table on screen becomes the real one, as it is.
+            net = thisNet;
+            app.attach(msg, thisNet, entry);
+          } else {
+            // In from an invite page: this table takes the place of whatever was on screen.
+            const old = net;
+            app?.dispose();
+            old?.close();
+            net = thisNet;
+            app = new RoomApp(msg, thisNet, sfx, device, hooks, pads, entry, null);
+            app.onStay = armBack;
+            if (import.meta.env.DEV) (window as unknown as { __tank: RoomApp }).__tank = app;
+            route = { kind: 'table', game: app.pageNow() };
+            history.replaceState(null, '', app.address());
+            enterGame();
+          }
+          armBack();
+          return;
+        }
+        if (thisNet === net) app?.onMessage(msg);
+      },
+      onFatal: (err) => {
+        if (err.code === 'version' && reloadForUpdate()) return;
+        const why = inTableWords(err.message);
+        if (thisNet !== net) {
+          // Never got in.
+          if (pending === thisNet) pending = null;
+          dropEntry(entry);
+          if (how === 'attach') {
+            // A reload that couldn't go back: on your own, quietly if the table has closed, and
+            // saying why if it's anything else (full, too many tries).
+            if (opts.resumed) {
+              setActive(null);
+              app?.reconnectFailed(err.code === 'not-found' || err.code === 'room-closed' ? null : why);
+            } else app?.openFailed(why);
+            return;
+          }
+          waitingToJoin = null;
+          setBusy(false);
+          // Not getting in from a table's join page (it has closed, filled up, too many tries): look
+          // again. If the page now says why itself ("This table has closed"), a red note saying it
+          // twice is noise.
+          if (route.kind === 'join') {
+            void refreshJoin(route).then(() => {
+              if (!$('page-join').classList.contains('is-closed')) showError(why);
+            });
+            return;
+          }
+          showError(why);
+          return;
+        }
+        // Was in. On your own a table closing says nothing, and you stay where you were; leaving
+        // friends goes to the landing, with the reason.
+        const alone = !app || app.alone();
+        goLocal(alone ? (app?.pageNow() ?? null) : null, alone && err.code === 'room-closed' ? null : why);
+      },
+      onReconnecting: () => {
+        if (thisNet === net) {
+          app?.showReconnecting();
+          return;
+        }
+        // Sent the next time this browser gets to a table (once for each try at getting in).
+        if (!toldFailed) problems.report('connect-failed', { game: entry.game ?? null });
+        toldFailed = true;
+        // Coming back after a reload (or a phone dropping the page) is a reconnect, as at the
+        // table: "Reconnecting…" stays up, and it keeps trying (the table keeps your seat a
+        // while) until it's back, or the table says it has gone (onFatal). A weak signal on the
+        // first try mustn't drop you from your table without a word (review 2026-12-15).
+        if (how === 'attach' && opts.resumed) return;
+        // Couldn't get in at all.
         thisNet.close();
+        if (pending === thisNet) pending = null;
         dropEntry(entry);
+        const why = "Couldn't reach Games Drawer. Check your internet connection and try again.";
+        if (how === 'attach') {
+          app?.openFailed(why);
+          return;
+        }
+        waitingToJoin = null;
         setBusy(false);
-        if (opts.straight) showStartPage();
-        showError("Couldn't reach Games Drawer. Check your internet connection and try again.");
-        // Sent the next time this browser gets to a table.
-        problems.report('connect-failed', { game: entry.game });
-      }
+        showError(why);
+      },
     },
-  }, deviceKind());
-  net = thisNet;
+    deviceKind(),
+    () => !knownName(),
+  );
+  pending = thisNet;
+  pendingAttach = how === 'attach';
   thisNet.connect();
 }
 
@@ -727,7 +861,7 @@ function dropEntry(entry: EntryChoice) {
  */
 const pads = new Gamepads({
   press: (p) => {
-    if (app) return app.onPad(p);
+    if (app && !$('game').hidden) return app.onPad(p);
     const landing = $('landing');
     const b = p.button;
     if (b === 'up' || b === 'down' || b === 'left' || b === 'right') moveFocus(landing, b);
@@ -735,7 +869,7 @@ const pads = new Gamepads({
       const el = document.activeElement as HTMLElement | null;
       if (el && el !== document.body && landing.contains(el)) el.click();
       else moveFocus(landing, 'down');
-    } else if (b === 'b' && page.kind !== 'home') navigate('/');
+    } else if (b === 'b') navigate('/');
   },
   release: (b) => app?.onPadRelease(b),
   connected: () => app?.toast('Controller connected. Menu opens the menu; the d-pad and A get around.'),
@@ -772,47 +906,39 @@ window.addEventListener('resize', unscrollSoon);
 document.addEventListener('focusout', () => window.setTimeout(unscrollSoon, 150));
 window.visualViewport?.addEventListener('resize', unscrollSoon);
 
-showPage();
+// Back at the table this tab was at (a reload), from the landing, a game's page or its own
+// invite link: the page shows at once, with "Reconnecting…" over it until the table is back.
+// Anywhere else (another table's link, the reading pages) the old table is forgotten.
 const resume = getActive();
-if (resume && resume.room.kind === 'private') {
-  if (resumesTable(page, resume.room.code)) start(resume.room, { ...resume, name: stored(NAME_KEY) || randomName(), resumed: true });
-  else setActive(null);
+if (resume && resume.room.kind === 'private' && resumesTable(route, resume.room.code)) {
+  if (route.kind === 'join') history.replaceState(null, '', '/');
+  showRoute();
+  // (Start, Invite and adding a photo wait for it, rather than opening a second table.)
+  (app as RoomApp | null)?.resuming();
+  connect(resume.room, { ...resume, resumed: true }, 'attach');
+} else {
+  if (resume) setActive(null);
+  showRoute();
+  // The solitaire games' own addresses deal you straight in (user, 2026-12-13; kept on
+  // 2026-12-14: "I'd like the solitaire games to go straight into the game still"), with a
+  // made-up name and Spider at 1 suit. Only for an address typed or followed: going through the
+  // browser's history never opens a table by itself. (Their tiles on the landing open their page,
+  // with Start, like every game's.)
+  if (route.kind === 'table' && route.game && isSolo(route.game) && !cameThroughHistory()) (app as RoomApp | null)?.start(route.game, defaultChoices(route.game));
+}
+
+/** This page was loaded by the browser's Back or Forward. */
+function cameThroughHistory(): boolean {
+  const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  return nav?.type === 'back_forward';
 }
 
 function enterGame() {
   showError(null);
-  // Let go of the button that was pressed ("Start with mic on"): it's hidden now, and a
+  // Let go of the button that was pressed ("Join with mic on"): it's hidden now, and a
   // controller's next press should go to the game, not to wherever focus would move from there.
-  (document.activeElement as HTMLElement | null)?.blur?.();
+  if ($('landing').contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.();
   $('landing').hidden = true;
   $('game').hidden = false;
   setBusy(false);
-}
-
-/** Leave the table and go home. */
-function leave() {
-  leaveTable();
-  const onBackStep = !!(history.state as BackStep | null)?.gdTable;
-  history.replaceState(null, '', '/');
-  showPage();
-  // Step off the table's extra step too, so Back from home doesn't land on the table's address.
-  if (onBackStep) {
-    leavingBack = true;
-    history.back();
-  }
-}
-
-/** Leave the table, with the way-in pages showing again (which one is up to the caller). */
-function leaveTable() {
-  setActive(null);
-  // Whatever is said next ("This table closed…") goes on the page being shown, not under the
-  // button that got you in: that page is hidden now, and the reason would be hidden with it.
-  errorAnchor = null;
-  app?.dispose();
-  app = null;
-  net?.close();
-  net = null;
-  $('game').hidden = true;
-  $('landing').hidden = false;
-  tablePath = null;
 }

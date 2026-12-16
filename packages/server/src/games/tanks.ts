@@ -17,7 +17,7 @@ import {
   type TankInfo,
   type GameInput,
 } from '@tank/shared';
-import { leftLongAgo, type GameHost, type Member, type Outgoing, type ServerGame } from './types';
+import { botPlays, leftLongAgo, type GameHost, type Member, type Outgoing, type ServerGame } from './types';
 
 /** A player may ask for a fresh snapshot at most this often. */
 const RESYNC_COOLDOWN_MS = 2000;
@@ -180,6 +180,15 @@ export class TanksGame implements ServerGame {
    */
   seatWatchers() {
     const now = this.host.now();
+    // Stepped out to look at the other games (Switch game with friends): a computer drives their
+    // tank from BOT_TAKEOVER_MS on, as one plays a card game's turns (types.ts botPlays), and
+    // hands it back once they're back in. (A dropped connection hands it over at once: disconnect.)
+    for (const [session, id] of this.seats) {
+      const m = this.host.member(session);
+      const t = this.world.tanks.get(id);
+      const want = m && botPlays(m, now) ? 'bot' : 'human';
+      if (m?.conn && t && t.controller !== want) this.world.setController(id, want);
+    }
     for (const m of this.host.members()) {
       if (!m.conn || this.seats.has(m.session)) continue;
       const full = !this.unreservedBots().length && this.world.tanks.size >= this.world.cfg.maxTanksPerRoom;

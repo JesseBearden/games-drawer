@@ -152,18 +152,29 @@
   transform: translate(-50%, -50%);
   text-align: center;
   pointer-events: none;
-  white-space: nowrap;
+  /* One line; a name too long for the window takes two, evened out, rather than running off it. */
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-wrap: balance;
 }
 
-/* "Liz wins!": big ink letters with a paper edge. */
+/* "Liz wins!": big ink letters on a plate of paper laid on the battlefield, as the status line
+   is, so they read over sky and ground alike. (It was a paper glow round the letters, and the
+   felt has no glows: review 2026-12-15, Claude's call.) Heading: 40 on a large layout, 28 on a
+   phone (user, 2026-12-15, agreed from Claude's recommendation; it grew with the window to 60,
+   past the five sizes). */
 #game .banner {
-  font: 800 clamp(30px, 6vw, 60px) / 1.1 var(--font);
+  padding: 0.18em 0.6em 0.24em;
+  border-radius: var(--corner-l);
+  font: 800 2.5rem / 1.1 var(--font);
   letter-spacing: -0.03em;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--laid);
   color: var(--ink);
-  text-shadow:
-    0 0 6px var(--paper),
-    0 0 2px var(--paper),
-    0 3px 10px rgb(var(--shade) / 0.25);
+}
+#game:is(.phone, .compact) .banner {
+  font-size: var(--type-head);
 }
 
 .status {
@@ -444,7 +455,8 @@
 
 /* Tanks on a sideways phone: one slim row across the top (user, 2026-11-23). The tabs are a
    fifth shorter; the lives tag (hearts, then level and knock-outs on the same line) sits beside
-   the mic tab, and the wind beside Messages and the menu, over the controls it matters to. The
+   the mic tab, and the wind beside Invite, Messages and the menu (Invite since 2026-12-15), over
+   the controls it matters to. The
    battlefield is framed below the row (tankView.stripInset). (Sideways: short and wider than
    tall, as at the top of this file.) */
 @media (max-height: 500px) and (orientation: landscape) {
@@ -482,7 +494,7 @@
   }
   #game:is(.phone, .compact) .tank-view .wind {
     left: auto;
-    right: calc(10px + var(--safe-r) + 64px + 8px + 64px + 8px);
+    right: calc(10px + var(--safe-r) + var(--tabs-right-w) + 8px);
     transform: none;
     padding: 0 10px 0 6px;
     font-size: 1rem;
@@ -520,7 +532,7 @@
      before when it's gone. */
   #game:is(.phone, .compact) .tank-view .status.note {
     left: calc(10px + var(--safe-l) + var(--mic-w, 150px) + 8px);
-    right: calc(10px + var(--safe-r) + 64px + 8px + 64px + 8px);
+    right: calc(10px + var(--safe-r) + var(--tabs-right-w) + 8px);
     width: auto;
     max-width: none;
     transform: none;

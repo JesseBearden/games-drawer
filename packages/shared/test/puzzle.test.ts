@@ -16,6 +16,12 @@ import {
   PUZZLE_IMAGES,
   TAB_REACH,
   tabCurve,
+  parseClientMessage,
+  parseGameChoices,
+  parsePuzzlePick,
+  SURPRISE_IMAGE,
+  surpriseMaxPieces,
+  surprisePictures,
 } from '../src';
 
 describe('puzzle pictures', () => {
@@ -68,6 +74,27 @@ describe('how many pieces a picture offers', () => {
         expect(piecesFit(img.width, img.height, n)).toBe(true);
       }
     }
+  });
+});
+
+describe('Surprise me', () => {
+  it('picks from the site’s pictures that offer the pieces asked for, and offers as many as the biggest', () => {
+    expect(surpriseMaxPieces()).toBe(500);
+    for (const n of PIECE_COUNTS) {
+      const fits = surprisePictures(n);
+      expect(fits.length, `${n}`).toBeGreaterThan(0);
+      for (const img of fits) expect(maxPieces(img.width, img.height), `${img.id} ${n}`).toBeGreaterThanOrEqual(n);
+      expect(fits.length).toBe(PUZZLE_IMAGES.filter((img) => maxPieces(img.width, img.height) >= n).length);
+    }
+    // Noodle (763 x 521) is too small for 250.
+    expect(surprisePictures(250).map((i) => i.id)).not.toContain('noodle');
+    expect(surprisePictures(100).map((i) => i.id)).toContain('noodle');
+  });
+
+  it('is a pick like a picture: any size from the list, never a saved puzzle', () => {
+    expect(parsePuzzlePick({ image: SURPRISE_IMAGE, pieces: 250 })).toEqual({ image: SURPRISE_IMAGE, pieces: 250 });
+    expect(parsePuzzlePick({ image: SURPRISE_IMAGE, pieces: 77 })).toBeNull();
+    expect(puzzleImage(SURPRISE_IMAGE)).toBeUndefined();
   });
 });
 
@@ -192,11 +219,32 @@ describe('jigsaw bits and pieces', () => {
   });
 
   it('turns away bad puzzle messages', () => {
-    expect(parseGameInput({ t: 'pz-new', image: 'dog', pieces: 100 })).toEqual({ t: 'pz-new', image: 'dog', pieces: 100 });
-    expect(parseGameInput({ t: 'pz-new', image: 'dog', pieces: '100' })).toBeNull();
-    expect(parseGameInput({ t: 'pz-resume', id: '../secrets' })).toBeNull();
-    expect(parseGameInput({ t: 'pz-saves', ids: Array(41).fill('abcdefgh01234567') })).toBeNull();
+    // (A puzzle is picked on Jigsaw's page now, not in the game: those messages are gone.)
+    expect(parseGameInput({ t: 'pz-new', image: 'dog', pieces: 100 })).toBeNull();
+    expect(parseGameInput({ t: 'pz-resume', id: 'abcdefgh01234567' })).toBeNull();
+    expect(parseGameInput({ t: 'pz-saves', ids: ['abcdefgh01234567'] })).toBeNull();
+    expect(parseGameInput({ t: 'pz-setup' })).toEqual({ t: 'pz-setup' });
     expect(parseGameInput({ t: 'pz-drag', x: Infinity, y: 0 })).toBeNull();
     expect(parseGameInput({ t: 'pz-grab', piece: -1 })).toBeNull();
+  });
+});
+
+describe('Jigsaw’s puzzle, as a page picks it', () => {
+  it('a picture at one of the sizes, or a saved puzzle with its own', () => {
+    expect(parsePuzzlePick({ image: 'dog', pieces: 100 })).toEqual({ image: 'dog', pieces: 100 });
+    expect(parsePuzzlePick({ image: 'dog', pieces: 99 })).toBeNull();
+    expect(parsePuzzlePick({ image: 'dog', pieces: 100, progress: 0.5 })).toBeNull();
+    expect(parsePuzzlePick({ image: '', pieces: 100 })).toBeNull();
+    expect(parsePuzzlePick({ image: 'x'.repeat(41), pieces: 100 })).toBeNull();
+    expect(parsePuzzlePick({ image: 'dog', pieces: 99, resume: 'abcdefgh12345678', progress: 0.4 })).toEqual({ image: 'dog', pieces: 99, resume: 'abcdefgh12345678', progress: 0.4 });
+    expect(parsePuzzlePick({ image: 'dog', pieces: 99, resume: 'nope' })).toBeNull();
+    expect(parsePuzzlePick({ image: 'dog', pieces: 99, resume: 'abcdefgh12345678', progress: 2 })).toBeNull();
+    expect(parsePuzzlePick('dog')).toBeNull();
+  });
+  it('comes with the choices, and as its own message', () => {
+    expect(parseGameChoices({ jigsaw: { image: 'dog', pieces: 50 } })).toEqual({ jigsaw: { image: 'dog', pieces: 50 } });
+    expect(parseGameChoices({ jigsaw: { image: 'dog', pieces: 51 } })).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ t: 'puzzle', pick: { image: 'dog', pieces: 20 } }))).toEqual({ t: 'puzzle', pick: { image: 'dog', pieces: 20 } });
+    expect(parseClientMessage(JSON.stringify({ t: 'puzzle', pick: { image: 'dog' } }))).toBeNull();
   });
 });
