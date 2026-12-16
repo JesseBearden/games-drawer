@@ -244,11 +244,12 @@ body.pad-mode #game .card.pad-cursor {
    four players show above its button), so its heading keeps to the room between them and takes
    a second line when it's too long for it (user, 2026-12-05: two winners' names ran under the
    tabs). The sheet is centred on the screen, so the heading is too, with the same room either
-   side: what the tab reaching further in leaves. A name in it never wraps (cards.css). */
+   side: what the tab reaching further in leaves. A name in it never wraps (cards.css). (The band
+   of paper it lies on still runs edge to edge: the room comes from the band's padding. 50% is
+   half the sheet's inside, and the band is that and --band-x each side.) */
 @media (max-height: 500px) and (orientation: landscape) {
-  #game:is(.phone, .compact) .ht-panel h2 {
-    max-width: calc(100vw - 2 * max(var(--tabs-l), var(--tabs-r)));
-    margin-inline: auto;
+  #game:is(.phone, .compact) .ht-panel > h2:first-child {
+    padding-inline: max(var(--band-x), calc(50% + var(--band-x) - 50vw + max(var(--tabs-l), var(--tabs-r))));
     text-wrap: balance;
   }
 }
@@ -351,8 +352,14 @@ body.pad-mode #game .card.pad-cursor {
   z-index: 2;
   margin: 14px -20px 0;
   padding: 10px 20px 20px;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
+}
+/* Its title on the band of paper across the top (felt.css), out to the sheet's edges. */
+#game .ht-panel > h2:first-child {
+  --band-x: 20px;
+  margin: -20px calc(-1 * var(--band-x)) 10px;
+  padding: 14px var(--band-x);
 }
 #game .ht-panel .actions:empty {
   position: static;
@@ -394,6 +401,12 @@ body.pad-mode #game .card.pad-cursor {
   #game .ht-panel h2 {
     font-size: var(--type-sub);
     margin-bottom: 4px;
+  }
+  #game .ht-panel > h2:first-child {
+    --band-x: 16px;
+    margin-top: -12px;
+    margin-bottom: 6px;
+    padding-block: 8px;
   }
   #game .ht-panel .actions {
     flex-direction: row;

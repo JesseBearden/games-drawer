@@ -345,12 +345,11 @@ body {
 
 /* Felt that moves with the words (background-attachment: local, above and in entry.css) isn't
    painted under a styled bar in Chrome: the dimmed table, or the page's navy, showed through. So
-   the bar on these lies on a strip of their own felt (paper; linen on the pages), cut to their
-   round corners. (Your table looked the same either way: the game screen behind it is paper too.) */
+   the bar on these lies on a strip of their own felt (linen, as the sheets and the pages), cut to
+   their round corners. (Your table looked the same either way: the game screen behind it is paper
+   too.) */
 #game .ht-panel,
-#game .sheet:not(.has-top) {
-  --scroll-strip: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-}
+#game .sheet:not(.has-top),
 #game .lobby-view,
 .entry.pc-page {
   --scroll-strip: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
@@ -912,13 +911,26 @@ body {
 
 /* ------------------------------------------------------------------ sheets */
 
-/* A panel that pops up over everything (menus, invites): cream felt, held above the page. */
+/* A panel that pops up over everything (menus, invites, scores): linen felt, held above the page,
+   its title on a band of paper across its top (user, 2026-12-15: "The other dialogs should follow
+   the paper over linen look of this going forward", then, from pictures, "Lets go with B"). It
+   was paper all over. A sheet with a header (the menu, Game Rules) has its own paper strip
+   (table.css); each other kind places the band in its own padding (table.css, cards.css,
+   cardTable.css, solitaire.css, river.css). */
 .pc-sheet {
   border-radius: 18px;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-3);
   color: var(--ink);
+}
+:is(.sheet:not(.has-top), .ht-panel, .sp-bid, .sol-sheet, .rv-results-card) > h2:first-child {
+  position: relative;
+  z-index: 1;
+  border-radius: 18px 18px 0 0;
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
 }
 
 /* ------------------------------------------------------------------ any felt on any piece */

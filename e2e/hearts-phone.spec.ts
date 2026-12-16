@@ -81,9 +81,18 @@ test('on a phone held sideways the Scores sheet’s heading keeps to the room be
   const scores = page.locator('#hearts-view .ct-scores');
   const heading = page.locator('#hearts-view .ht-panel h2');
   const close = page.locator('#hearts-view [data-act="close-scores"]');
+  // (The heading lies on a band of paper across the sheet's top, edge to edge, under the tabs: its
+  // words keep to the band's inside, its box less its padding.)
+  const words = () =>
+    heading.evaluate((h) => {
+      const r = h.getBoundingClientRect();
+      const cs = getComputedStyle(h);
+      const [l, rt] = [parseFloat(cs.paddingLeft), parseFloat(cs.paddingRight)];
+      return { x: r.x + l, width: r.width - l - rt };
+    });
   // Held upright the sheet sits below the tabs, and its heading has the sheet's whole width.
   await scores.click();
-  await expect(heading).toHaveCSS('max-width', 'none');
+  await expect(heading).toHaveCSS('padding-left', '20px');
   await close.click();
 
   // A small phone on its side: the game runs to the top of the screen, so the sheet runs up level
@@ -102,7 +111,8 @@ test('on a phone held sideways the Scores sheet’s heading keeps to the room be
     await scores.click();
     await expect(heading).toBeVisible();
     const right = invite ? '#btn-invite' : '#btn-chat';
-    const [h, mic, tab] = await Promise.all([heading, page.locator('#btn-mic'), page.locator(right)].map(async (l) => (await l.boundingBox())!));
+    const h = await words();
+    const [mic, tab] = await Promise.all([page.locator('#btn-mic'), page.locator(right)].map(async (l) => (await l.boundingBox())!));
     expect(h.x).toBeGreaterThanOrEqual(mic.x + mic.width + 6);
     expect(h.x + h.width).toBeLessThanOrEqual(tab.x - 6 + 0.5);
     await close.click();

@@ -346,16 +346,28 @@
   max-height: 100%;
   overflow: auto;
   padding: 18px 20px 16px;
-  --fc: var(--paper);
-  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  --fc: var(--linen);
+  background: var(--linen) var(--linen-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-3);
   border-radius: var(--corner-l);
+}
+
+/* Linen, its title on a band of paper across its top (felt.css), as every sheet. */
+#game .rv-results-card > h2:first-child {
+  justify-self: stretch;
+  margin: -18px -20px 0;
+  padding: 14px 20px;
+  text-align: center;
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
   #game:is(.phone, .compact) .rv-results-card {
     gap: 6px;
     padding: 10px 14px;
+  }
+  #game:is(.phone, .compact) .rv-results-card > h2:first-child {
+    margin: -10px -14px 0;
+    padding: 8px 14px;
   }
 }
 

@@ -326,9 +326,14 @@
 .sheet ul {
   margin: 0;
 }
-/* A sheet's title is Subheading (Invite a friend, Still playing?: user, 2026-12-06). */
+/* A sheet's title is Subheading (Invite a friend, Still playing?: user, 2026-12-06). Without a
+   header, it lies on the band of paper across the sheet's top (felt.css), out to its edges. */
 .sheet .pc-h2 {
   font-size: var(--type-sub);
+}
+.sheet:not(.has-top) > .pc-h2:first-child {
+  margin: -22px -20px 0;
+  padding: 16px 20px;
 }
 .sheet-actions {
   display: grid;
@@ -517,7 +522,8 @@
 }
 
 /* The menu's heading and Close stay at the top while it scrolls (user, 2026-11-25), on a strip of
-   kraft felt raised off the sheet, so it reads as the sheet's header. (Its felt is --head; any
+   paper felt raised off the sheet's linen, so it reads as the sheet's header (it was kraft: user,
+   2026-12-15, from pictures: "I think the linen body, paper top"). (Its felt is --head; any
    swatch from felt.css can go there.) */
 .sheet-top {
   position: relative;
@@ -537,11 +543,11 @@
    scroll bar: user, 2026-11-25). */
 .sheet.has-top {
   /* Its felts: the sheet, the header, and the thin strips between its parts (and the scroll
-     bar). */
-  --body: var(--paper);
-  --body-img: var(--paper-img);
-  --head: var(--kraft);
-  --head-img: var(--kraft-img);
+     bar). Linen under paper, as the pages (user, 2026-12-15: "the linen body, paper top"). */
+  --body: var(--linen);
+  --body-img: var(--linen-img);
+  --head: var(--paper);
+  --head-img: var(--paper-img);
   --line: var(--kraft);
   --line-img: var(--kraft-img);
   --fc: var(--body);

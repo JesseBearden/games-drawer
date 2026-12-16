@@ -37,20 +37,18 @@ test('a computer with room: the landing is 960 across, with the wide picture, an
   const picture = await rect(page, '#lobby-view .lobby-hero');
   expect(picture.w).toBe(960);
   expect(picture.h).toBe(224);
-  // The games four across (the six, then Under construction's under its own heading), and Your
-  // table's tags four across too.
+  // The games four across (all of them under Games, since 2026-12-15), and Your table's tags four
+  // across too.
   expect(await firstRow(page, '#lobby-view .lobby-games > .pc-choice')).toBe(4);
   expect(await tracks(page, '#lobby-view .lobby-games')).toBe(4);
   expect(await tracks(page, '#lobby-view [data-key="table"] .lobby-people')).toBe(4);
   // Every row of tiles as tall as the tallest, under the heading too.
   const heights = await page.locator('#lobby-view .lobby-games > .pc-choice').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
-  // The games (the ones before Under construction) all show on a 1440 × 900 screen, unscrolled.
-  const ready = await page.locator('#lobby-view .lobby-games > .pc-choice').evaluateAll((els) => {
-    const under = els[0].parentElement!.querySelector('.lobby-under, hr, h3');
-    return els.filter((el) => !under || el.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).map((el) => el.getBoundingClientRect().bottom);
-  });
-  expect(ready.length).toBeGreaterThanOrEqual(6);
+  // The first six games show on a 1440 × 900 screen, unscrolled (DESIGN.md: the six that were
+  // there before the rest moved up from Under construction).
+  const ready = await page.locator('#lobby-view .lobby-games > .pc-choice').evaluateAll((els) => els.slice(0, 6).map((el) => el.getBoundingClientRect().bottom));
+  expect(ready.length).toBe(6);
   expect(Math.max(...ready)).toBeLessThanOrEqual(900);
   expect(await lobby.evaluate((el) => el.scrollTop)).toBe(0);
 

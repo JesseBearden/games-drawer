@@ -11,9 +11,11 @@ import type { MicMark, ShellApi, View } from './views';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Each game's felt colour and the order they're listed (the same as home). */
+/** Each game's felt colour and the order they're listed (the same as home). (The six that were
+ *  under construction come last, as they did under that heading: user, 2026-12-15, moving every
+ *  game into Games.) */
 const GAME_PAPER: Record<GameId, string> = { jigsaw: 'sky', dominoes: 'mint', hearts: 'butter', spades: 'lilac', threethirteen: 'blush', mahjong: 'kraft', tanks: 'peach', river: 'dove', klondike: 'white', spider: 'mist', freecell: 'orange', pyramid: 'lilac' };
-const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'mahjong', 'tanks', 'river', 'klondike', 'spider', 'freecell', 'pyramid'];
+const ORDER: GameId[] = ['jigsaw', 'dominoes', 'hearts', 'spades', 'threethirteen', 'tanks', 'mahjong', 'river', 'klondike', 'spider', 'freecell', 'pyramid'];
 
 /** Games a table can pick: everything not switched off, and on staging its trials too (see games.ts). */
 const pickable = () => GAMES.filter((g) => isOffered(g.id, onStaging())).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));

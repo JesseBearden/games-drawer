@@ -62,7 +62,8 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   (Solitaire's empty spots, the vote's timer) keeps the rim (`--cut-deep`): on the green table
   the spot doesn't show without it. A line between two groups is cut in too, a
   shallow groove (`--cut-line`): between the parts of the landing, over Who's here on a game's page
-  (on Jigsaw's, under it, over the puzzle picker), and over Under construction (user, 2026-12-07).
+  (on Jigsaw's, under it, over the puzzle picker), and over Under construction when a game is
+  under it (user, 2026-12-07).
 - **The fold** (user, 2026-12-14, picked from pictures: "A, but with C opened"): words you can
   open and close in place, such as How to play on a game's page. Closed, it's a
   white felt button the width of the page, standing up, with its name at the left and a ▾ at the
@@ -119,7 +120,7 @@ exactly one thing, so nobody has to guess.
 | Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass) |
 | Tomato | Something is off: a mic the table can't hear (not on yet, turned off, muted, or not working: blocked, or none found), unread messages, leaving, and what's wrong (a wrong code, a name that's missing: a strip of tomato felt laid flat on the page, white words; user, 2026-12-15, from pictures: kept over ink words beside a small tomato mark, "The current looks better"). The mic tab is cobalt only while the table hears you (user, 2026-12-15; a mic off because you chose was white, 2026-12-14) |
 
-The rest: linen (the pages), paper (cream: sheets, Messages, the bar's tabs), white, mat (grey), the green card table (`--baize`), dove
+The rest: linen (the pages, and every sheet's body), paper (cream: a sheet's header or title band, Messages, the bar's tabs), white, mat (grey), the green card table (`--baize`), dove
 (the light grey Jigsaw table), sky, mint, butter, lilac, peach, blush, kraft and grass, River
 Game's two waters, river (the shallows) and deep (the channel), and Tanks' battlefield: mist and
 slate (the mountains), olive, orange and rust (the ground's layers, with kraft) and charcoal (the
@@ -131,8 +132,8 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 - **Linen is the pages** (user, 2026-12-15, from pictures of paper, white and one between: "lets
   try the in between"; "It probably needs a name and needs to be added to design if we stick
   with it"): the landing, a game's page, Join a friend, Privacy, House rules and the FAQ, the
-  felt under their strips, the browser's bar and the colour before the page loads. Sheets,
-  Messages and the bar's tabs stay paper. The user wasn't sure paper was right: "I don't think
+  felt under their strips, the browser's bar and the colour before the page loads. Messages and
+  the bar's tabs stay paper; sheets became linen under paper (Sheets are paper over linen). The user wasn't sure paper was right: "I don't think
   it's the right color, but I'm not sure that I know how to fix it yet." From pictures of steps
   from halfway on to white (25%, 50%, 75%) and a less-yellow cream as light as 25%, the user
   picked 25%: "25% was the one that was feeling closest to me", then "Use 25%". So linen is five
@@ -140,6 +141,23 @@ ours out like it. Add a colour when something needs it; each one needs its own f
   that paper's heaviness is gone, warm enough to stay felt, and white buttons and panels still
   stand off it. Less yellow at the same lightness read grey next to the white felt and the
   paper tabs.
+- **Sheets are paper over linen** (user, 2026-12-15, from pictures of the menu with a kraft
+  header on paper, a paper header on paper, and a paper header on linen: "I think the linen body,
+  paper top"). The menu, Game Rules and Jigsaw's pictures sheet: a linen body under a header of
+  paper (it was kraft). Messages stays paper (user: "I actually hadn't checked messages, but it
+  looks good sticking to paper. It gives it more distinction"). The user, for the rest: "The
+  other dialogs should follow the paper over linen look of this going forward"; then, from
+  pictures of Invite, a friend arriving and Leave the table? with a linen body and the title where
+  it was, or with the title on a band of paper: "Lets go with B". So every other sheet is linen
+  with its title on a **band of paper** across its top, edge to edge, raised a little off the
+  linen (`--lift-1`), and scrolling with the sheet: Invite, a friend arriving, the vote, Swap
+  seats, Play full screen, Still playing?, Leave the table, the mic help, Your name, the score
+  sheets (the card games, Dominoes, Mahjong), Spades' bid sheet, Solitaire's win and River Game's
+  results. On a phone held sideways the score sheet runs up level with the tabs, so its band runs
+  under them, and its words keep to the room between them (Claude's call). Spades' bid sheet on a
+  phone held sideways: the band across both columns, the bids so far beside the bids (Claude's
+  call, to keep in its room). Not a sheet: Mahjong's card for a tile someone discarded (in
+  Learn), which stays paper (Claude's call).
 - **One colour for one job across games** (user, 2026-12-08: "we have a lot of shades of blue").
   Sky is one blue halfway between the swatch sheet's sky and Tanks' old muted sky (air): Jigsaw's
   tile, a person's felt, Tanks' sky and River Game's ripples. A colour stays apart only where the
@@ -271,7 +289,7 @@ Use one word for each thing, everywhere.
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Away (someone who dropped out) | disconnected, offline |
 | Your turn / Liz's turn | waiting for Liz… |
-| Under construction (user, 2026-12-07: the heading over games still being built, on the landing) | Work in Progress, beta, still being built |
+| Under construction (user, 2026-12-07: the heading over games still being built, on the landing; none since 2026-12-15, when the user moved every game into Games: "You can remove that header when there's nothing under it") | Work in Progress, beta, still being built |
 
 Under the seats on a game's page, once you have one: "Everyone has a seat. Tap someone’s seat to
 ask to swap with them." at a full table, and "Everyone has a seat. Tap an empty one to move there,
@@ -584,8 +602,9 @@ Solitaire on its card).
     - **The landing:** everything as above at 960, with its own wider picture across the whole
       column (two hands meeting with a yellow and a red puzzle piece, cards and cocoa on the left,
       dominoes and a smiling tank on the right; trimmed to the art, about 4.3 to 1, so about 224
-      tall, and the six games show on a 1440 × 900 screen without scrolling), and Your table's
-      tags and the games **four across** (Under construction too). The one column keeps the first
+      tall, and the six games show on a 1440 × 900 screen without scrolling: the first six, of
+      twelve since 2026-12-15, when the rest moved up from Under construction), and Your table's
+      tags and the games **four across** (Under construction too, when it has any). The one column keeps the first
       picture; so do share links.
     - **A game's page:** the game's name at the top left, over both columns, at Heading's 40 for a
       large layout; both columns start under it. On the **left**, the clip (alone in its card)
@@ -702,7 +721,7 @@ Solitaire on its card).
   at the same width, so going from one to the next doesn't zoom. Each fits one screen, down to an
   iPad mini on its side in Safari; a phone on its side may need a scroll (user, 2026-12-03). Where a page scrolls, its felt moves with it, and it stops at
   its ends instead of stretching past them: a phone shows black in that gap (2026-11-23), and a
-  still felt behind it looked off. So does every sheet that scrolls, a sheet with a kraft header
+  still felt behind it looked off. So does every sheet that scrolls, a sheet with a header
   too (its body carries the felt: the menu, Game Rules, All pictures), never words or pictures
   sliding over a cloth that stays put (user, 2026-12-15: "Can the background move with it? In
   general that's preferable for all dialogs that scroll").
@@ -826,11 +845,13 @@ Solitaire on its card).
   sound off button; M still turns game sounds off and on). A person's slider goes from off to
   normal, never louder, is yours alone and is kept on your device by their name. Someone muted
   from a message has no slider until you unmute them. Then full screen and **Game Rules** (it was Help). No headings
-  for those: **a thin strip of kraft felt** lies between the menu's parts. Muting someone else
+  for those: **a narrow trench cut into the felt** lies between the menu's parts (it was a thin
+  strip of kraft felt). Muting someone else
   just for you (their messages and their voice) isn't offered there (user: it might confuse); it's
   still in a message's Mute. A slider all the way left only silences their voice.
-- **The menu and Game Rules have a header:** the title and Close on a raised strip of kraft felt.
-  Only the body under it scrolls.
+- **The menu and Game Rules have a header:** the title and Close on a raised strip of paper felt
+  over the sheet's linen (it was kraft: Sheets are paper over linen). Only the body
+  under it scrolls.
 - **One scroll bar for the whole site** (user, 2026-12-05: "make that the standard everywhere
   that we need a scrollbar. If we decide to change it in the future, it should change
   everywhere"). On computers, wherever something scrolls: a raised strip of felt you can drag,

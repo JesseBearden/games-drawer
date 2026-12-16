@@ -38,7 +38,8 @@ export interface GameInfo {
   offered: boolean | 'staging';
   /** Still being finished: on Game Choice its tile sits below the rest, under a line and a small
    *  "Under construction" heading (user, 2026-12-07: Mahjong and River Game). It can still be
-   *  played. */
+   *  played. With none under it, the line and heading go (user, 2026-12-15, moving every game into
+   *  Games: "You can remove that header when there's nothing under it"). */
   underConstruction: boolean;
   /** Phones play it sideways. */
   landscape: boolean;
@@ -159,7 +160,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'Hong Kong Mahjong for four: make four sets and a pair, with points if you like.',
     players: '4 seats · computer players fill in',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: false,
     maxPeople: 4,
     setup: 'table',
@@ -192,7 +193,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'An action puzzle game from the creative mind of James Janning. Float down the river and pick up litter, but never two alike in a row.',
     players: '1–4 players · computer players fill in',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: true,
     maxPeople: 4,
     setup: 'table',
@@ -209,7 +210,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'The classic: build each suit from Ace to King, turning one card or three at a time.',
     players: 'Up to 6 · everyone plays their own game',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: false,
     maxPeople: 6,
     setup: false,
@@ -226,7 +227,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'Build runs from King down to Ace in one suit, and clear the table.',
     players: 'Up to 6 · everyone plays their own game',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: false,
     maxPeople: 6,
     setup: 'table',
@@ -243,7 +244,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'Every card is face up: use the four free cells to get them all home.',
     players: 'Up to 6 · everyone plays their own game',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: false,
     maxPeople: 6,
     setup: false,
@@ -261,7 +262,7 @@ export const GAMES: GameInfo[] = [
     tagline: 'Take the pyramid apart in pairs that add up to 13.',
     players: 'Up to 6 · everyone plays their own game',
     offered: true,
-    underConstruction: true,
+    underConstruction: false,
     landscape: false,
     maxPeople: 6,
     setup: false,
