@@ -17,7 +17,7 @@ import {
   type PuzzleSummary,
 } from '@tank/shared';
 import { escapeHtml } from './html';
-import { getSession } from './net';
+import { getSession, pageSlotParam } from './net';
 import type { ShellApi } from './views';
 
 /**
@@ -947,7 +947,7 @@ export class JigsawPicker {
       .slice(0, SAVES_MAX);
     if (!ids.length) return;
     try {
-      const res = await fetch(`/api/puzzles?ids=${ids.join(',')}`, { cache: 'no-store', headers: { 'x-gd': '1' } });
+      const res = await fetch(`/api/puzzles?ids=${ids.join(',')}${pageSlotParam()}`, { cache: 'no-store', headers: { 'x-gd': '1' } });
       if (!res.ok) {
         // Asked too often (or the server is busy): the list as it last said, meanwhile, and once
         // more in a minute after a "too often".

@@ -54,18 +54,32 @@ function setSession(s: string) {
 }
 
 /**
- * Which copy of the server to reach (see Slot in the protocol). The room code decides once we know
- * it; before that, ?slot= on the page lets a deploy test the new copy directly. With no slot the
- * web server picks, which is how new rooms reach the newest copy.
+ * The ?slot= the page was opened with, noted as the page loads: it tidies its address right after
+ * (main.ts showRoute drops any query). A deploy's canary tests open pages with it, so everything
+ * they do reaches the new copy before any player is sent there. (Read later, it was gone, so their
+ * new tables went wherever the web server sent them, mostly the old copy, which turned the new
+ * page away: going live failed that way on 2026-12-15.)
  */
-function slotFor(roomCode: string | null): Slot | null {
-  if (roomCode) return slotOfCode(roomCode);
+const PAGE_SLOT: Slot | null = (() => {
   try {
     const s = new URLSearchParams(location.search).get('slot');
     return isSlot(s) ? s : null;
   } catch {
     return null;
   }
+})();
+
+/** `&slot=…` for a request that has no table code to go by (empty for a player, who has none). */
+export const pageSlotParam = () => (PAGE_SLOT ? `&slot=${PAGE_SLOT}` : '');
+
+/**
+ * Which copy of the server to reach (see Slot in the protocol). The room code decides once we know
+ * it; before that, ?slot= on the page lets a deploy test the new copy directly. With no slot the
+ * web server picks, which is how new rooms reach the newest copy.
+ */
+function slotFor(roomCode: string | null): Slot | null {
+  if (roomCode) return slotOfCode(roomCode);
+  return PAGE_SLOT;
 }
 
 export type FatalError = Extract<ServerMessage, { t: 'error' }>;
