@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { isPuzzleId, puzzleProgress, puzzleUntouched, type PuzzleState, type PuzzleSummary } from '@tank/shared';
+import { isPuzzleId, puzzleProgress, type PuzzleState, type PuzzleSummary } from '@tank/shared';
 
 /** Saves nobody has played this long are deleted (user, 2026-11-20; the privacy page says so). */
 export const PUZZLE_KEEP_DAYS = 30;
@@ -186,11 +186,11 @@ export class PuzzleStore {
   }
 
   /**
-   * Delete saves nobody has touched in a long time. With `which` 'all' (at start-up) it also
-   * reads each one and deletes any with nothing placed or finished (those are no longer saved;
-   * older ones may be lying around); 'old' goes by the files' dates alone. Returns how many went.
+   * Delete saves nobody has touched in a long time, going by the files' dates alone. (Finished ones
+   * went when they were finished, and untouched ones were never saved. It doesn't look inside for
+   * either: a mistake in what counts as one would delete everyone's at once.) Returns how many went.
    */
-  async sweep(nowMs: number, keepDays = PUZZLE_KEEP_DAYS, which: 'all' | 'old' = 'all'): Promise<number> {
+  async sweep(nowMs: number, keepDays = PUZZLE_KEEP_DAYS): Promise<number> {
     const cutoff = nowMs - keepDays * 86_400_000;
     let removed = 0;
     if (!this.dir) {
@@ -204,12 +204,8 @@ export class PuzzleStore {
       const id = name.split('.')[0];
       const full = path.join(this.dir, name);
       try {
-        let gone = (await fs.promises.stat(full)).mtimeMs < cutoff;
-        if (!gone && saved && which === 'all') {
-          const s = await this.load(id);
-          gone = !!s && (puzzleUntouched(s) || s.doneAt !== null);
-        }
-        if (!gone || this.waiting.has(id)) continue; // being saved right now: leave it
+        const old = (await fs.promises.stat(full)).mtimeMs < cutoff;
+        if (!old || this.waiting.has(id)) continue; // being saved right now: leave it
         await fs.promises.unlink(full);
         this.summaries.delete(id);
         if (saved) removed++;

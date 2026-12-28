@@ -527,34 +527,4 @@ describe('finished puzzles', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
-
-  it('old finished saves are swept away', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-done-'));
-    try {
-      const store = new PuzzleStore(dir);
-      const s = {
-        id: 'abcdefghijklmnop',
-        image: 'dog',
-        imageFile: '/puzzles/dog.jpg',
-        title: 'Penny Pickles',
-        width: 1600,
-        height: 1067,
-        cols: 3,
-        rows: 2,
-        seed: 1,
-        pieces: Array.from({ length: 6 }, () => ({ x: 0, y: 0, g: 0 })),
-        locked: [0],
-        createdAt: 1,
-        updatedAt: Date.now(),
-        doneAt: Date.now(),
-      };
-      store.save(s);
-      await store.flush();
-      expect(fs.readdirSync(dir)).toHaveLength(1);
-      await store.sweep(Date.now());
-      expect(fs.readdirSync(dir)).toHaveLength(0);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });

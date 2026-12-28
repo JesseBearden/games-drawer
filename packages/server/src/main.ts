@@ -55,7 +55,8 @@ import { isSlot, type GameConfig } from '@tank/shared';
  *   FLEET_MAP_FILE     the fleet map the deploy tool leaves on the box (deploy/rollout.ts): counts,
  *                      health and problems go only while it sends this box new tables, or while it
  *                      finishes its games after a deploy, never from a staging box (without the
- *                      file: always)
+ *                      file: always). Old saved puzzles are cleared out only while it sends this
+ *                      box new tables, too
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A release bundle (npm run release) puts server.mjs next to client/ and blocklist.txt.

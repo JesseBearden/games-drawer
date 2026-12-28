@@ -159,6 +159,7 @@ export interface ServerOptions {
   /**
    * Is this box part of the live site (the fleet sends it new tables)? Only then are counts sent;
    * a staging box sends none. A box finishing its games after a deploy still counts. Default: yes.
+   * And only then does it clear out old saved puzzles (see "tick loop").
    */
   metricsLive?: () => boolean;
   /**
@@ -192,9 +193,6 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   const puzzles = new PuzzleStore(o.puzzleDir ?? null, (err, { test }) => problems.server('puzzle-save-failed', { test, game: 'jigsaw', detail: err }));
   // Set once the server ticks (see "tick loop"): connections nudge it when a game may have started.
   let clock: GameClock | undefined;
-  const sweepPuzzles = (which: 'all' | 'old') =>
-    void puzzles.sweep(Date.now(), undefined, which).catch((err) => o.log.event('puzzle_sweep_failed', { error: String(err) }));
-  sweepPuzzles('all');
   // Today's different devices (a Pacific day), started from the day's logs so a deploy doesn't
   // begin it again.
   const devices = new DayDevices();
@@ -649,9 +647,12 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
   };
   if (o.autoTick !== false) {
     const tickMs = 1000 / DEFAULT_CONFIG.tickRate;
-    // Old jigsaw saves go every 6 hours, not just at start-up: the privacy page promises 30 days
-    // even if a box runs for months.
-    let lastSweep = Date.now();
+    // Old jigsaw saves go every 6 hours: the privacy page promises 30 days even if a box runs for
+    // months. Every box shares the live site's saves, which have no backup, so only a box the fleet
+    // sends new tables to deletes any: never one on staging, whose build nobody has approved yet
+    // (Claude's call, 2026-12-28). A new box isn't live when it starts, so it's asked each time
+    // until it is; a server on its own always is, and clears them out a second after it starts.
+    let lastSweep = -Infinity;
     clock = startGameClock(DEFAULT_CONFIG.tickRate, {
       step: (tick) => {
         const { maxMs } = manager.stepAll(tick);
@@ -666,9 +667,9 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         privateCreates.sweep(t);
         failedJoins.sweep(t);
         savesAsked.sweep(t);
-        if (t - lastSweep >= PUZZLE_SWEEP_MS) {
+        if (t - lastSweep >= PUZZLE_SWEEP_MS && (o.metricsLive?.() ?? true)) {
           lastSweep = t;
-          sweepPuzzles('old');
+          void puzzles.sweep(t).catch((err) => o.log.event('puzzle_sweep_failed', { error: String(err) }));
         }
       },
       late: (ms) => {

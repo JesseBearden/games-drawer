@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { PROTOCOL_VERSION, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, slotOfCode, type RoomRequest, type ServerMessage } from '@tank/shared';
 import { MemoryLog } from '../src/eventlog';
@@ -222,6 +222,58 @@ describe('live server: winding down after a deploy', () => {
       expect(s.manager.rooms.size).toBe(0);
     } finally {
       await s.close();
+    }
+  });
+});
+
+describe('live server: clearing out old saved puzzles', () => {
+  /** A saves folder with a puzzle nobody has played in 31 days, and three newer ones. */
+  function saves() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-sweep-'));
+    const pieces = (joined: boolean) => Array.from({ length: 6 }, (_, i) => ({ x: i, y: 0, g: joined ? 0 : i }));
+    const save = (id: string, daysAgo: number, over: object = {}) => {
+      const file = path.join(dir, `${id}.json`);
+      const state = { id, image: 'dog', imageFile: '/art/puzzles/dog.jpg', title: 'Dog', width: 600, height: 400, cols: 3, rows: 2, seed: 1, pieces: pieces(false), locked: [], createdAt: 1, updatedAt: 1, doneAt: null, moved: true, ...over };
+      fs.writeFileSync(file, JSON.stringify(state));
+      const at = new Date(Date.now() - daysAgo * 86_400_000);
+      fs.utimesSync(file, at, at);
+    };
+    save('oldoldoldoldold1', 31);
+    save('playedlastmonth1', 29);
+    // What a build's rules call untouched or finished: a wrong rule mustn't be able to delete them all.
+    save('nothingmovedyet1', 1, { moved: undefined });
+    save('allofitjoinedup1', 1, { pieces: pieces(true), doneAt: 5 });
+    return { dir, left: () => fs.readdirSync(dir).map((f) => f.split('.')[0]).sort() };
+  }
+  const all = ['allofitjoinedup1', 'nothingmovedyet1', 'oldoldoldoldold1', 'playedlastmonth1'];
+  const newer = all.filter((id) => id !== 'oldoldoldoldold1');
+
+  it('a box that isn’t part of the live site deletes none; once it is, those nobody has played in 30 days go', async () => {
+    const { dir, left } = saves();
+    let live = false;
+    let asked = 0;
+    const s = await startWith({}, { puzzleDir: dir, metricsLive: () => (asked++, live) });
+    try {
+      // (Asked about once a second: two times round, nothing has gone.)
+      await vi.waitFor(() => expect(asked).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+      expect(left()).toEqual(all);
+      live = true;
+      await vi.waitFor(() => expect(left()).toEqual(newer), { timeout: 10_000 });
+    } finally {
+      await s.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a server on its own clears them out soon after it starts', async () => {
+    const { dir, left } = saves();
+    const s = await startWith({}, { puzzleDir: dir });
+    try {
+      await vi.waitFor(() => expect(left()).not.toContain('oldoldoldoldold1'), { timeout: 10_000 });
+      expect(left()).toEqual(newer);
+    } finally {
+      await s.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -152,7 +152,8 @@ and a computer, then either:
 After a go-live, staging shows the live box; there's no separate staging box until the next push.
 While one is up it's a second server (about 1.4¢ an hour), so don't leave it waiting for long. It
 shares the site's disk and secrets: saved puzzles and logs are the real ones, so testing there
-shows up on the admin page. No email alert is ever about a staging box: the health numbers come
+shows up on the admin page. (It never clears out old saved puzzles: only a box taking the site's
+new tables does.) No email alert is ever about a staging box: the health numbers come
 only from the live site's boxes, and the site check leaves a box being tried out of its count of
 boxes failing a status check.
 

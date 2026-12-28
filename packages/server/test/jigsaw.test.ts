@@ -777,7 +777,7 @@ describe('jigsaw in a room', () => {
       expect(await store.sweep(Date.now())).toBe(0);
       const old = new Date(Date.now() - 31 * 86_400_000);
       fs.utimesSync(file, old, old);
-      expect(await store.sweep(Date.now(), undefined, 'old')).toBe(1); // the 6-hourly sweep
+      expect(await store.sweep(Date.now())).toBe(1);
       expect(fs.existsSync(file)).toBe(false);
     }));
 
@@ -827,7 +827,7 @@ describe('jigsaw in a room', () => {
       expect(fs.existsSync(file)).toBe(true);
       expect(lastChat(a.conn)).toContain("it's saved");
       expect((await puzzleSummaries(store, [s.id])).saves.map((x) => x.id)).toEqual([s.id]);
-      // And it's still there for the start-up sweep.
+      // And clearing out the old ones leaves it.
       expect(await new PuzzleStore(dir).sweep(Date.now())).toBe(0);
     }));
 
@@ -855,23 +855,6 @@ describe('jigsaw in a room', () => {
       expect(fs.existsSync(path.join(dir, `${s.id}.json`))).toBe(true);
       expect(lastChat(a.conn)).toContain("it's saved");
       expect((await puzzleSummaries(store, [s.id])).saves.map((x) => x.id)).toEqual([s.id]);
-    }));
-
-  it('clears out old saves with nothing placed when the server starts', () =>
-    withDir(async (dir) => {
-      const keepStore = new PuzzleStore(dir);
-      const keep = started({ puzzles: keepStore });
-      keep.send('a', { t: 'pz-grab', piece: 1 });
-      keep.send('a', { t: 'pz-drop', x: keep.s.pieces[0].x + keep.pw, y: keep.s.pieces[0].y });
-      keep.send('a', { t: 'pz-setup' });
-      await keepStore.flush();
-      // A save from before untouched puzzles stopped being kept.
-      const stale = { ...keep.s, id: 'abcdefgh01234567', pieces: keep.s.pieces.map((p, i) => ({ ...p, g: i })), locked: [], moved: undefined };
-      fs.writeFileSync(path.join(dir, `${stale.id}.json`), JSON.stringify(stale));
-      const store = new PuzzleStore(dir);
-      expect(await store.sweep(Date.now())).toBe(1);
-      expect(await store.load(stale.id)).toBeNull();
-      expect(await store.load(keep.s.id)).not.toBeNull();
     }));
 
   it('will not load a save that has been tampered with', () =>
