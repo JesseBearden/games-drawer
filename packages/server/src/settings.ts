@@ -3,7 +3,7 @@
  * means the default (Number('') is 0: no tables allowed, or a table closed at the first blip), and
  * one that makes no sense stops the start, saying which.
  */
-import { READY_COUNTDOWN_MS, type VoiceSettings } from '@tank/shared';
+import { EMPTY_TABLE_MS, READY_COUNTDOWN_MS, type VoiceSettings } from '@tank/shared';
 import { IDLE_ROOM_MS } from './room';
 import { DEFAULT_LIMITS, type Limits } from './server';
 
@@ -51,7 +51,7 @@ function iceServers(env: Env): VoiceSettings['iceServers'] | undefined {
 export function readSettings(env: Env) {
   return {
     port: whole(env, 'GAME_PORT', 8787, 0, 65_535),
-    emptyRoomMs: whole(env, 'EMPTY_ROOM_MS', 60_000, 0, LONGEST_MS),
+    emptyRoomMs: whole(env, 'EMPTY_ROOM_MS', EMPTY_TABLE_MS, 0, LONGEST_MS),
     idleRoomMs: whole(env, 'IDLE_ROOM_MS', IDLE_ROOM_MS, 1, LONGEST_MS),
     maxPrivateRooms: whole(env, 'MAX_PRIVATE_ROOMS', 50, 0, 10_000),
     turnTtlSeconds: whole(env, 'TURN_TTL_SECONDS', 86_400, 60, 30 * 86_400),

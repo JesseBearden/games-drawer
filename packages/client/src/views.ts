@@ -1,6 +1,7 @@
-import type { ChatFilterMode, ComputerLevel, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, RuledGame, RuleValue, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
+import type { ChatFilterMode, ComputerLevel, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, RuledGame, RuleValue, SolVariant, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
+import type { RejoinButton } from './rejoin';
 
 /** A mic mark on a name tag: on the mic, on it but muted (only known for yourself), or off it. */
 export type MicMark = 'on' | 'muted' | 'off';
@@ -8,6 +9,20 @@ export type MicMark = 'on' | 'muted' | 'off';
 export interface Device {
   touch: boolean;
   small: boolean;
+}
+
+/** How the solitaire game on this page stands with the table, which isn't needed to play it. */
+export interface SoloApi {
+  /** New game was pressed: what to deal, asked for once. Null: the saved game goes on, if there is one. */
+  takeDeal(): GameChoices | null;
+  /** The choices made for it while this page is open (or the table's, playing with friends); null if none have been. */
+  chosen(game: SolVariant): GameChoices | null;
+  /** The table is playing it too, and can be told how it stands. */
+  readonly linked: boolean;
+  /** The table can't be reached just now. */
+  readonly lost: boolean;
+  /** A move was made: a table that closed behind the game opens again. */
+  played(): void;
 }
 
 /** What the room shell offers the view on screen (lobby or a game). */
@@ -35,14 +50,18 @@ export interface ShellApi {
   goTo(page: GameId | null): void;
   /**
    * Start on a game's page, on your own (user, 2026-12-14): the game starts at once, with those
-   * choices. The table opens on the server now, if it isn't open yet.
+   * choices. The table opens on the server now, if it isn't open yet. (`deal` false: your saved
+   * solitaire game goes on, if there is one.)
    */
-  start(game: GameId, choices: GameChoices): void;
+  start(game: GameId, choices: GameChoices, deal?: boolean): void;
   /** Your choices on a game's page (before anyone picks it): kept while this page is open. */
   choices(game: GameId): GameChoices;
   setChoices(game: GameId, choices: GameChoices): void;
   /** Start or Invite was just pressed and the table is opening on the server. */
   readonly opening: boolean;
+  /** The home page's Rejoin button: back to the table this device was at (rejoin.ts), or null. */
+  readonly rejoin: RejoinButton | null;
+  rejoinTable(): void;
   /** Open Game Rules (the help sheet), with the rules the view has (helpHtml) right now. */
   openRules(): void;
   /**
@@ -71,10 +90,6 @@ export interface ShellApi {
   setMahjongRules(rules: MjRules): void;
   /** River Game at the table: how long a timed round lasts (2, 3 or 5 minutes). */
   setRiverRules(minutes: number): void;
-  /** Spider at the table: how many suits (1, 2 or 4). */
-  setSpiderRules(suits: number): void;
-  /** A solitaire game at the table: its optional rules (Draw 1 or 3, trips through the pile, Undo). */
-  setSolRules(rules: SolRules): void;
   /** Jigsaw at the table: the puzzle (anyone can change it while Jigsaw is picked). */
   setPuzzle(pick: PuzzlePick): void;
   /** Photos people at this table added for a jigsaw, and whether adding them is on. */
@@ -101,6 +116,8 @@ export interface ShellApi {
   readonly proposeAgainAt: number;
   /** That wait is from a vote of yours that kept the game (else a proposal turned down as one too many). */
   readonly proposeAgainKept: boolean;
+  /** For the solitaire games' screen, whose game is this page's own (user, 2026-12-28). */
+  readonly solo: SoloApi;
   toast(text: string): void;
   /** They're still here, though they've sent nothing (the table stays open). Cheap to call often. */
   stillHere(): void;
@@ -147,6 +164,10 @@ export interface View {
   onSwap?(): void;
   /** The page between games changed (ShellApi.page): a link, Back, or the table moving. */
   onPage?(): void;
+  /** The table can be told things again, or can't (SoloApi.linked, .lost). */
+  onLink?(): void;
+  /** What's on screen is saved on this device, and can be come back to. */
+  readonly saved?: boolean;
   /** Aliases of people talking in voice right now. */
   onSpeaking?(aliases: Set<string>): void;
   onPong?(at: number): void;

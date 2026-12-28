@@ -345,6 +345,13 @@ export class SpadesGame implements ServerGame {
     for (const m of this.host.members()) if (m.conn) this.host.send(m, { t: 'spades', view: this.viewFor(m.session) });
   }
 
+  /** Everyone was gone a while (types.ts): what was about to happen still is. */
+  stoodStill(ms: number) {
+    this.botAt += ms;
+    if (this.collectAt !== null) this.collectAt += ms;
+    if (this.nextHandAt !== null) this.nextHandAt += ms;
+  }
+
   dispose() {}
 
   stats() {

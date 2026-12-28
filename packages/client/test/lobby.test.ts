@@ -49,7 +49,7 @@ describe('how many players, at the table', () => {
     const el = { hidden: true, addEventListener() {}, removeEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => [], closest: () => null, getClientRects: () => [], children: [], innerHTML: '', dataset: {}, classList: { toggle() {}, remove() {} }, toggleAttribute() {}, removeAttribute() {} };
     vi.stubGlobal('document', { getElementById: () => el, activeElement: null });
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-    const view = new LobbyView({ alias: 'jesse', page, table: () => table, voice: { available: false, micOf: () => null } } as never);
+    const view = new LobbyView({ alias: 'jesse', page, table: () => table, choices: () => ({}), voice: { available: false, micOf: () => null } } as never);
     view.onMembers(members as never);
     view.dispose();
     return html;

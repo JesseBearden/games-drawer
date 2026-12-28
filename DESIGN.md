@@ -122,7 +122,7 @@ exactly one thing, so nobody has to guess.
 | Signal | It means |
 | --- | --- |
 | Cobalt | The main button (one per screen), the words on other buttons, links, something picked |
-| Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass) |
+| Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass). In the solitaire games, which have no turns: what a hint points to (Claude's call, 2026-12-28) |
 | Tomato | Something is off: a mic the table can't hear (not on yet, turned off, muted, or not working: blocked, or none found), unread messages, leaving, and what's wrong (a wrong code, a name that's missing: a strip of tomato felt laid flat on the page, white words; user, 2026-12-15, from pictures: kept over ink words beside a small tomato mark, "The current looks better"). The mic tab is cobalt only while the table hears you (user, 2026-12-15; a mic off because you chose was white, 2026-12-14) |
 
 The rest: linen (the pages, and every sheet's body), paper (cream: a sheet's header or title band, Messages, the bar's tabs), white, mat (grey), the green card table (`--baize`), dove
@@ -285,12 +285,14 @@ Use one word for each thing, everywhere.
 | First name, like Penny or Penny B (the hint in the join page's name box, with the site's own example names: user, 2026-12-15, agreed from Claude's recommendation) | like Mike or Mike B |
 | Surprise me (Jigsaw's tile for a picture picked when the puzzle starts; user, 2026-12-15) | Random, Shuffle, I'm feeling lucky |
 | Show more pictures (under Jigsaw's pictures), opening **All pictures**, closed with **Done** (user, 2026-12-15, from the pictures) | See all, Load more, Browse, Next page |
-| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
+| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** and **Hint** (user, 2026-12-28), each with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
 | Undo (the button in a solitaire game, and its line: "**Undo** takes back your last move, as many times as you like."; off: "Every move stands: no taking it back."). At a table it takes back only your own last move, in your own deal. | Take back, Go back, an arrow on its own |
-| "Jesse chose Draw 1." / "Jesse chose to go through the pile once." ("…3 times.", "Jesse chose no limit on times through the pile.") / "Jesse turned Undo off." (Messages, when a solitaire choice changes at a table) | |
+| Hint (the button beside Undo in a solitaire game: user, 2026-12-28; its lines are Claude's: "**Hint** points out a good move, and leaves it to you to make."; off: "No hints: every move is yours to find."). With nothing worth doing: "No good moves left." | Help, Tip, Show me, a light bulb on its own |
+| "These are just for you. Everyone picks their own." (under a solitaire game's choices, with friends at the table: Claude's words, 2026-12-28) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |
-| End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14) | quit, abandon, Leave table (there's nobody to leave) |
+| Rejoin your Solitaire game? (the home page's button back to the table you were at, or to the solitaire game saved on this device, with the game's own name: user, 2026-12-28). **Rejoin your game**, with **New game** beside it, on a solitaire game's own page when one is saved (Claude's call). "Rejoin your River Game?", "Rejoin your Jigsaw puzzle?", and "Rejoin your table?" with friends there between games (Claude's call). | Resume, Continue, Return to |
+| End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14). In a solitaire game, which is saved: **Leave game**, "Leave your game?", "It’s saved on this device, so you can rejoin it any time." (Claude's call, 2026-12-28). "saved on this device" is how the save is named. | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
 | Additional Rules (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28) | House rules (the /rules page), Options, Settings, Advanced, More choices |
@@ -477,6 +479,7 @@ Solitaire on its card).
     construction: Mahjong and River Game, user 2026-12-07, Solitaire, Spider and FreeCell,
     2026-12-13, and Pyramid, 2026-12-14; they can still be played), then the links: Privacy, House rules, FAQ and Discord.
     No main button: everything there leads somewhere else. Tapping a tile goes to that game's page.
+    The one exception is **Rejoin** (below), when there's a game of yours to go back to.
   - **A game's page** (every game has one, even with nothing to set up): ‹ back to the landing
     beside the game's name as the heading (the tabs sit down in the page at its top: Which tabs
     hang there), its card (the clip, its one line and its players
@@ -498,8 +501,8 @@ Solitaire on its card).
   - **Solitaire, Spider, FreeCell and Pyramid go straight in from their own addresses** (user,
     2026-12-13; kept 2026-12-14: "I'd like the solitaire games to go straight into the game still… no chat
     icon / mic icon until someone is invited"). `/klondike`, `/spider`, `/freecell` or `/pyramid` typed or
-    followed deals you in at once, with a made-up name (Spider at 1 suit). The table opens behind
-    the scenes, since the game runs on the server, and nothing shows it: only the menu, as in any
+    followed deals you in at once, with a made-up name (Spider at 1 suit), or takes you back to the game
+    you have saved there. The table opens behind the scenes, for Invite, and nothing shows it: only the menu, as in any
     game on your own; the mic and Messages come when a friend does (the mic also if you turn it on
     from the menu: user, 2026-12-28). Their tiles on the landing
     open their page with Start, like every game's, and Back and Forward never deal you in.
@@ -510,7 +513,8 @@ Solitaire on its card).
     (anyone who joins lands there too), scrolled, if it has to, so the seats and the strip are
     both in view. Every other page opens at its top, after a game too (user, 2026-12-28). The strip
     then says who's ready, with **I'm ready** (or Not ready), and the
-    choices are the table's: anyone can change them. Picking another game before the start moves
+    choices are the table's: anyone can change them (but a solitaire game's, which are each
+    person's own: user, 2026-12-28). Picking another game before the start moves
     the table there, with no vote: ready and the countdown start over, the seats stay. **Tanks**
     starts at once, as do Solitaire and the others that go straight in. A game picked, the
     landing and other games' pages have a strip back to it: **Back to Hearts** (beside Play
@@ -675,6 +679,11 @@ Solitaire on its card).
     the strip's width. The pages take turns on the table's one step in the browser's history, so
     Back from any of them asks Leave the table?. On your own nothing changes: Back asks End your
     game?.
+  - **Solitaire games aren't voted on** (user, 2026-12-28: "players can freely switch their own table
+    between solitaire games… but if anyone tries to move to a non solitaire game, everyone would
+    need to move together"). From one of the four, another's page has **Back to Solitaire** beside
+    **Start Spider**, which moves only you, at once; each person's tag there says which game they're
+    playing (docs/design/solitaire.md).
   - **Switching games by vote** (user, 2026-12-14). Propose Spades starts a 15-second vote. The
     proposer counts as Okay; computers don't vote; one vote runs at a time, and while it does
     Propose is off for everyone. Everyone else gets a sheet over whatever they're on, nothing
@@ -749,6 +758,26 @@ Solitaire on its card).
     phone"). Leaving your friends takes you to the landing, at your own
     table again. A table where you're on your own closes quietly when it's been idle (no "Still
     playing?"), and you carry on where you were.
+  - **Going without leaving** (user, 2026-12-28): a phone dies, a tab gets closed, the connection
+    goes. Once nobody's there, a table waits **5 minutes, or 10 for Solitaire, Spider, FreeCell
+    and Pyramid**, and the same device gets its own seat, hand or deal back, in every game. While
+    nobody's there the game stands still, computers and clocks too, so the hand you left is the
+    one you come back to (Claude's call; with friends still playing, the computer plays for you
+    as ever). The home page then has one cobalt button right under Games Drawer, **Rejoin your
+    Solitaire game?**, across the column on a phone and two tiles wide on the wide page. It goes
+    straight back in, with the mic off. It's there only while the table is open: never after
+    Leave table or End game, or while the table is open in a tab, and a table that has closed
+    says nothing. Its place is on the page from the first draw and it fades in, so nothing moves.
+    This browser remembers which table it was, and which game it was playing.
+  - **Solitaire games are on your own device** (user, 2026-12-28, after going through what it can't
+    do: "Build it all"): Solitaire, Spider, FreeCell and Pyramid run on the page and are saved in
+    the browser after every move. So they go on with no service, once the page is open, and
+    "Reconnecting…" never covers one; with friends there, a small sign in the row of their tags
+    says they can't be reached. **Rejoin** offers the one you last played, however long ago, and
+    going to its table comes second. Leave table and Leave game keep it; winning it or dealing
+    again is what takes it away. It's only in that browser on that device (on an iPhone, Safari and
+    the home screen icon each have their own), Safari can clear it after about a week without a
+    visit, and private browsing doesn't keep it.
 - **Six at a table, for Jigsaw** (user, 2026-11-25). A table holds as many as the game being
   played takes (`maxPeople` in shared/games.ts: Jigsaw, Solitaire, Spider, FreeCell and Pyramid 6, the rest 4), and six while it's
   picking a game. So a fifth or sixth person can only come in while the table is picking or doing
@@ -867,8 +896,9 @@ Solitaire on its card).
   Staying (the button, the dimmed table or Esc) asks again next time; the game is paused while
   it's open, as under the menu. On your own in a game, Back asks **End your game?** ("Going back
   ends this game of Hearts."), with **Keep playing** and **End game**, which shows that game's page
-  (user, 2026-12-14). On an iPhone or iPad Back doesn't ask (2026-12-10): it leaves the table, or
-  on your own ends the game and shows its page. **Leave table in the menu asks first too** (user,
+  (user, 2026-12-14). On an iPhone or iPad Back doesn't ask (2026-12-10): it goes to the home page,
+  and as it's an easy swipe to make by accident, your place is kept and **Rejoin** is there to go
+  back (user, 2026-12-28; it left the table, or on your own ended the game). **Leave table in the menu asks first too** (user,
   2026-12-14, picked from the design review; it didn't before): "Everyone else stays at the
   table." 
 - **The menu is the same at every game:** the game's own "change what we're doing" actions (like

@@ -3,7 +3,7 @@
 // once. A free King (in the pyramid or on top of the turned-up cards) comes off at once, since
 // nothing is lost by it. A position is given up early when a card left in the pyramid has no card
 // it could ever pair with: every card that makes 13 with it is gone, or under it.
-import { PYRAMID_CARDS, PYRAMID_ROWS, pyramidSpot, type SolBoard } from '../../packages/shared/src/solitaire';
+import { PYRAMID_CARDS, PYRAMID_ROWS, pyramidSpot, type SolBoard } from '../solitaire';
 import { cardNum, DRAW, rankOf, type Act, type Budget, type SolveResult } from './common';
 
 // For each place: the two places on it in the next row (none on the foot row), and every place it
@@ -27,7 +27,7 @@ const has = (mask: number, i: number) => (mask & (1 << i)) !== 0;
 const free = (mask: number, i: number) => has(mask, i) && (ON[i][0] < 0 || (!has(mask, ON[i][0]) && !has(mask, ON[i][1])));
 
 export function solvePyramid(board: SolBoard, budget: Budget): SolveResult {
-  const rank = board.pyramid.map((c) => rankOf(cardNum(c!)));
+  const rank = board.pyramid.map((c) => (c ? rankOf(cardNum(c)) : 0));
   const seen = new Set<string>();
   const path: Act[] = [];
   const t0 = Date.now();
@@ -86,7 +86,7 @@ export function solvePyramid(board: SolBoard, budget: Budget): SolveResult {
   };
 
   const won = go(
-    (1 << PYRAMID_CARDS) - 1,
+    board.pyramid.reduce((mask, c, i) => (c ? mask | (1 << i) : mask), 0),
     board.stock.map(cardNum),
     board.waste.map(cardNum),
     board.turned,

@@ -512,23 +512,18 @@ describe('what the page sees', () => {
 });
 
 describe('the games’ choices', () => {
-  it('each game starts with the rules it had before there was a choice, and Undo on', () => {
-    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true });
-    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true });
-    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true });
+  it('each game starts with the rules it had before there was a choice, with Undo and Hint on', () => {
+    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
+    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true, hint: true });
+    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true, hint: true });
     // What a game doesn't offer is its own; nonsense is the default.
-    expect(solRulesFor('freecell', { draw: 3, trips: 1, undo: false })).toEqual({ draw: 1, trips: 0, undo: false });
-    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true });
+    expect(solRulesFor('freecell', { draw: 3, trips: 1, undo: false, hint: false })).toEqual({ draw: 1, trips: 0, undo: false, hint: false });
+    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
   });
 
-  it('a page’s rules and Undo come in only as the choices they can be', () => {
-    const rules = { draw: 1, trips: 3, undo: false };
-    expect(parseClientMessage(JSON.stringify({ t: 'sol-rules', rules }))).toEqual({ t: 'sol-rules', rules });
-    for (const bad of [{ ...rules, draw: 2 }, { ...rules, trips: 2 }, { ...rules, undo: 'no' }, { draw: 1, trips: 3 }, null, [1]]) {
-      expect(parseClientMessage(JSON.stringify({ t: 'sol-rules', rules: bad })), JSON.stringify(bad)).toBeNull();
-    }
-    expect(parseGameChoices({ sol: rules })).toEqual({ sol: rules });
-    expect(parseGameChoices({ sol: { ...rules, trips: 4 } })).toBeNull();
-    expect(parseGameInput({ t: 'sol-undo', extra: 1 })).toEqual({ t: 'sol-undo' });
+  it('are each person’s own: the server never reads them', () => {
+    const rules = { draw: 1, trips: 3, undo: false, hint: false };
+    for (const t of ['sol-rules', 'sp-rules']) expect(parseClientMessage(JSON.stringify({ t, rules, suits: 2 }))).toBeNull();
+    expect(parseGameChoices({ sol: rules, spider: 2, players: 3 })).toEqual({ players: 3 });
   });
 });

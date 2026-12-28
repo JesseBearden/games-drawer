@@ -543,6 +543,17 @@ export class MahjongGame implements ServerGame {
     for (const m of this.host.members()) if (m.conn) this.host.send(m, { t: 'mahjong', view: this.viewFor(m.session) });
   }
 
+  /** Everyone was gone a while (types.ts): what was about to happen still is. */
+  stoodStill(ms: number) {
+    this.botAt += ms;
+    this.openingUntil += ms;
+    if (this.nextHandAt !== null) this.nextHandAt += ms;
+    if (this.claim) {
+      this.claim.minAt += ms;
+      this.claim.maxAt += ms;
+    }
+  }
+
   dispose() {}
 
   stats() {

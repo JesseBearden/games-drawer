@@ -73,7 +73,8 @@ $0.09/GB. Behind CloudFront it would count against CloudFront's free terabyte in
   voice relay is capped at 60 slots and 930 KB/s out per box
   ([deploy/turnserver.conf](../deploy/turnserver.conf), [deploy/relay-firewall.sh](../deploy/relay-firewall.sh)).
   Web traffic itself (pages, pictures, game connections) has no cap of its own.
-  A table closes a minute after its last person leaves, and after 10 minutes with nobody playing
+  A table closes 5 minutes after its last person leaves (10 for the solitaire games, and at most
+  one for a table only automated tests used), and after 10 minutes with nobody playing
   or talking (`IDLE_ROOM_MS`), with a minute's warning.
 - Change the amounts in [config.json](config.json).
 

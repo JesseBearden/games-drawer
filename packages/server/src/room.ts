@@ -37,11 +37,6 @@ import {
   type SwapEnd,
   type PuzzlePick,
   isSolVariant,
-  solDefaultRules,
-  solRulesFor,
-  type SolRules,
-  type SolSuitCount,
-  type SolVariant,
   changedRules,
   isRuledGame,
   rulesFor,
@@ -145,6 +140,14 @@ export interface RoomDeps {
 /** Default idle time before a table closes, and the warning before it does. */
 export const IDLE_ROOM_MS = 10 * 60_000;
 export const IDLE_WARNING_MS = 60_000;
+/**
+ * A table only automated tests were at closes this long after they've gone, at most. The nightly
+ * refresh runs the smoke tests twice, minutes apart, from one address: about 32 tables on the new
+ * box, and past half its tables one address may have only a few (manager.ts
+ * TABLES_PER_ADDRESS_WHEN_BUSY). Kept as long as people's (tableTimes.ts), the second run would be
+ * turned away, and the refresh would fail.
+ */
+export const AUTOMATED_EMPTY_MS = 60_000;
 /** Messages a table remembers so a reported one can be found (the privacy page says how many). */
 export const RECENT_MESSAGES = 200;
 /**
@@ -153,7 +156,7 @@ export const RECENT_MESSAGES = 200;
  * puzzle that won't start ends at once, so a script looping Start on its own filled the logs.)
  */
 export const TABLE_ACTS = { max: 12, windowMs: 10_000 };
-const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'level', 'rule', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
+const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'level', 'rule', 'mj-rules', 'rv-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
 /**
  * Votes one person may start, at most, in a window. Each puts a sheet over everyone's game, and
  * Cancel turns Propose on again at once (user, 2026-12-14), so proposing and cancelling again and
@@ -328,7 +331,8 @@ export class Room {
   readonly photos = new Map<string, TablePhoto>();
   readonly createdAt: number;
   game: ServerGame | null = null;
-  private session: GameSession | null = null;
+  /** One for each game being played: more than one only with people at different solitaire games. */
+  private sessions = new Map<GameId, GameSession>();
   emptySince: number | null;
   closed = false;
   private rng: Rng;
@@ -373,25 +377,14 @@ export class Room {
   private levels: Partial<Record<GameId, ComputerLevel>> = {};
   /** The rules under Additional Rules, each game's own (the usual ones until someone chooses). Kept between games. */
   private rules: Partial<RulesOf> = {};
-  /**
-   * Spider's suits, picked on its page. One to start with, and from Spider's own page (user,
-   * 2026-12-13: "If they come in from the URL, start at 1").
-   */
-  private spiderSuits: SolSuitCount = 1;
-  /**
-   * The solitaire games' optional rules, each game's own, picked on its page (user, 2026-12-15:
-   * "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off"). Kept between games.
-   */
-  private solRules: Record<SolVariant, SolRules> = {
-    klondike: solDefaultRules('klondike'),
-    spider: solDefaultRules('spider'),
-    freecell: solDefaultRules('freecell'),
-    pyramid: solDefaultRules('pyramid'),
-  };
   /** When the first person sat down here: how long the table lasted is from then (room_closed's usedMs). */
   private firstJoinAt: number | null = null;
   /** Only automated tests and staging visitors have been here (the problem feed leaves its crash out). */
   testOnly = true;
+  /** Only automated tests have been here (staging's visitors are people): see AUTOMATED_EMPTY_MS. */
+  private autoOnly = true;
+  /** Since when the running game has stood still, with nobody here (ServerGame.stoodStill), or null. */
+  private stillSince: number | null = null;
   /** A vote to switch games, while one runs (one at a time). */
   private vote: Vote | null = null;
   /** Asks to swap seats, while they're open: one per person, asking or asked (user, 2026-12-15). */
@@ -433,49 +426,67 @@ export class Room {
   // ------------------------------------------------------------------ play time, for the admin page
 
   private beginSession(game: GameId) {
-    const now = this.deps.now();
-    this.session = { game, startedAt: now, lastAt: now, activeMs: 0, groupMs: 0, personMs: 0, peak: 0, pids: new Set(), chats: 0 };
+    this.sessions.set(game, this.newSession(game));
     this.countPeople();
+  }
+
+  private newSession(game: GameId): GameSession {
+    const now = this.deps.now();
+    return { game, startedAt: now, lastAt: now, activeMs: 0, groupMs: 0, personMs: 0, peak: 0, pids: new Set(), chats: 0 };
+  }
+
+  /** The people here now who are playing this game (all of them, but for solitaire: gameOf). */
+  private playing(game: GameId) {
+    return [...this.players.values()].filter((p) => p.conn && this.gameOf(p) === game);
+  }
+
+  /** What this person is playing: the table's game, or with everyone at a solitaire game of their own, theirs. */
+  private gameOf(p: Player): GameId | null {
+    return this.game?.gameOf?.(p.session) ?? this.game?.id ?? null;
   }
 
   /** Add up the time since the last change, at the old head count. Call before anyone comes or goes. */
   private accrue() {
-    const s = this.session;
-    if (!s) return;
     const now = this.deps.now();
-    const dt = Math.max(0, now - s.lastAt);
-    const n = this.humansConnected();
-    s.personMs += n * dt;
-    if (n >= 1) s.activeMs += dt;
-    if (n >= 2) s.groupMs += dt;
-    s.lastAt = now;
+    for (const s of this.sessions.values()) {
+      const dt = Math.max(0, now - s.lastAt);
+      const n = this.playing(s.game).length;
+      s.personMs += n * dt;
+      if (n >= 1) s.activeMs += dt;
+      if (n >= 2) s.groupMs += dt;
+      s.lastAt = now;
+    }
   }
 
-  /** Note who's here now. Call after anyone comes or goes. */
+  /** Note who's here now. Call after anyone comes or goes, or goes to another solitaire game. */
   private countPeople() {
-    const s = this.session;
-    if (!s) return;
-    s.peak = Math.max(s.peak, this.humansConnected());
-    for (const p of this.players.values()) if (p.conn && s.pids.size < 50) s.pids.add(p.pid);
+    if (!this.sessions.size) return;
+    for (const p of this.players.values()) {
+      const game = p.conn && this.gameOf(p);
+      if (!game) continue;
+      let s = this.sessions.get(game);
+      if (!s) this.sessions.set(game, (s = this.newSession(game)));
+      if (s.pids.size < 50) s.pids.add(p.pid);
+    }
+    for (const s of this.sessions.values()) s.peak = Math.max(s.peak, this.playing(s.game).length);
   }
 
   private endSession(endedBy: 'lobby' | 'room_closed') {
-    const s = this.session;
-    if (!s) return;
     this.accrue();
-    this.session = null;
-    this.log('game_session', {
-      game: s.game,
-      endedBy,
-      ms: this.deps.now() - s.startedAt,
-      activeMs: s.activeMs,
-      groupMs: s.groupMs,
-      personMs: s.personMs,
-      peak: s.peak,
-      players: s.pids.size,
-      pids: [...s.pids],
-      chats: s.chats,
-    });
+    for (const s of this.sessions.values())
+      this.log('game_session', {
+        game: s.game,
+        endedBy,
+        ms: this.deps.now() - s.startedAt,
+        activeMs: s.activeMs,
+        groupMs: s.groupMs,
+        personMs: s.personMs,
+        peak: s.peak,
+        players: s.pids.size,
+        pids: [...s.pids],
+        chats: s.chats,
+      });
+    this.sessions.clear();
   }
 
   /** `table`: how many play and who sat where, for games that let the table choose how many. */
@@ -487,7 +498,7 @@ export class Room {
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules }, this.levelOf(id));
     if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players }, this.levelOf(id));
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
-    if (isSolVariant(id)) return new SolitaireGame(this.host, id, id === 'spider' ? this.spiderSuits : 4, this.solRules[id]);
+    if (isSolVariant(id)) return new SolitaireGame(this.host, id);
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed }, this.levelOf(id));
   }
 
@@ -522,6 +533,12 @@ export class Room {
       puzzleStarted: (m) => this.puzzleStarted(m),
       toPage: () => this.backToPage(),
       photos: () => this.photoList(),
+      switching: (change) => {
+        this.accrue();
+        change();
+        this.countPeople();
+      },
+      membersChanged: () => this.broadcastMembers(),
       get testOnly() {
         return room.testOnly;
       },
@@ -601,7 +618,7 @@ export class Room {
   /** The problem feed's "dropped and didn't come back", for someone leaving the table for good. */
   private droppedForGood(p: Player) {
     if (!p.dropped || p.conn) return;
-    this.deps.problems?.server('dropped', { conn: p.dropped, game: this.game?.id ?? LOBBY });
+    this.deps.problems?.server('dropped', { conn: p.dropped, game: this.gameOf(p) ?? LOBBY });
     p.dropped = null;
   }
 
@@ -643,7 +660,13 @@ export class Room {
 
   members(): MemberInfo[] {
     const now = this.deps.now();
-    return [...this.players.values()].map((p) => ({ id: p.alias, name: p.name, color: p.color, connected: !!p.conn, ...(leftLongAgo(p, now) && { gone: true as const }), ...(outOfSight(p, now) && { hidden: true as const }) }));
+    return [...this.players.values()].map((p) => ({ id: p.alias, name: p.name, color: p.color, connected: !!p.conn, ...(leftLongAgo(p, now) && { gone: true as const }), ...(outOfSight(p, now) && { hidden: true as const }), ...this.solitaireOf(p) }));
+  }
+
+  /** Which solitaire game someone's playing, while the table's at those (MemberInfo). */
+  private solitaireOf(p: Player): Pick<MemberInfo, 'playing'> {
+    const game = this.gameOf(p);
+    return game && isSolVariant(game) ? { playing: game } : {};
   }
 
   /**
@@ -683,6 +706,7 @@ export class Room {
     const now = this.deps.now();
     const existing = this.players.get(session);
     if (existing) {
+      this.carryOn(now);
       if (existing.conn && existing.conn !== conn) {
         existing.conn.send(JSON.stringify({ t: 'error', code: 'replaced', message: 'Opened in another tab.' } satisfies ServerMessage));
         existing.conn.close(4000, 'replaced');
@@ -735,11 +759,12 @@ export class Room {
     if (!old && this.players.size && ![...this.players.values()].some((o) => o.named)) return { ok: false, code: 'room-closed', message: 'That room has closed or the code is wrong.' };
     const oldSeat = old ? (this.game?.seatOf?.(old.session) ?? undefined) : undefined;
     const oldTableSeat = old ? this.setup.seats.indexOf(old.session) : -1;
+    const gone = !old && this.players.size >= this.capacity() ? this.makingWay(now)[0] : null;
+    if (gone === undefined) return { ok: false, code: 'room-full', message: 'Room is full.' };
+    this.carryOn(now);
     if (old) {
       this.removeForGood(old, 'came_back');
-    } else if (this.players.size >= this.capacity()) {
-      const gone = this.makingWay(now)[0];
-      if (!gone) return { ok: false, code: 'room-full', message: 'Room is full.' };
+    } else if (gone) {
       // Their "left" notice first, if housekeeping hasn't got to it yet.
       this.postPendingLeaves(now);
       this.removeForGood(gone, 'made_way');
@@ -794,6 +819,7 @@ export class Room {
     // (Back in a new tab: a game without seats hands over what it kept for their old session.)
     if (this.game && !this.game.addPlayer(p, oldSeat ?? tableSeat, old?.session)) {
       this.players.delete(session);
+      if (this.emptySince !== null) this.stillSince = now;
       return { ok: false, code: 'room-full', message: 'Room is full.' };
     }
     // (The table is told once who's here has changed, below: also when it's their old seat, which
@@ -807,6 +833,7 @@ export class Room {
     this.emptySince = null;
     this.firstJoinAt ??= now;
     if (!conn.test) this.testOnly = false;
+    if (!conn.auto) this.autoOnly = false;
     // did: the browser's device number, scrambled, so the admin page counts devices, not tabs.
     // kind: phone, tablet or computer. back: the same person in a new tab, given their place
     // back (the admin page's joins leave them out). test: an automated test or the staging site,
@@ -903,7 +930,10 @@ export class Room {
       p.pendingLeave = { at: now, text: note ? `${p.name} left. ${note}` : `${p.name} left.` };
       p.leaveAnnounced = false;
     }
-    if (this.humansConnected() === 0) this.emptySince = now;
+    if (this.humansConnected() === 0) {
+      this.emptySince = now;
+      this.stillSince = now;
+    }
     this.broadcastMembers();
     // (Looked at before the vote: one their going ends may switch games, and the new game's
     // countdown then runs as ever, for the phone that just dropped to come back in.)
@@ -966,8 +996,7 @@ export class Room {
     this.countdownOver(now);
     this.voteOver(now);
     this.swapsOver(now);
-    // (Empty, but the game is keeping someone's deal for them a while: it stays open for that.)
-    if (this.emptySince !== null) return now - this.emptySince >= this.deps.emptyRoomMs && !this.game?.keepsForLeavers?.(now) ? 'empty' : false;
+    if (this.emptySince !== null) return now - this.emptySince >= this.emptyFor() ? 'empty' : false;
     // People are connected: close it if none of them has played or talked for a long while,
     // after a minute's warning (anything anyone does in that minute keeps it open).
     const idleMs = this.deps.idleRoomMs ?? IDLE_ROOM_MS;
@@ -981,6 +1010,26 @@ export class Room {
       this.log('idle_warning', {});
     }
     return false;
+  }
+
+  /** How long this table stays open with nobody at it: longer for the solitaire games (tableTimes.ts). */
+  private emptyFor(): number {
+    const ms = Math.max(this.deps.emptyRoomMs, this.game?.keepEmptyMs ?? 0);
+    return this.autoOnly ? Math.min(ms, AUTOMATED_EMPTY_MS) : ms;
+  }
+
+  /**
+   * Everyone has gone, and the game waits for someone to come back (ServerGame.stoodStill): the
+   * hand you left is the one you come back to, and an empty table costs the server nothing.
+   */
+  private get standsStill() {
+    return this.stillSince !== null && !!this.game?.stoodStill;
+  }
+
+  /** Someone is coming in: a game that stood still carries on, before it hears who. */
+  private carryOn(now: number) {
+    if (this.standsStill) this.game!.stoodStill!(now - this.stillSince!);
+    this.stillSince = null;
   }
 
   close(reason: string) {
@@ -1122,8 +1171,6 @@ export class Room {
       this.mahjongRules = { points, full: points && c.mahjong.full, learning };
     }
     if (c.river !== undefined && id === 'river') this.riverMinutes = c.river;
-    if (c.spider !== undefined && id === 'spider') this.spiderSuits = c.spider as SolSuitCount;
-    if (c.sol && isSolVariant(id)) this.solRules[id] = solRulesFor(id, c.sol);
     if (c.jigsaw && id === 'jigsaw') this.puzzle = this.puzzleFrom(c.jigsaw) ?? this.puzzle;
   }
 
@@ -1314,32 +1361,6 @@ export class Room {
     this.broadcastTable();
   }
 
-  /** Spider: how many suits (1, 2 or 4). */
-  private setSpiderRules(p: Player, suits: SolSuitCount) {
-    if (this.game || this.setup.pick !== 'spider' || suits === this.spiderSuits) return;
-    this.spiderSuits = suits;
-    this.lineAbout(p, `${p.name} chose Spider with ${suits} ${suits === 1 ? 'suit' : 'suits'}.`);
-    this.restartCountdown();
-    this.broadcastTable();
-  }
-
-  /** A solitaire game's optional rules: Draw 1 or 3, how many times through the pile, Undo. */
-  private setSolRules(p: Player, rules: SolRules) {
-    const id = this.setup.pick;
-    if (this.game || !id || !isSolVariant(id)) return;
-    const was = this.solRules[id];
-    const now = solRulesFor(id, rules);
-    if (now.draw === was.draw && now.trips === was.trips && now.undo === was.undo) return;
-    this.solRules[id] = now;
-    const said: string[] = [];
-    if (now.draw !== was.draw) said.push(`${p.name} chose Draw ${now.draw}.`);
-    if (now.trips !== was.trips) said.push(now.trips ? `${p.name} chose to go through the pile ${now.trips === 1 ? 'once' : `${now.trips} times`}.` : `${p.name} chose no limit on times through the pile.`);
-    if (now.undo !== was.undo) said.push(`${p.name} turned Undo ${now.undo ? 'on' : 'off'}.`);
-    this.lineAbout(p, said.join(' '));
-    this.restartCountdown();
-    this.broadcastTable();
-  }
-
   /**
    * Move to an empty seat at the table (tapping it on a game's page), leaving your old one. Any
    * time between games: seats are the table's, not a game's (user, 2026-12-14).
@@ -1460,8 +1481,6 @@ export class Room {
       ...(isRuledGame(this.setup.pick) ? { rules: { ...this.rulesOf(this.setup.pick) } } : {}),
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
-      ...(this.setup.pick === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
-      ...(this.setup.pick && isSolVariant(this.setup.pick) ? { sol: { ...this.solRules[this.setup.pick] } } : {}),
       ...(this.setup.pick === 'jigsaw' && this.puzzle ? { jigsaw: { ...this.puzzle } } : {}),
       ...(this.setup.startsAt !== null ? { startsInMs: Math.max(0, this.setup.startsAt - this.deps.now()) } : {}),
     };
@@ -1542,7 +1561,7 @@ export class Room {
     // (The game looks at who plays its seats now, not at the next second's look: Tanks hands
     // their tank back from the computer before they can drive it.)
     this.game.seatWatchers?.();
-    p.conn.send(JSON.stringify({ t: 'game', game: this.game.id } satisfies ServerMessage));
+    p.conn.send(JSON.stringify({ t: 'game', game: this.gameOf(p) } satisfies ServerMessage));
     this.game.sendInit(p, false);
   }
 
@@ -1555,6 +1574,8 @@ export class Room {
   private propose(p: Player, id: GameId, choices?: GameChoices) {
     const running = this.game;
     if (!running || this.vote || p.outSince === null || id === running.id) return;
+    // (From one solitaire game to another only you go, and nobody's asked: user, 2026-12-28.)
+    if (isSolo(running.id) && isSolo(id)) return;
     if (!isOffered(id, !!p.conn?.onStaging)) {
       this.notice(p, 'That game isn’t available right now.');
       return;
@@ -1910,12 +1931,6 @@ export class Room {
       case 'rv-rules':
         this.setRiverRules(p, msg.minutes);
         return;
-      case 'sp-rules':
-        this.setSpiderRules(p, msg.suits as SolSuitCount);
-        return;
-      case 'sol-rules':
-        this.setSolRules(p, msg.rules);
-        return;
       case 'ready':
         this.setReady(p, msg.ready);
         return;
@@ -1954,7 +1969,7 @@ export class Room {
         if (p.voiceRoutes.has(key) || p.voiceRoutes.size >= 30) return;
         p.voiceRoutes.add(key);
         this.log('voice_link', { pid: p.pid, route: msg.route });
-        if (msg.route === 'failed') this.deps.problems?.server('voice-failed', { conn: p.conn, game: this.game?.id ?? LOBBY });
+        if (msg.route === 'failed') this.deps.problems?.server('voice-failed', { conn: p.conn, game: this.gameOf(p) ?? LOBBY });
         return;
       }
       case 'problem':
@@ -1963,7 +1978,7 @@ export class Room {
         this.deps.problems?.browser(msg, {
           conn: p.conn,
           key: personKey(p.did, p.pid),
-          game: this.game?.id ?? LOBBY,
+          game: this.gameOf(p) ?? LOBBY,
           known: () => this.knownWords(),
         });
         return;
@@ -2018,21 +2033,25 @@ export class Room {
     const sender = invite ? this.players.get(invite.session) : undefined;
     const starter = this.starter ? this.players.get(this.starter) : undefined;
     const named = [...this.players.values()].filter((p) => p.named);
-    // Nobody here has chosen a name: someone on their own, not open to anyone (join refuses too).
-    if (this.players.size && !named.length) return { ok: false, reason: 'closed' };
-    const from = (sender?.named ? sender.name : null) ?? (starter?.named ? starter.name : null);
     const did = deviceId ? devicePseudonym(deviceId) : null;
     const mine = did ? [...this.players.values()].filter((p) => p.did === did) : [];
+    // Nobody here has chosen a name: someone on their own, not open to anyone but them, back on
+    // this device (as join has it).
+    if (this.players.size && !named.length && !mine.length) return { ok: false, reason: 'closed' };
+    const away = mine.find((p) => !p.conn && p.awaySince !== null);
+    const me = away ?? mine[0];
+    const from = (sender?.named ? sender.name : null) ?? (starter?.named ? starter.name : null);
     return {
       ok: true,
       from,
       for: invite?.for ?? null,
-      game: this.game?.id ?? this.setup.pick,
+      game: (me && this.gameOf(me)) ?? this.currentGame(),
       people: named.filter((p) => p.conn).map((p) => p.name),
       away: named.filter((p) => !p.conn).map((p) => p.name),
       full: this.openSlots() <= 0,
-      back: mine.find((p) => !p.conn && p.awaySince !== null)?.name ?? null,
+      back: away?.name ?? null,
       here: mine.some((p) => !!p.conn),
+      v: PROTOCOL_VERSION,
     };
   }
 
@@ -2050,13 +2069,12 @@ export class Room {
    * site left out. Relayed means a link to someone still in voice goes through our relay.
    */
   census(): CensusEntry[] {
-    const game = this.game?.id ?? LOBBY;
     const inVoice = new Set([...this.players.values()].filter((o) => o.inVoice && o.conn).map((o) => o.alias));
     const out: CensusEntry[] = [];
     for (const p of this.players.values()) {
       if (!p.conn || p.conn.test) continue;
       const relayed = p.inVoice && [...p.voiceVia].some(([alias, route]) => route === 'relayed' && inVoice.has(alias));
-      out.push({ key: personKey(p.did, p.pid), table: this.code, game, kind: p.conn.kind ?? null, inVoice: p.inVoice, relayed });
+      out.push({ key: personKey(p.did, p.pid), table: this.code, game: this.gameOf(p) ?? LOBBY, kind: p.conn.kind ?? null, inVoice: p.inVoice, relayed });
     }
     return out;
   }
@@ -2195,7 +2213,9 @@ export class Room {
       return;
     }
     this.deps.log.chat({ ...base, outcome: 'delivered' });
-    if (this.session) this.session.chats++;
+    const playing = this.gameOf(p);
+    const session = playing && this.sessions.get(playing);
+    if (session) session.chats++;
     this.recentMessages.set(msgId, { pid: p.pid, name: p.name, text: msg.text, at: now, reportedBy: new Set() });
     if (this.recentMessages.size > RECENT_MESSAGES) this.recentMessages.delete(this.recentMessages.keys().next().value!);
     this.pushHistory(msg);
@@ -2329,7 +2349,7 @@ export class Room {
       alias: p.alias,
       voice: this.voiceSettings(p),
       room: { code: this.code, kind: 'private' },
-      game: this.game?.id ?? null,
+      game: this.gameOf(p),
       members: this.members(),
       chat: this.chatHistory.slice(),
       chatFilter: this.chatFilter,
@@ -2382,7 +2402,7 @@ export class Room {
   /** Advance one tick. Returns the tick duration in ms. */
   step(): number {
     const start = performance.now();
-    this.game?.step();
+    if (!this.standsStill) this.game?.step();
     return performance.now() - start;
   }
 
@@ -2422,9 +2442,9 @@ export class Room {
     }
   }
 
-  /** How many ticks apart this room's game needs stepping, or null with no game running. */
+  /** How many ticks apart this room's game needs stepping, or null with no game running (or nobody here to play it). */
   get tickEvery(): number | null {
-    return this.game ? (this.game.tickEvery ?? 1) : null;
+    return this.game && !this.standsStill ? (this.game.tickEvery ?? 1) : null;
   }
 
   private log(type: string, fields: Record<string, unknown>) {

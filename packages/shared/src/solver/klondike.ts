@@ -7,7 +7,7 @@
 // waste without touching the table is known: every third one from the mark (every one, turning one),
 // then every third from the start. "Turn until that card shows, then play it" is one move here, and
 // the replay spells out the turns.
-import type { SolBoard } from '../../packages/shared/src/solitaire';
+import type { SolBoard } from '../solitaire';
 import { cardNum, DRAW, rankOf, redOf, suitOf, type Act, type Budget, type SolveResult } from './common';
 
 const SUIT_LETTERS = 'SHDC';
@@ -19,12 +19,13 @@ export function solveKlondike(board: SolBoard, budget: Budget): SolveResult {
   const downN = board.tableau.map((c) => c.down.length);
   const up = board.tableau.map((c) => c.up.map(cardNum));
   const fnd = [0, 0, 0, 0];
-  // The row: the order the pile's cards turn up (the pile's top first). `pos` is where each started, for the key.
-  const tal = [...board.stock].reverse().map(cardNum);
+  for (const f of board.foundations) if (f.length) fnd[suitOf(cardNum(f[0]))] = f.length;
+  // The row: the order the pile's cards turn up (what's on the waste, then the pile's top first). `pos` is where each started, for the key.
+  const tal = [...board.waste, ...[...board.stock].reverse()].map(cardNum);
   const pos = tal.map((_, i) => i);
   let mask = (1 << tal.length) - 1;
-  let p = 0; // how many of the row are on the waste
-  let home = 0;
+  let p = board.waste.length; // how many of the row are on the waste
+  let home = fnd.reduce((a, b) => a + b);
   const DRAW_N = board.draw;
   // How many times the row can start again (no limit: the key leaves it out, as it changes nothing).
   const maxTurned = board.trips ? board.trips - 1 : Infinity;

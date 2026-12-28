@@ -10,6 +10,8 @@ export interface Conn {
   net?: string;
   /** An automated test, or someone on the staging site: left out of the site's counts (metrics.ts). */
   test?: boolean;
+  /** An automated test alone, not staging's visitors: tables only these were at close sooner (Room.emptyFor). */
+  auto?: boolean;
   /** Came in on the staging site or a computer of our own: may pick games offered on staging only (games.ts). */
   onStaging?: boolean;
   /** Phone, tablet or computer, as the page's hello said (for the counts and the problem feed). */
@@ -182,6 +184,10 @@ export interface GameHost {
   toPage?(): void;
   /** Photos people at the table uploaded for a jigsaw (in memory until the table closes). */
   photos?(): TablePhotoInfo[];
+  /** Solitaire: someone goes to another of the games in `change` (the time so far counts for the one they were at). */
+  switching?(change: () => void): void;
+  /** What the table is told about someone has changed (MemberInfo's `playing`): everyone hears. */
+  membersChanged?(): void;
   /** Only automated tests and staging visitors have been at this table (what goes wrong here is left out of the problem feed). */
   readonly testOnly?: boolean;
 }
@@ -210,6 +216,8 @@ export interface ServerGame {
    * the computers can take the colours nobody has (colourSeats). Their first views follow.
    */
   seated?(): void;
+  /** Solitaire: the game this person is playing, when each has their own (null: not theirs to say). */
+  gameOf?(session: string): GameId | null;
   /** For games with seats: which one this member has (null if none, or watching). */
   seatOf?(session: string): number | null;
   /**
@@ -247,9 +255,13 @@ export interface ServerGame {
   usesPhoto?(image: string): boolean;
   /** Nothing is being played yet (Jigsaw, while a saved puzzle is read as it starts). */
   atSetup?(): boolean;
+  /** How long a table playing this stays open with nobody there, if that's longer than most (Room.emptyFor). */
+  readonly keepEmptyMs?: number;
   /**
-   * It's keeping something for someone who left (a Solitaire deal), so an empty table stays open
-   * while it does (Room.housekeeping), or there'd be nothing to come back to.
+   * Everyone was gone for `ms`, and the game stood still for them (the room doesn't step a game
+   * that has this while nobody's there): its waits carry on from where they were. Without it the
+   * computer would have played your hand, and the next, by the time you were back (user,
+   * 2026-12-28). A game where nothing happens on its own (Jigsaw, Solitaire) leaves this out.
    */
-  keepsForLeavers?(now: number): boolean;
+  stoodStill?(ms: number): void;
 }

@@ -33,12 +33,13 @@ import {
   type TableInfo,
 } from '@tank/shared';
 import { localWelcome, RoomApp, type EntryChoice, type ShellHooks } from './shell';
-import { defaultChoices } from './lobby';
 import { onStaging } from './staging';
 import type { Device } from './views';
 import { Sfx } from './audio';
 import { Gamepads, moveFocus, watchPadMode } from './gamepad';
-import { reloadForUpdate } from './reload';
+import { reloadForUpdate, reloadIfSiteAnswers } from './reload';
+import { forgetTable, noteTable, Rejoin } from './rejoin';
+import { newestSaved, openInATab, tabGame } from './solSaved';
 import { readActive, resumesTable, type Active, type AsItWas } from './resume';
 import { getDeviceId, inTableWords, Net } from './net';
 import { deviceKind } from './deviceKind';
@@ -116,8 +117,8 @@ let route: Route = routeFor();
 /** A table page's address as it's written: the landing's is /, a game's has its own name (/jigsaw). */
 const tablePath = (game: GameId | null) => (game ? `/${gameInfo(game).slug}` : '/');
 
-/** Show the page for the address. */
-function showRoute() {
+/** Show the page for the address. (`offer`: the landing may have the Rejoin button, unless this tab is going back to its table by itself.) */
+function showRoute(offer = true) {
   route = routeFor();
   showError(null);
   nameEditing = false;
@@ -125,6 +126,7 @@ function showRoute() {
     // Old and unknown addresses settle on the landing; game addresses keep their name (/jigsaw).
     const want = tablePath(route.game);
     if (location.pathname !== want || location.search) history.replaceState(history.state, '', want);
+    if (offer) offerRejoin(route.game);
     if (!app) app = makeLocal(route.game);
     else app.setPage(route.game);
     enterGame();
@@ -187,13 +189,12 @@ window.addEventListener('popstate', () => {
     return;
   }
   if (app && app.held() && !$('game').hidden) {
-    // An iPhone or iPad: Back has already shown the page it went to (see armBack).
+    // An iPhone or iPad: Back has already shown the page it went to (see armBack), with no question.
+    // It's an easy swipe to make by accident, so your place is kept, and Rejoin on the home page
+    // goes back to it (user, 2026-12-28). A pick on your own just goes back to the games.
     if (backLeaves) {
-      if (app.alone()) {
-        // On your own: your game ends and its page shows (no question); a pick goes back to the games.
-        if (app.inGame) app.endAlone();
-        else app.switchGame();
-      } else leaveFriends();
+      if (app.alone() && !app.inGame) app.switchGame();
+      else stepAway();
       return;
     }
     // Back took the extra step: ask. (Forward onto it again: the question goes away.)
@@ -223,6 +224,7 @@ function goToPage(page: GameId | null) {
   }
   if (page === null) history.replaceState(null, '', '/');
   else history.pushState({ gdPage: true } satisfies PageStep, '', tablePath(page));
+  offerRejoin(page);
   app?.setPage(page);
 }
 /** A game's page opened from the landing (so ‹ is Back). */
@@ -241,8 +243,9 @@ interface PageStep {
  *
  * Not on an iPhone or iPad (any browser there: they're all Safari underneath). Safari slides the
  * page Back goes to into view before this page hears about it, so asking then made the table jump
- * back over it (user's iPad recording, 2026-12-08). There Back just leaves the table, and the page
- * it slid in is the one you're on (user, 2026-12-10); on your own, it ends your game.
+ * back over it (user's iPad recording, 2026-12-08). There Back just goes, to the home page (user,
+ * 2026-12-10), and as nothing asked first, your place is kept for the Rejoin button there (stepAway;
+ * user, 2026-12-28).
  */
 interface BackStep {
   gdTable: true;
@@ -425,6 +428,23 @@ function setJoinClosed(closed: boolean) {
   $('join-about').hidden = closed;
 }
 
+/** What the server says about a table, for this device (the join page, and Rejoin): null without an answer. */
+async function askTable(code: string, token: string | null = null): Promise<TableInfo | null> {
+  try {
+    // The code's own copy of the server, also after an update has moved new visitors to another.
+    const q = new URLSearchParams({ code, slot: slotOfCode(code) });
+    if (token) q.set('i', token);
+    // This device's number, so a seat you left here is known as yours (your table knows you again
+    // in a new tab, the same way).
+    const device = getDeviceId();
+    // x-gd: it's our own page asking (server.ts counts wrong codes only then).
+    const res = await fetch(`/api/table?${q}`, { cache: 'no-store', headers: { 'x-gd': '1', ...(device && { 'x-gd-device': device }) } });
+    return res.ok ? ((await res.json()) as TableInfo) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Open the join page: reset it, then look the table up. */
 function loadJoin(p: Extract<Route, { kind: 'join' }>) {
   $('join-title').textContent = 'Join the table';
@@ -445,19 +465,8 @@ async function refreshJoin(p: Extract<Route, { kind: 'join' }>, first = false) {
   const title = $('join-title');
   const detail = $('join-detail');
   const form = $('join-form');
-  let info: TableInfo | null = null;
-  try {
-    const q = new URLSearchParams({ code: p.code, slot: slotOfCode(p.code) });
-    if (p.token) q.set('i', p.token);
-    // This device's number, so a seat you left here is known as yours (your table knows you again
-    // in a new tab, the same way).
-    const device = getDeviceId();
-    // x-gd: it's our own page asking (server.ts counts wrong codes only then).
-    const res = await fetch(`/api/table?${q}`, { cache: 'no-store', headers: { 'x-gd': '1', ...(device && { 'x-gd-device': device }) } });
-    if (res.ok) info = (await res.json()) as TableInfo;
-  } catch {
-    /* offline or an old server: the page still works, just without names */
-  }
+  // (Null: offline or an old server. The page still works, just without names.)
+  const info = await askTable(p.code, p.token);
   // The address may have changed (or you joined) while we waited.
   const stillHere = () => route.kind === 'join' && route.code === p.code && !$('landing').hidden;
   if (!stillHere()) return;
@@ -609,6 +618,10 @@ let net: Net | null = null;
 let pending: Net | null = null;
 /** `pending` is opening the table on screen (Start, Invite, a reload), which waits for it. */
 let pendingAttach = false;
+/** ...behind a solitaire game that's already on (ShellHooks.openQuietly): nothing waits for it. */
+let pendingQuiet = false;
+/** An update means this page can't talk to tables: it reloads once the solitaire game that's on is over. */
+let updateWaits = false;
 /** Who we're waiting to be let in as, from a join page: set from a tap on Join until it works out or doesn't. */
 let waitingToJoin: EntryChoice | null = null;
 
@@ -644,6 +657,72 @@ function getActive(): Active | null {
   }
 }
 
+// ---- the table this device was last at, whichever tab: the home page's Rejoin (rejoin.ts)
+
+/** The home page's Rejoin button: whether there's a table to go back to. */
+const rejoin = new Rejoin({
+  look: (code) => askTable(code),
+  saved: newestSaved,
+  openElsewhere: openInATab,
+  changed: () => app?.rejoinChanged(),
+  home: () => (atHome() || aloneThere()) && !$('game').hidden && app?.currentPage === null && !app.inGame,
+});
+/** At no table, nor on the way to one. (One that's opening behind a solitaire game doesn't count: that may have ended.) */
+const atHome = () => route.kind === 'table' && !app?.attached && (!pending || pendingQuiet);
+/** At a table of your own: only a saved solitaire game is offered. */
+const aloneThere = () => route.kind === 'table' && !!app?.attached && app.alone();
+
+/** A page between games is opening: the landing looks for a table, or a saved game, to go back to. */
+function offerRejoin(page: GameId | null) {
+  if (page !== null) return;
+  if (atHome()) rejoin.open();
+  else if (aloneThere()) rejoin.open(false);
+}
+
+/** Remember the table on screen, as it is now. */
+function noteNow() {
+  if (app?.attached) noteTable(app.tableNow());
+}
+window.setInterval(noteNow, 60_000);
+window.addEventListener('pagehide', noteNow);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') noteNow();
+  else if (app?.currentPage === null) offerRejoin(null);
+});
+window.addEventListener('online', () => {
+  if (app?.currentPage === null) offerRejoin(null);
+});
+
+/**
+ * Rejoin, on the home page: straight back into your place, with the mic off. A solitaire game saved
+ * here shows at once, and its table, if it's still open, is gone back to behind it.
+ */
+function rejoinTable() {
+  const back = rejoin.tapped();
+  if (!back || !app || app.inGame || !(atHome() || aloneThere())) return;
+  const { game, code } = back;
+  if (!game) {
+    app.resuming();
+    connect({ kind: 'private', code: code! }, { mic: false, resumed: true, tapped: true }, 'attach');
+    return;
+  }
+  // A step on from the home page, as its own page's Start is: the browser's Back comes back here.
+  if (app.currentPage === null) history.pushState({ gdPage: true } satisfies PageStep, '', '/');
+  if (app.attached) return app.start(game, {}, false);
+  if (!code) {
+    rejoin.hide();
+    return app.start(game, {}, false);
+  }
+  const at = app;
+  const waiting = () => app === at && at.playsHere && !at.attached && !pending;
+  at.comeBack(game);
+  rejoin.hide();
+  void rejoin.find(code, waiting).then((open) => {
+    if (open && waiting()) connect({ kind: 'private', code }, { mic: false, resumed: true, tapped: true, quiet: true }, 'attach');
+    else if (app === at && !at.attached && !pending) at.noTable();
+  });
+}
+
 /** Ask for the mic straight from the tap, so the browser's question answers "with mic on". */
 function requestMic(): Promise<MediaStream> | null {
   if (!voiceSupported()) return null;
@@ -667,12 +746,24 @@ function tapAudioContext(): AudioContext | null {
 
 /** What the shell asks of this page (shell.ts ShellHooks). */
 const hooks: ShellHooks = {
-  open: (start) => connect(start ? { kind: 'create-private', game: start.game, start: start.choices } : { kind: 'create-private' }, { mic: false, game: start?.game ?? null }, 'attach'),
+  open: (start) => {
+    // (An update waiting for the solitaire game to end: a table needs it now. The game comes back.)
+    if (updateWaits) return void reloadIfSiteAnswers(() => true).then((going) => going || app?.openFailed("Couldn't reach Games Drawer. Check your internet connection and try again."));
+    connect(start ? { kind: 'create-private', game: start.game, start: start.choices } : { kind: 'create-private' }, { mic: false, game: start?.game ?? null }, 'attach');
+  },
+  openQuietly: (game, choices) => connect({ kind: 'create-private', game, start: choices }, { mic: false, game, quiet: true }, 'attach'),
+  soloOver: () => {
+    if (updateWaits) void reloadIfSiteAnswers(() => !!app && !app.inGame);
+  },
+  landing: () => offerRejoin(null),
   leave: () => leaveFriends(),
   goTo: (page) => goToPage(page),
   address: (path) => history.replaceState(history.state, '', path),
   held: (held) => (held ? armBack() : stepOffBack()),
   madeUp: () => !knownName(),
+  tableChanged: noteNow,
+  rejoin: () => (app?.attached && !app.alone() ? null : rejoin.button),
+  rejoinTable,
 };
 
 /** How you're at a table of one: no mic, nothing to keep. */
@@ -695,8 +786,11 @@ function goLocal(page: GameId | null, why: string | null = null) {
   setActive(null);
   net?.close();
   net = null;
+  dropQuiet();
   const onBackStep = !!(history.state as BackStep | null)?.gdTable;
   app?.dispose();
+  app = null;
+  offerRejoin(page);
   app = makeLocal(page);
   if (route.kind === 'table') {
     history.replaceState(onBackStep ? history.state : null, '', app.address());
@@ -705,17 +799,35 @@ function goLocal(page: GameId | null, why: string | null = null) {
   if (why) app.toast(why);
 }
 
+/** A table on its way behind a solitaire game isn't wanted now. */
+function dropQuiet() {
+  if (!pending || !pendingQuiet) return;
+  pending.drop();
+  pending = null;
+  pendingQuiet = false;
+}
+
 /** Leave table (asked first): back to the landing, on your own ("Leaving friends takes you to the landing"). */
 function leaveFriends() {
+  if (app?.attached) forgetTable(app.tableNow().code);
+  goLocal(null);
+}
+
+/** Off to the home page without leaving the table (Back on an iPhone or iPad): it keeps your place, as for a closed tab. */
+function stepAway() {
+  noteNow();
+  net?.drop();
+  net = null;
   goLocal(null);
 }
 
 /**
  * Join a table (`how` 'join', from its invite page; `from` is what was tapped, where a reason it
  * didn't work shows), or open one for the table of one on screen ('attach': Start, Invite, or
- * coming back after a reload, `resumed`).
+ * coming back after a reload or with Rejoin, `resumed`; `tapped` for Rejoin; `quiet` behind a
+ * solitaire game that's on already).
  */
-function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; resumed?: boolean; game?: GameId | null }, how: 'join' | 'attach', from?: HTMLElement) {
+function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; resumed?: boolean; tapped?: boolean; quiet?: boolean; game?: GameId | null }, how: 'join' | 'attach', from?: HTMLElement) {
   // Called from a button tap, so sound is allowed to start (required on iPhone).
   sfx.unlock();
   let table: RoomRequest | null = null;
@@ -741,8 +853,10 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
   const device = detectDevice();
   // Joining another table while this one's own was opening (or coming back): it stops waiting,
   // so Start and Invite work again if the join doesn't.
-  if (pending && pendingAttach) app?.openFailed(null);
+  if (pending && pendingAttach && !pendingQuiet) app?.openFailed(null);
   pending?.close();
+  // Off to another table: the way back to the last one goes. (Tapped, it stays under "Reconnecting…".)
+  if (!opts.tapped && !opts.quiet) rejoin.hide();
   let toldFailed = false;
   const thisNet = new Net(
     room,
@@ -758,6 +872,10 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
           if (how === 'attach' && app && !app.attached) {
             // Start or Invite (or a reload): the table on screen becomes the real one, as it is.
             net = thisNet;
+            rejoin.hide();
+            // Back to a game from the home page is a step on from it, as its own page's Start is:
+            // the browser's Back comes back here.
+            if (opts.tapped && !opts.quiet && (msg.game || msg.table.pick) && app.currentPage === null && !$('game').hidden) history.pushState({ gdPage: true } satisfies PageStep, '', '/');
             app.attach(msg, thisNet, entry);
           } else {
             // In from an invite page: this table takes the place of whatever was on screen.
@@ -778,18 +896,36 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
         if (thisNet === net) app?.onMessage(msg);
       },
       onFatal: (err) => {
-        if (err.code === 'version' && reloadForUpdate()) return;
+        // An update changed how pages talk to tables. A solitaire game on your own needn't stop for
+        // it: the page reloads once it's over (soloOver).
+        const soloAlone = !!app?.playsHere && app.alone() && (thisNet === net || !!opts.quiet);
+        if (err.code === 'version' && soloAlone) updateWaits = true;
+        else if (err.code === 'version' && reloadForUpdate()) return;
         const why = inTableWords(err.message);
+        const closed = err.code === 'not-found' || err.code === 'room-closed';
+        const at: RoomRequest = table ?? room;
+        if (closed && at.kind === 'private') forgetTable(at.code);
         if (thisNet !== net) {
           // Never got in.
           if (pending === thisNet) pending = null;
           dropEntry(entry);
+          if (opts.quiet) {
+            // The solitaire game on screen does without: there's another try as it's played, but not
+            // for an update, or for a table that was gone back to (a new one opens now).
+            setActive(null);
+            if (updateWaits) app?.detach(null, true);
+            else if (opts.resumed && closed) app?.noTable();
+            else app?.openFailed(null);
+            return;
+          }
           if (how === 'attach') {
             // A reload that couldn't go back: on your own, quietly if the table has closed, and
             // saying why if it's anything else (full, too many tries).
             if (opts.resumed) {
               setActive(null);
-              app?.reconnectFailed(err.code === 'not-found' || err.code === 'room-closed' ? null : why);
+              rejoin.hide();
+              // (Closed just as you tapped Rejoin: a tap is always answered.)
+              app?.reconnectFailed(!closed ? why : opts.tapped ? 'That table has closed.' : null);
             } else app?.openFailed(why);
             return;
           }
@@ -810,13 +946,22 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
         // Was in. On your own a table closing says nothing, and you stay where you were; leaving
         // friends goes to the landing, with the reason.
         const alone = !app || app.alone();
+        // A solitaire game goes on without the table, on this page (user, 2026-12-28).
+        if (app?.playsHere) {
+          setActive(null);
+          net = null;
+          app.detach(why, err.code === 'replaced' || updateWaits);
+          return;
+        }
         goLocal(alone ? (app?.pageNow() ?? null) : null, alone && err.code === 'room-closed' ? null : why);
       },
       onReconnecting: () => {
         if (thisNet === net) {
-          app?.showReconnecting();
+          app?.lostTouch();
           return;
         }
+        // Behind a solitaire game nothing waits for it: it just keeps trying.
+        if (opts.quiet) return;
         // Sent the next time this browser gets to a table (once for each try at getting in).
         if (!toldFailed) problems.report('connect-failed', { game: entry.game ?? null });
         toldFailed = true;
@@ -838,12 +983,14 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
         setBusy(false);
         showError(why);
       },
+      minds: () => !app?.playsHere,
     },
     deviceKind(),
     () => !knownName(),
   );
   pending = thisNet;
   pendingAttach = how === 'attach';
+  pendingQuiet = !!opts.quiet;
   thisNet.connect();
 }
 
@@ -912,19 +1059,22 @@ window.visualViewport?.addEventListener('resize', unscrollSoon);
 const resume = getActive();
 if (resume && resume.room.kind === 'private' && resumesTable(route, resume.room.code)) {
   if (route.kind === 'join') history.replaceState(null, '', '/');
-  showRoute();
+  // A solitaire game was on the screen: it's saved here, so it's back at once, and the table behind it.
+  const solitaire = tabGame();
+  showRoute(false);
   // (Start, Invite and adding a photo wait for it, rather than opening a second table.)
-  (app as RoomApp | null)?.resuming();
-  connect(resume.room, { ...resume, resumed: true }, 'attach');
+  if (solitaire) (app as RoomApp | null)?.comeBack(solitaire);
+  else (app as RoomApp | null)?.resuming();
+  connect(resume.room, { ...resume, resumed: true, quiet: !!solitaire }, 'attach');
 } else {
   if (resume) setActive(null);
   showRoute();
   // The solitaire games' own addresses deal you straight in (user, 2026-12-13; kept on
   // 2026-12-14: "I'd like the solitaire games to go straight into the game still"), with a
-  // made-up name and Spider at 1 suit. Only for an address typed or followed: going through the
+  // made-up name and Spider at 1 suit, or into the game you have saved there. Only for an address typed or followed: going through the
   // browser's history never opens a table by itself. (Their tiles on the landing open their page,
   // with Start, like every game's.)
-  if (route.kind === 'table' && route.game && isSolo(route.game) && !cameThroughHistory()) (app as RoomApp | null)?.start(route.game, defaultChoices(route.game));
+  if (route.kind === 'table' && route.game && isSolo(route.game) && !cameThroughHistory()) (app as RoomApp | null)?.start(route.game, {}, false);
 }
 
 /** This page was loaded by the browser's Back or Forward. */

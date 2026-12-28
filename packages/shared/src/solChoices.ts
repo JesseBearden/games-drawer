@@ -22,26 +22,28 @@ export const SOL_DRAWS: readonly SolDraw[] = [1, 3];
 export type SolTrips = 0 | 1 | 3;
 export const SOL_TRIPS: readonly SolTrips[] = [0, 3, 1];
 
-/** A solitaire game's optional rules. Only Solitaire has `draw`, only Solitaire and Pyramid `trips`; every game has Undo. */
+/** A solitaire game's optional rules. Only Solitaire has `draw`, only Solitaire and Pyramid `trips`; every game has Undo and Hint. */
 export interface SolRules {
   draw: SolDraw;
   trips: SolTrips;
   undo: boolean;
+  /** There's a Hint button, which points out a good move (user, 2026-12-28). */
+  hint: boolean;
 }
 
 /** Which rules a game offers on its page. */
-export const solOffers = (v: SolVariant) => ({ draw: v === 'klondike', trips: v === 'klondike' || v === 'pyramid', undo: true });
+export const solOffers = (v: SolVariant) => ({ draw: v === 'klondike', trips: v === 'klondike' || v === 'pyramid', undo: true, hint: true });
 
 /**
  * Each game's rules before anyone changes them: as they were before there was a choice (Solitaire
  * turning three, as many times through as you like; Pyramid three times through: the rules agreed
- * 2026-12-13 and 2026-12-14), and Undo on.
+ * 2026-12-13 and 2026-12-14), Undo on, and Hint on (user, 2026-12-28).
  */
 export function solDefaultRules(v: SolVariant): SolRules {
-  return { draw: v === 'klondike' ? 3 : 1, trips: v === 'pyramid' ? 3 : 0, undo: true };
+  return { draw: v === 'klondike' ? 3 : 1, trips: v === 'pyramid' ? 3 : 0, undo: true, hint: true };
 }
 
-/** A game's rules from anything (an untrusted page's, or the table's for another game): what it doesn't offer is its default. */
+/** A game's rules from anything (a saved game's, say): what it doesn't offer is its default. */
 export function solRulesFor(v: SolVariant, r?: Partial<SolRules> | null): SolRules {
   const d = solDefaultRules(v);
   const o = solOffers(v);
@@ -49,13 +51,6 @@ export function solRulesFor(v: SolVariant, r?: Partial<SolRules> | null): SolRul
     draw: o.draw && (r?.draw === 1 || r?.draw === 3) ? r.draw : d.draw,
     trips: o.trips && (r?.trips === 0 || r?.trips === 1 || r?.trips === 3) ? r.trips : d.trips,
     undo: typeof r?.undo === 'boolean' ? r.undo : d.undo,
+    hint: typeof r?.hint === 'boolean' ? r.hint : d.hint,
   };
-}
-
-/** Rules from an untrusted page: null unless every part is one of the choices. */
-export function parseSolRules(v: unknown): SolRules | null {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const o = v as Record<string, unknown>;
-  if ((o.draw !== 1 && o.draw !== 3) || (o.trips !== 0 && o.trips !== 1 && o.trips !== 3) || typeof o.undo !== 'boolean') return null;
-  return { draw: o.draw, trips: o.trips, undo: o.undo };
 }

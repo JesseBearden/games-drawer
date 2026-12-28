@@ -32,3 +32,6 @@ export * from './mahjongLearn';
 export * from './river';
 export * from './problems';
 export * from './solitaire';
+export * from './solPlay';
+export * from './solHint';
+export * from './tableTimes';

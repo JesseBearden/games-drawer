@@ -1,7 +1,7 @@
 // FreeCell solver: a best-first search over whole positions (the most promising first), with every
 // position seen once (columns and free cells in any order count as the same position), and cards sent
 // home automatically when nothing could still want to go on them.
-import type { SolBoard } from '../../packages/shared/src/solitaire';
+import type { SolBoard } from '../solitaire';
 import { cardNum, Heap, rankOf, redOf, suitOf, type Act, type Budget, type SolveResult } from './common';
 
 interface S {
@@ -95,9 +95,10 @@ function score(s: S): number {
 export function solveFreecell(board: SolBoard, budget: Budget): SolveResult {
   const start: S = {
     cols: board.tableau.map((c) => c.up.map(cardNum)),
-    cells: [-1, -1, -1, -1],
+    cells: board.cells.map((c) => (c ? cardNum(c) : -1)),
     fnd: [0, 0, 0, 0],
   };
+  for (const f of board.foundations) if (f.length) start.fnd[suitOf(cardNum(f[0]))] = f.length;
   const firstActs: Act[] = [];
   autoHome(start, firstActs);
   const encs: string[] = [enc(start)];
@@ -114,11 +115,16 @@ export function solveFreecell(board: SolBoard, budget: Budget): SolveResult {
     for (let i = id; i >= 0; i = parent[i]) out.push(steps[i]);
     return out.reverse().flat();
   };
+  let best = 0;
+  let bestScore = score(start);
+  const bestWay = () => finish(best);
 
   while (heap.size) {
-    if (++nodes > budget.nodes || ((nodes & 1023) === 0 && Date.now() - t0 > budget.ms)) return { acts: null, nodes, exhausted: false };
+    if (++nodes > budget.nodes || ((nodes & 1023) === 0 && Date.now() - t0 > budget.ms)) return { acts: null, nodes, exhausted: false, best: bestWay() };
     const id = heap.pop();
     const s = dec(encs[id]);
+    const sc = score(s);
+    if (sc < bestScore) [best, bestScore] = [id, sc];
     const freeCells = s.cells.filter((c) => c < 0).length;
     const emptyCols = s.cols.filter((c) => !c.length).length;
     const firstEmpty = s.cols.findIndex((c) => !c.length);
@@ -188,5 +194,5 @@ export function solveFreecell(board: SolBoard, budget: Budget): SolveResult {
       if (firstCell >= 0 && tryChild((t, a) => (a.push({ from: `t${src}`, at: n - 1, to: 'C' }), (t.cells[firstCell] = top), t.cols[src].pop()))) return { acts: finish(encs.length - 1), nodes, exhausted: false };
     }
   }
-  return { acts: null, nodes, exhausted: true };
+  return { acts: null, nodes, exhausted: true, best: bestWay() };
 }

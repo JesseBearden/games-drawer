@@ -147,6 +147,39 @@
   translate: 0 calc(var(--ch) * -0.08);
   box-shadow: var(--card-up);
 }
+/* A hint (user, 2026-12-28): the card to move, and what's on it, lifts on a band of sunflower, and where
+   it goes lies on one. The band is this game's "look here", as it is on the card that would go out
+   in Three Thirteen: there are no turns here for sunflower to mean. It's drawn over the cards, so
+   the ones beside it never hide it, and lets every tap through. As it's shown, the card leans
+   twice towards where it goes (--lean-x and --lean-y, from solitaireView.ts). */
+#game .sol-card.sol-hinted {
+  translate: 0 calc(var(--ch) * -0.08);
+  z-index: calc(600 + var(--z, 0)) !important;
+}
+#game .sol-cards.is-leaning :is(.sol-hinted, .sol-band-from) {
+  animation: sol-lean 0.55s ease-in-out 0.15s 2;
+}
+@keyframes sol-lean {
+  50% {
+    translate: var(--lean-x) calc(var(--ch) * -0.08 + var(--lean-y));
+  }
+}
+#game .sol-band {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 900;
+  width: var(--cw);
+  border-radius: calc(var(--cw) * 0.08);
+  box-shadow:
+    0 0 0 4px var(--sunflower),
+    0 0 1px 4.4px color-mix(in oklab, var(--sunflower) 50%, transparent),
+    0 2px 5px 4px rgb(var(--shade) / 0.3);
+  pointer-events: none;
+}
+#game .sol-band-from {
+  translate: 0 calc(var(--ch) * -0.08);
+}
 /* Held: following your finger, lifted off the table. */
 #game .sol-card.sol-held {
   transition: none;
@@ -189,6 +222,7 @@
     transition: none;
   }
   #game .sol-card.sol-nope,
+  #game .sol-cards.is-leaning :is(.sol-hinted, .sol-band-from),
   #game .solitaire-view.sol-cheer .sol-home {
     animation: none;
   }
@@ -237,9 +271,32 @@
 #game .sol-who.is-away {
   opacity: 0.6;
 }
-/* A name: one line, or Note when it's long (.sol-nm-note), or two lines of Note when it's longer
-   still (.sol-nm-two), ending in "…" only past two (solitaireView.ts, fitStrip). */
+/* The name, and under it the game they're playing: each has their own (user, 2026-12-28). */
+#game .sol-tag {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#game .sol-plays {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: var(--type-note);
+}
+/* Four or five others on a phone: closer together, so "Solitaire" still fits under each name. */
+#game .sol-strip.is-packed {
+  gap: 4px;
+}
+#game .is-packed .sol-who {
+  gap: 1px;
+  padding: 0;
+}
+/* A name: one line, or Note when it's long (.sol-nm-note), then "…" (solitaireView.ts, fitStrip). */
 #game .sol-nm {
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -247,16 +304,6 @@
 }
 #game .sol-nm.sol-nm-note {
   font-size: var(--type-note);
-}
-/* (Two lines break between words only: fitStrip keeps a name to one line when a word of it is too
-   long for a line, as in a narrow tag with six at a small phone, where "Pen / ny" was the result.) */
-#game .sol-nm.sol-nm-two {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  max-block-size: 2.3em;
-  white-space: normal;
-  text-align: center;
 }
 #game .sol-zzz {
   flex: none;
@@ -267,6 +314,32 @@
 #game .sol-zzz svg {
   width: 100%;
   height: 100%;
+}
+/* Out of touch with them (the game goes on): crossed-out signal on a chip at the end, their tags faded. */
+#game .sol-lost {
+  flex: none;
+  margin: 0;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--corner-m);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  font: 400 var(--type-note) / 1.1 var(--font);
+}
+#game .sol-watching ~ .sol-lost {
+  height: 100%;
+}
+#game .sol-lost svg {
+  flex: none;
+  width: 20px;
+  height: 16px;
+}
+#game .is-lost .sol-who {
+  opacity: 0.6;
 }
 /* Watching someone: who, and the way back. */
 #game .sol-strip.is-watching {
@@ -343,22 +416,34 @@
 #game .sol-strip-note:not(:has(.pc-btn)) {
   padding: 12px 18px;
 }
-/* Undo (user, 2026-12-15: "Undo: On / Off"), with it on: white felt in the bottom-left corner,
-   over the felt, for your own game. A column under it ends above it (solitaireView.ts,
-   measureUndo), so no card hides behind it. At a win, while the game finishes itself, and when
-   the strip at the foot has its own Undo, it steps out of sight but keeps its place, so nothing
-   moves. Greyed (felt.css) until there's a move to take back. */
-#game .sol-undo {
-  display: none;
-}
-#game .sol-has-undo .sol-undo {
-  display: inline-flex;
+/* Undo (user, 2026-12-15: "Undo: On / Off") and Hint (user, 2026-12-28), each with it on: white felt
+   side by side from the bottom-left corner, over the felt, for your own game. A column under one
+   ends above it (solitaireView.ts, measureTools), so no card hides behind it. At a win, while the
+   game finishes itself, and when the strip at the foot is up, they step out of sight but keep
+   their place, so nothing moves. Undo's greyed (felt.css) until there's a move to take back. */
+#game .sol-tools {
   position: absolute;
   left: calc(12px + env(safe-area-inset-left, 0px));
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   z-index: 4;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
 }
-#game .sol-undo.is-away {
+/* On a phone on its side they stand one over the other, clear of the cards beside them; Spider's ten
+   columns come out as far as the corner, so there they stay side by side, where they take less of its height. */
+#game .solitaire-view:not([data-variant='spider']) .sol-stage[data-design='small-sideways'] ~ .sol-tools {
+  flex-direction: column;
+}
+#game .sol-tools .pc-btn {
+  display: none;
+  pointer-events: auto;
+}
+#game .sol-has-undo .sol-undo,
+#game .sol-has-hint .sol-hint {
+  display: inline-flex;
+}
+#game .sol-tools.is-away {
   visibility: hidden;
 }
 /* A win: a sheet over the dimmed table. */

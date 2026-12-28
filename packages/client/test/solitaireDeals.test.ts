@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { solCanMove, solDeal, solDraw, solMove, solWon, type SolDraw, type SolMove, type SolSuitCount, type SolTrips, type SolVariant } from '@tank/shared';
-import deals from '../src/games/solitaireDeals.json';
-import { winnableSeeds } from '../src/games/solitaireDeals';
+import deals from '../src/solitaireDeals.json';
+import { winnableSeeds } from '../src/solitaireDeals';
 import solutions from './solitaireSolutions.json';
 
 // The bank of winnable deals the deal finder (scripts/solitaire-deals.ts) made, and a few of the wins

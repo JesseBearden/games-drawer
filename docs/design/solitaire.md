@@ -13,7 +13,33 @@ their own deal; the table is for talking. All four are under construction.
   is one tap away). With no name on the device yet, it makes one of a card word and a snack
   ("Ace Pancake", `randomCardName`) and keeps it until they pick their own. Someone invited goes
   through the join page as usual. From its address a game has its first rules (below: Spider
-  one suit); its page has the choices.
+  one suit), or goes on with the one you have saved; its page has the choices.
+- **It runs on your device** (user, 2026-12-28: "Build it all"): the page deals, plays and saves
+  your game, by the rules in shared/solitaire.ts and solPlay.ts (`SolPlayer` in solPlayer.ts). The
+  server decides nothing: it passes on what a page says its game looks like, to anyone watching,
+  and counts deals and wins. So with no service you can play, take back, win and deal again. What
+  that needs comes with the game: the bank of deals (its own file, 98 KB zipped, only with these
+  four), the faces, the felts of the win's sheet, and three card backs nobody has seen yet
+  (solArt.ts holds them; a browser asks for a picture's file again after ten minutes, and with no
+  signal that left holes). A deal with no signal picks from the backs that are here.
+- **Saved after every move** (`solSaved.ts`), one place for each of the four: the cards, the
+  rules it was dealt with, and up to 200 moves to take back. No time limit. **Deal again**, and
+  **New game** on its page, take its place; winning clears it. Junk, a full disk or storage that's
+  off is "not saved", and the game lasts as long as the page does. Nearly full, it saves fewer moves
+  to take back. The saved form has a version (`SOL_SAVE_VERSION`), and each step is a whole
+  board, so an update can't make a saved game come back wrong.
+  - Two tabs with the same game: each looks at what's saved before it changes anything. The one
+    that's behind shows the newer game first, and your next tap plays on from there.
+  - On its page, a saved game gives the strip **New game** and **Rejoin your game** (the main
+    one). Choices made there are for the next deal, and the page says so when they differ. Undo
+    and Hint are the exceptions: On or Off applies to the game you go back to.
+  - It's only in that browser on that device. On an iPhone, Safari and the home screen icon are
+    separate, Safari can clear it after about 7 days of use without a visit, and private browsing
+    doesn't keep it (the user knew all this before saying yes).
+- **The table behind it:** one still opens as you play, for Invite. If it closes, nothing is said
+  and the next move opens another. With friends there, their row has a small chip with
+  crossed-out signal bars and "Reconnecting…" while they can't be reached (the bars alone where
+  the row is tight), and their tags fade. On your own nothing shows.
 - **Everyone's own deal:** Deal again (in the menu, on the win sheet and on the no-moves strip)
   deals only you. Each deal has its own random card back (DESIGN.md says one per table, a new one
   each game; here every deal is its own game). Deals come from a bank the deal finder proved can
@@ -23,26 +49,24 @@ their own deal; the table is for talking. All four are under construction.
   limit share the first bank, as turning one can do all that turning three can), Pyramid one for
   once through (only 3.9% can be won) (`winnableSeeds`). 1000 deals in each new bank.
 - **Rules agreed:** Solitaire turns three at a time with no limit on trips through the pile. No
-  hint for now. No scores: a win goes in Messages ("Penny won Spider (2 suits)!").
+  scores: a win goes in Messages ("Penny won Spider (2 suits)!").
 - **Optional rules** (user, 2026-12-15: "Can you add some optional rules to solitaire? Draw 1 vs.
   Draw 3. Total trips through the deck. Undo: On / Off."), on each game's page under How to play,
   the way Spider's suits are (`solHtml` in lobby.ts, `solChoices.ts` in shared):
   - Solitaire: **How many cards to draw?** Draw 1 or Draw 3. **How many times through the pile?**
-    No limit, 3 times or Once. **Undo** On or Off.
-  - Pyramid: How many times through the pile? (3 times to start, as before) and Undo.
-  - Spider (after its suits) and FreeCell: Undo.
+    No limit, 3 times or Once. **Undo** On or Off. **Hint** On or Off (user, 2026-12-28).
+  - Pyramid: How many times through the pile? (3 times to start, as before), Undo and Hint.
+  - Spider (after its suits) and FreeCell: Undo and Hint.
   - Each starts as it was before there was a choice (Draw 3, no limit; Pyramid 3 times), with
     Undo **on** (Claude's call, for the user's review: the old "no undo" was for now, and most
-    people expect it). From a game's address, those first rules.
+    people expect it) and Hint **on** (user, 2026-12-28). From a game's address, those first rules.
   - A line under each says what it means ("Tap the pile to turn over one card at a time: the
     easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
     back your last move, as many times as you like." / "Every move stands: no taking it back.").
-  - At a table they're the table's, like Spider's suits. Spider counts down, so anyone can change
-    its suits and Undo meanwhile, and Messages says so: "Jesse turned Undo off.", "Jesse chose
-    Draw 1.", "Jesse chose to go through the pile once." (or "3 times", or "no limit on times
-    through the pile"). Solitaire, FreeCell and Pyramid start at once when picked, as before, with
-    the rules on the page of whoever picked them (Claude's call, for the user's review: they could
-    count down like Spider instead, so everyone sees the rules first).
+  - At a table too they're **your own**, Spider's suits included (user, 2026-12-28, with each
+    person at a game of their own). They stay on your page, so Messages says nothing about them;
+    with friends there the page says "These are just for you. Everyone picks their own." When a
+    game starts for everyone, each page deals by its own (or goes on with the game it has saved).
   - With a limit, the empty pile shows how many more times it can be turned back over: a turning
     arrow pressed into the cloth with the number inside (no number with no limit), and a plain cut
     once it can't. Before there was nothing to tell Pyramid's last time through.
@@ -51,10 +75,53 @@ their own deal; the table is for talking. All four are under construction.
   Everyone plays their own deal, so it only ever takes back your own move, in your own game,
   whoever else is at the table; someone watching you sees it go back. Greyed (felt.css's disabled
   look) until there's something to take back. A column under it closes up to end above it
-  (`measureUndo`), so no card hides behind it (on a phone on its side, Spider's first column).
+  (`measureTools`), so no card hides behind it (on a phone on its side, Spider's first columns).
   At a win, while the game finishes itself, and with no moves left it steps out of sight but
   keeps its place, so nothing moves; the no-moves strip then has its own Undo beside Deal again.
   Not while watching someone. Nothing past a win or once it's finishing by itself.
+- **Hint** (user, 2026-12-28; it replaces "no hint for now"), with it on: a second white felt button
+  beside Undo. A tap points out a good move, the card and where it goes, and never makes it. With
+  nothing on the table worth doing it points to the pile. Tapped again with nothing moved, it shows
+  the next best, and in the end the first again (FreeCell has just the one). It goes once you move. While it shows, tapping a card it has lifted
+  sends it where the hint points (Claude's call: a tap alone would send it where it goes best, which
+  can be somewhere else).
+  - *How it looks* (Claude's call): the card to move, and what's on it, lifts on a band of
+    sunflower and leans twice towards where it goes; that place, a card or an empty spot, lies on
+    a band too. No turns here, so sunflower isn't whose turn it is; it's "this one", as on the
+    card that would go out in Three Thirteen. With less motion asked for, it doesn't lean. A
+    screen reader hears it said ("Hint: the Jack of spades onto the Queen of hearts.").
+  - *Where it is:* side by side with Undo in the bottom-left corner. On a phone on its side the
+    two stand one over the other, clear of the cards; Spider's ten columns reach that corner, so
+    there they stay side by side, and the columns under them end above them. No card is ever
+    under either (a browser test looks at all four designs). Never while watching someone.
+  - *Nothing left:* the usual strip, "No moves left.", and no Hint button. When cards can still be
+    moved about but none of it helps, a tap says so on the same strip: "No good moves left."
+    (Claude's words).
+  - *It only knows what you know* (`solSeen`): face-down cards, and the pile until it's been through
+    once, are blanked out before anything looks at the table. So it can't promise a win, and the
+    same table always gets the same hint, whatever's under it (a test turns the hidden cards round).
+  - *How it thinks* (`solHint.ts` in shared): Solitaire and Pyramid list everything worth aiming for
+    (a card turned over, one from the pile played, one home, the next card of the pile), try each in
+    24 made-up deals that fit what's in view, and pick the one that can still be won in the most.
+    Once everything's been seen they look for the way to win and keep to it, as FreeCell does from
+    the start. Spider looks for the tidiest table it can reach (`solver/spiderPlans.ts`), and deals
+    a row when nothing's tidier. The solvers are the deal finder's, moved to shared. On a Mac most
+    hints are instant and the slowest took a third of a second; on a slow phone it stops at half a
+    second and goes by what it has.
+  - *No going round in circles:* a hint begins a plan and keeps to it while you follow it, and every
+    plan ends in something that's never undone (a card turned over, gone from the pile or home, a row
+    dealt) or, in Spider and FreeCell, a tidier table.
+  - *How often it wins*, taking every hint from the deal on, on the site's winnable deals it wasn't
+    tuned on (`scripts/solitaire-hints.ts`, 2026-12-28; 30 to 100 deals each, so give or take 10 or
+    so; no game went on for ever):
+
+    | Game | Won |
+    | --- | --- |
+    | FreeCell | 100% |
+    | Pyramid: no limit, 3 times, once through | 97%, 93%, 27% |
+    | Spider: one suit, two, four | 92%, 57%, 10% |
+    | Solitaire, Draw 1: no limit, 3 times, once through | 70%, 67%, 13% |
+    | Solitaire, Draw 3: no limit, 3 times, once through | 53%, 17%, 13% |
 - **Words** (2026-12-15, for DESIGN.md's word list): **Draw 1** and **Draw 3** for the choice
   (not "Turn 1"); tapping the pile still turns cards over. **the pile**, and **times through the
   pile**: No limit, 3 times, Once (not trips, passes, rounds, recycles or the deck). **Undo**, with
@@ -70,8 +137,8 @@ their own deal; the table is for talking. All four are under construction.
   that gets nowhere by itself counts if it makes room for one that does (FreeCell, cells full: a
   card onto its twin so the one under it can move on its own; Spider: a run onto another of its
   rank so the card under it can come off a face-down one; Solitaire: a card back down off its
-  foundation so one from the pile can go on it). Deal again is ignored for a second after the last
-  one, so a double tap deals once (`SOL_DEAL_GAP_MS`).
+  foundation so one from the pile can go on it). Deal again is ignored for a moment after the last
+  one, so a double tap deals once (`DEAL_GAP_MS`).
 - **FreeCell runs play out** (user, 2026-12-14: "the version I'm used to playing shows each card
   moving really quickly"): a run tapped across a card at a time, as the rules count it
   (`freecellSteps`): the top cards into the free cells, the bottom one across, the rest back onto
@@ -87,7 +154,7 @@ their own deal; the table is for talking. All four are under construction.
   lifts), then the one that makes 13 with it; tap it again to put it down, or another to pick that
   instead. Or drag one onto the other. A King comes off with one tap. "No moves left" once no card
   free in the pyramid can ever meet one that makes 13 with it (`pyramidHasMove`). Its deals come
-  from the bank too, proved by `scripts/solitaire/pyramid.ts` (3,000 at first; about 63% of deals
+  from the bank too, proved by `packages/shared/src/solver/pyramid.ts` (3,000 at first; about 63% of deals
   could be won).
 - **Pyramid's and FreeCell's icons** (user's picks, 2026-12-15) were drawn by Codex in the felt
   icons' style, three options each. Pyramid's is six cards stacked as the game deals them (one,
@@ -99,13 +166,28 @@ their own deal; the table is for talking. All four are under construction.
   and FreeCell's frames over a King, Queen and Jack (`scripts/art/future-icons/freecell-faces.webp`).
   Pyramid's tile stays on Spades' lilac (no felt left over is light enough for ink: DESIGN.md;
   user, 2026-12-14: "Lilac is fine for now").
-- **Watching:** with others at the table, their name tags (in their own felt) run along the top;
-  tap one to watch their game as it happens, and **Back to my game** to return. A tag is a
+- **Each at a game of their own** (user, 2026-12-28: "players can freely switch their own table
+  between solitaire games. So I could play pyramid and Samantha could play spider. We could still
+  drop in to view each other's games, but if anyone tries to move to a non solitaire game, everyone
+  would need to move together."): with friends, **Switch game**, then another solitaire's page and
+  **Start Spider**, moves only you, at once. No vote, no countdown, and nothing in Messages. The
+  strip there is **Back to Solitaire** beside Start Spider, or New game and Rejoin your game when
+  one is saved, as on your own; so the game you left is there when you go back to it. Any game
+  that isn't solitaire is proposed and voted on as ever, and the sheet says "You’d leave Spider.
+  Your game is saved on this device."
+  - The table keeps the game it was started with: whoever joins starts there, and can then switch,
+    and an invite's preview names it. Your own Rejoin, reload and Back to are for the game you were
+    playing. With people at different ones, Invite's message says "We're playing solitaire."
+  - The server keeps which game each person is at (`sol-game`, and `playing` in who's here). Play
+    time, deals and wins count for the game they were in.
+- **Watching:** with others at the table, their name tags (in their own felt) run along the top,
+  each with the game they're playing under the name; tap one to watch their game as it happens,
+  drawn as that game whatever you're playing (Game Rules is that game's meanwhile), and **Back to my
+  game** to return. A tag is a
   button here, so it stands up (unlike name tags in other games, which lie flat). Names on the
-  tags follow DESIGN.md's rule as the card table's do (`fitStrip`): Text, then Note, then two
-  lines, and "…" only past two; on a phone Note to start, and held upright one line only. Two
-  lines break between words only: a word too long for a line of its own (six at a small phone)
-  ends in "…" rather than splitting ("Pen / ny"). Watching someone, the chip says **Watching**
+  tags have one line, since the game has the other (`fitStrip`): Text, then Note, then "…"; on a
+  phone Note to start. With four or five others on a phone the tags sit closer, so "Solitaire"
+  still fits. Watching someone, the chip says **Watching**
   on a line of its own with the name under it, so the name has the chip's whole width. The strip
   is never under 40 px tall on the screen (`STRIP_MIN_PX`), and on a phone on its side it sits
   between the bar's tabs, measured from table.css's `--tabs-l` and `--tabs-r` (the review,
@@ -128,10 +210,14 @@ their own deal; the table is for talking. All four are under construction.
   outside column almost at the edge started one; Safari has no way to turn it off. A long column
   closes up its cards to fit (`columnSteps`). Sizes are in `SPEC` and `solLayout` in
   `solitaireView.ts`.
-- **Leaving by mistake** (user, 2026-12-14): on an iPhone or iPad Back leaves the table (main.ts),
-  so a deal waits 5 minutes for whoever left it (`SOL_KEEP_LEFT_MS`): back by the same tab
-  (Forward, or the table's link, then Join) or the same device, it's their game as they left it.
-  An empty table stays open as long (`keepsForLeavers`), instead of closing after a minute.
+- **Leaving, by mistake or not** (user, 2026-12-14 and 2026-12-28): the game is saved, so nothing is
+  lost. The home page's **Rejoin your Solitaire game?** offers the one you last played, days later
+  too, and the others wait on their own pages. If its table is still open (10 minutes with nobody
+  there, `SOL_KEEP_LEFT_MS` in shared/tableTimes.ts; 5 for the other games) you're back at that
+  as well, with the game as this device has it; if not, you play on your own. Friends at a table come
+  first: then the button is for their game. It isn't offered while a solitaire game is open in
+  another tab. Back asks **Leave your game?** with **Leave game** (Claude's call: "End" would say
+  it's lost), and Leave table says "Your game is saved on this device." Both keep it.
 - **Card faces** (user, 2026-12-14, from their own design): on phones (the two small designs)
   the phone face, `phoneFaceSvg`: the rank big in the top-left corner with its flat suit right
   beside it, all in the top fifth of the card, the user's papercraft suit big in the middle (a

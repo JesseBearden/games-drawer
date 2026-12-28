@@ -409,6 +409,9 @@ export class TanksGame implements ServerGame {
     this.host.broadcastTogether(out);
   }
 
+  /** Everyone was gone a while (types.ts): the battle goes by its own ticks, so it picks up where it was. */
+  stoodStill() {}
+
   dispose() {
     this.seats.clear();
     this.kept = null;

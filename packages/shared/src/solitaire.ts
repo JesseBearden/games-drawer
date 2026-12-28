@@ -5,7 +5,6 @@ import type { SolDraw, SolRules, SolSuitCount, SolTrips, SolVariant } from './so
 export {
   isSolSuitCount,
   isSolVariant,
-  parseSolRules,
   SOL_DRAWS,
   SOL_SUIT_COUNTS,
   SOL_TRIPS,

@@ -5,9 +5,9 @@
 // Random seeds are tried on worker threads (all cores but two; SOL_WORKERS=n to change that). A solver
 // gets a budget per deal (below) and a deal it can't win within it is skipped, never banked. Every win
 // is played move by move through the shared rules (solDeal, solCanMove, solMove, solDraw, solWon) in the
-// worker and again here before its seed goes in packages/server/src/games/solitaireDeals.json, which is
+// worker and again here before its seed goes in packages/client/src/solitaireDeals.json, which is
 // merged into, so running it again adds more. The shortest few wins per game are kept in
-// packages/server/test/solitaireSolutions.json for the test to replay.
+// packages/client/test/solitaireSolutions.json for the test to replay.
 import { webcrypto } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -15,8 +15,8 @@ import { Worker } from 'node:worker_threads';
 import { DEAL_KEYS, isDealKey, keyGame, replaySteps, type Budget, type DealKey } from './solitaire/common';
 import type { Job, JobResult } from './solitaire/worker';
 
-const BANK = new URL('../packages/server/src/games/solitaireDeals.json', import.meta.url);
-const SOLUTIONS = new URL('../packages/server/test/solitaireSolutions.json', import.meta.url);
+const BANK = new URL('../packages/client/src/solitaireDeals.json', import.meta.url);
+const SOLUTIONS = new URL('../packages/client/test/solitaireSolutions.json', import.meta.url);
 /** How many wins per game the test fixture keeps (the shortest found). */
 const KEEP_SOLUTIONS = 2;
 
