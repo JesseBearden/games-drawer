@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, suitOf, COMPUTER_LEVELS, type Card } from '../src';
+import { deal, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, COMPUTER_LEVELS, type Card, type TrickCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -30,6 +30,15 @@ export function redeal<T>(cards: T[], sizes: number[], may: (seat: number, card:
   return null;
 }
 
+/** `random` for one choice, the same each time it's asked for with the same `n`. */
+const dice = (n: number) => {
+  const rng = new Rng(n);
+  return () => rng.next();
+};
+
+/** The suits each seat has shown it's out of. */
+const showedOut = (tricks: TrickCard[][]) => [0, 1, 2, 3].map((s) => new Set(tricks.flatMap((t) => (t.length && t.some((c) => c.seat === s && suitOf(c.card) !== suitOf(t[0].card)) ? [suitOf(t[0].card)] : []))));
+
 describe('Hearts’ computers choose from what their seat can see', () => {
   for (const level of COMPUTER_LEVELS) {
     it(level, () => {
@@ -46,7 +55,7 @@ describe('Hearts’ computers choose from what their seat can see', () => {
           const theirs = [0, 1, 2, 3].filter((s) => s !== seat);
           const real = r.hands;
           const passes = r.passes;
-          const out = [0, 1, 2, 3].map((s) => new Set([...r.tricks, r.trick].flatMap((t) => (t.length && t.some((c) => c.seat === s && suitOf(c.card) !== suitOf(t[0].card)) ? [suitOf(t[0].card)] : []))));
+          const out = showedOut([...r.tricks, r.trick]);
           // (Where the cards this seat passed went, it knows.)
           const given = new Set<Card>(r.phase === 'playing' && r.passDir !== 'none' ? (passes[seat] ?? []) : []);
           const to = passTarget(seat, r.passDir);
@@ -63,20 +72,52 @@ describe('Hearts’ computers choose from what their seat can see', () => {
           r.passes = passes;
           return before;
         };
-        const random = (n: number) => {
-          const dice = new Rng(n);
-          return () => dice.next();
-        };
         if (r.phase === 'passing') {
-          const chosen = [0, 1, 2, 3].map((s) => same(s, () => heartsComputerPass(r, s, level, scores, random(seed))) as Card[]);
+          const chosen = [0, 1, 2, 3].map((s) => same(s, () => heartsComputerPass(r, s, level, scores, dice(seed))) as Card[]);
           chosen.forEach((c, s) => r.submitPass(s, c));
         }
         while (r.phase === 'playing') {
           if (r.trickComplete) r.collect();
           else {
             const seat = r.turn;
-            r.play(seat, same(seat, () => heartsComputerPlay(r, seat, level, scores, random(seed * 100 + r.tricksPlayed))) as Card);
+            r.play(seat, same(seat, () => heartsComputerPlay(r, seat, level, scores, dice(seed * 100 + r.tricksPlayed))) as Card);
           }
+        }
+      }
+      expect(swapped).toBeGreaterThan(400);
+    });
+  }
+});
+
+describe('Spades’ computers choose from what their seat can see', () => {
+  for (const level of COMPUTER_LEVELS) {
+    it(level, () => {
+      let swapped = 0;
+      for (let seed = 1; seed <= 12; seed++) {
+        const rng = new Rng(seed);
+        const r = new SpadesRound(
+          deal((n) => rng.int(0, n - 1)),
+          seed % 4,
+        );
+        const before = { scores: [120, 310], bags: [8, 3] };
+        const same = <T>(seat: number, choose: () => T): T => {
+          const real = r.hands;
+          const out = showedOut([...r.played, r.trick]);
+          const hidden = real.flatMap((h, s) => (s === seat ? [] : h));
+          const hands = redeal(hidden, real.map((h, s) => (s === seat ? 0 : h.length)), (s, c) => !out[s].has(suitOf(c)), rng);
+          const chosen = choose();
+          if (!hands) return chosen;
+          swapped++;
+          r.hands = real.map((h, s) => (s === seat ? h : hands[s]));
+          expect(choose()).toEqual(chosen);
+          r.hands = real;
+          return chosen;
+        };
+        while (r.phase !== 'done') {
+          const seat = r.turn;
+          if (r.trickComplete) r.collect();
+          else if (r.phase === 'bidding') r.bid(seat, same(seat, () => spadesComputerBid(r, seat, level, before, dice(seed))));
+          else r.play(seat, same(seat, () => spadesComputerPlay(r, seat, level, before, dice(seed * 100 + r.tricksPlayed))));
         }
       }
       expect(swapped).toBeGreaterThan(400);

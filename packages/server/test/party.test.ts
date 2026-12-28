@@ -157,7 +157,7 @@ describe('private rooms are parties', () => {
     clock.now += 5000;
     b.room.handle('session-bbbb', { t: 'pick', game: 'spades' });
     // No vote: Spades is picked, with bbbb ready (Play is their I'm ready) and the countdown from the top.
-    expect(a.room.tableSetup()).toEqual({ pick: 'spades', seats: [alias('session-aaaa'), null, alias('session-bbbb'), null], ready: [alias('session-bbbb')], players: 4, mahjong: { points: false, full: false, learning: false }, startsInMs: READY_COUNTDOWN_MS });
+    expect(a.room.tableSetup()).toEqual({ pick: 'spades', seats: [alias('session-aaaa'), null, alias('session-bbbb'), null], ready: [alias('session-bbbb')], players: 4, level: 'medium', mahjong: { points: false, full: false, learning: false }, startsInMs: READY_COUNTDOWN_MS });
     expect(a.room.chatHistory.at(-1)!.text).toBe('bbbb picked Spades.');
     expect(a.room.game).toBeNull();
     a.room.handle('session-aaaa', { t: 'ready', ready: true });

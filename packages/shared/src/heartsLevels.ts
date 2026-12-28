@@ -1,4 +1,5 @@
-import { botPass, botPlay, cardPoints, passTarget, QUEEN_OF_SPADES, rankOf, RANKS, suitOf, TWO_OF_CLUBS, trickWinner, type Card, type HeartsRound, type Suit } from './hearts';
+import { bitCount, bottom, cardOf, dealUnseen, H, idOf, S, suitIndex, top, whatItSaw, type Unseen } from './cardBits';
+import { botPass, botPlay, cardPoints, passTarget, QUEEN_OF_SPADES, rankOf, suitOf, TWO_OF_CLUBS, trickWinner, type Card, type HeartsRound } from './hearts';
 import type { ComputerLevel } from './levels';
 
 /**
@@ -70,25 +71,8 @@ function easyPlay(round: HeartsRound, seat: number, random: () => number): Card 
 
 // ------------------------------------------------------------------ Hard: playing hands out
 
-/**
- * Hands as bits, so playing one out takes a few millionths of a second: `hands[seat * 4 + suit]`
- * has a bit for each rank. Suits here are clubs 0, diamonds 1, spades 2, hearts 3.
- */
-const SUITS: Suit[] = ['C', 'D', 'S', 'H'];
-const S = 2;
-const H = 3;
 const QUEEN = 10;
-const suitIndex = (c: Card) => SUITS.indexOf(suitOf(c));
-const idOf = (c: Card) => suitIndex(c) * 13 + rankOf(c);
-const cardOf = (id: number): Card => RANKS[id % 13] + SUITS[(id / 13) | 0];
 const QUEEN_ID = S * 13 + QUEEN;
-const top = (m: number) => 31 - Math.clz32(m);
-const bottom = (m: number) => 31 - Math.clz32(m & -m);
-const bitCount = (m: number) => {
-  let n = 0;
-  for (; m; m &= m - 1) n++;
-  return n;
-};
 
 /** Where a hand has got to, for playing it out from there. */
 interface Spot {
@@ -288,88 +272,6 @@ function rivals(seat: number, scores: readonly number[]): number[] {
   return w.map((x) => x / sum);
 }
 
-/** What a seat knows of the others' hands: how many cards each has, which it can't have, and which it must. */
-interface Known {
-  /** Cards it hasn't seen (ids). */
-  unseen: number[];
-  /** Cards still to be dealt to each seat, after the ones it knows. */
-  room: number[];
-  /** Suits each seat has shown it has none of. */
-  out: boolean[][];
-  /** Cards it passed on that haven't been played: bits per seat and suit. */
-  certain: Int32Array;
-}
-
-function whatItKnows(round: HeartsRound, seat: number): Known {
-  const seen = new Set<Card>(round.hands[seat]);
-  const out = [0, 1, 2, 3].map(() => [false, false, false, false]);
-  for (const trick of [...round.tricks, round.trick]) {
-    for (const t of trick) {
-      seen.add(t.card);
-      const led = suitIndex(trick[0].card);
-      if (suitIndex(t.card) !== led) out[t.seat][led] = true;
-    }
-  }
-  const room = round.hands.map((x, i) => (i === seat ? 0 : x.length));
-  const certain = new Int32Array(16);
-  const to = passTarget(seat, round.passDir);
-  if (round.passDir !== 'none' && round.phase === 'playing') {
-    for (const c of round.passes[seat] ?? []) {
-      if (seen.has(c)) continue;
-      seen.add(c);
-      certain[to * 4 + suitIndex(c)] |= 1 << rankOf(c);
-      room[to]--;
-    }
-  }
-  const unseen: number[] = [];
-  for (let id = 0; id < 52; id++) if (!seen.has(cardOf(id))) unseen.push(id);
-  return { unseen, room, out, certain };
-}
-
-/** Deals the cards it hasn't seen to the others at random, as far as they could have them. */
-function dealUnseen(k: Known, hands: Int32Array, seat: number, random: () => number) {
-  const { unseen, out } = k;
-  for (let attempt = 0; attempt < 30; attempt++) {
-    // (After many tries that didn't fit, any deal will do.)
-    const strict = attempt < 29;
-    for (let i = 0; i < 16; i++) if (i >> 2 !== seat) hands[i] = k.certain[i];
-    const room = [...k.room];
-    for (let i = unseen.length - 1; i > 0; i--) {
-      const j = (random() * (i + 1)) | 0;
-      const x = unseen[i];
-      unseen[i] = unseen[j];
-      unseen[j] = x;
-    }
-    // The suits fewest people can have first, so they still have room for them.
-    const could = (s: number) => [0, 1, 2, 3].filter((p) => p !== seat && !out[p][s]).length;
-    const order = [0, 1, 2, 3].sort((a, b) => could(a) - could(b));
-    let fits = true;
-    for (const s of order) {
-      for (const id of unseen) {
-        if (((id / 13) | 0) !== s) continue;
-        let total = 0;
-        for (let p = 0; p < 4; p++) if (room[p] > 0 && (!strict || !out[p][s])) total += room[p];
-        if (!total) {
-          fits = false;
-          break;
-        }
-        let r = random() * total;
-        for (let p = 0; p < 4; p++) {
-          if (!(room[p] > 0 && (!strict || !out[p][s]))) continue;
-          r -= room[p];
-          if (r < 0) {
-            hands[p * 4 + s] |= 1 << id % 13;
-            room[p]--;
-            break;
-          }
-        }
-      }
-      if (!fits) break;
-    }
-    if (fits) return;
-  }
-}
-
 /**
  * How often (3 deals in 4) the others are imagined to see its try for the moon coming, and how many
  * points better the moon has to look before it goes for it. (Without these it overreached: it beat
@@ -377,6 +279,12 @@ function dealUnseen(k: Known, hands: Int32Array, seat: number, random: () => num
  */
 const GUARDED = [3, 4] as const;
 const MOON_MARGIN = 2;
+
+/** What the seat knows of the others' hands: what it has seen, and where the cards it passed went. */
+function whatItKnows(round: HeartsRound, seat: number): Unseen {
+  const passed = round.passDir !== 'none' && round.phase === 'playing' ? (round.passes[seat] ?? []) : [];
+  return whatItSaw(round.hands, seat, [...round.tricks, round.trick], { to: passTarget(seat, round.passDir), cards: passed });
+}
 
 /** How many imagined deals Hard plays each choice out in. */
 export const HEARTS_HARD_DEALS = 24;

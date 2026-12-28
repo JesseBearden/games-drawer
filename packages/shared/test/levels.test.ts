@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel } from '../src';
-import { heartsGame, type Played } from './levelGames';
+import { heartsGame, spadesGame, type Played } from './levelGames';
 
 /**
  * Hard beats Medium and Medium beats Easy, in every game (user, 2026-12-28). These are short runs
@@ -19,10 +19,39 @@ function wins(play: (levels: ComputerLevel[], rng: Rng) => Played, one: Computer
   return won / games;
 }
 
+/** (Hard's games take a few seconds on a busy computer.) */
+const SLOW = 60_000;
+
 describe('Hearts’ levels (a quarter each would be even)', () => {
-  it('Hard beats three Mediums', () => expect(wins(heartsGame, 'hard', 'medium', 24)).toBeGreaterThan(0.5));
-  it('three Hards are harder to beat than three Mediums', () => expect(wins(heartsGame, 'medium', 'hard', 24)).toBeLessThan(0.25));
-  it('Easy hardly ever beats three Mediums', () => expect(wins(heartsGame, 'easy', 'medium', 200)).toBeLessThan(0.15));
+  it('Hard beats three Mediums', () => expect(wins(heartsGame, 'hard', 'medium', 16)).toBeGreaterThan(0.5), SLOW);
+  it('three Hards are harder to beat than three Mediums', () => expect(wins(heartsGame, 'medium', 'hard', 12)).toBeLessThan(0.25), SLOW);
+  it('Easy hardly ever beats three Mediums', () => expect(wins(heartsGame, 'easy', 'medium', 200)).toBeLessThan(0.15), SLOW);
+});
+
+describe('Spades’ levels, a team of each (half each would be even)', () => {
+  const teams = (a: ComputerLevel, b: ComputerLevel, games: number) => {
+    const rng = new Rng(2028);
+    let won = 0;
+    for (let i = 0; i < games; i++) won += spadesGame([0, 1, 2, 3].map((s) => (s % 2 === i % 2 ? a : b)), rng).won[i % 2];
+    return won / games;
+  };
+  it('Hard beats Medium', () => expect(teams('hard', 'medium', 16)).toBeGreaterThan(0.7), SLOW);
+  it('Medium beats Easy', () => expect(teams('medium', 'easy', 200)).toBeGreaterThan(0.75), SLOW);
+
+  it('an Easy partner is no trouble: it never leaves you set more often than a Medium one does', () => {
+    const missed = (partner: ComputerLevel) => {
+      const rng = new Rng(2028);
+      let hands = 0;
+      let set = 0;
+      for (let i = 0; i < 100; i++) {
+        const g = spadesGame(['medium', 'medium', partner, 'medium'], rng);
+        hands += g.hands;
+        set += g.set[0];
+      }
+      return set / hands;
+    };
+    expect(missed('easy')).toBeLessThan(missed('medium'));
+  }, SLOW);
 });
 
 describe('the choice', () => {

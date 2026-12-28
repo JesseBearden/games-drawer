@@ -12,6 +12,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will duck points and get rid of the queen, but won’t count every card.',
     hard: 'will remember every card, gang up on the leader, and might try to shoot the moon.',
   },
+  spades: {
+    easy: 'will bid on aces and kings, never bid nil, and won’t worry about bags.',
+    medium: 'will bid what the cards are worth and save a nil, but won’t count every card.',
+    hard: 'will remember every card, watch the bags, and break your nil if you let them.',
+  },
 };
 
 /**

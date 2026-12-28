@@ -132,6 +132,8 @@ export class SpadesRound {
   bids: (number | null)[] = [null, null, null, null];
   tricks = [0, 0, 0, 0];
   trick: TrickCard[] = [];
+  /** Every finished trick, in order: who played what is what everyone at the table saw. */
+  played: TrickCard[][] = [];
   lastTrick: { cards: TrickCard[]; winner: number } | null = null;
   /** Seat to bid or play, or -1 while a finished trick waits to be collected (or after the hand). */
   turn: number;
@@ -198,6 +200,7 @@ export class SpadesRound {
     const winner = spadesTrickWinner(this.trick);
     this.tricks[winner]++;
     this.lastTrick = { cards: this.trick, winner };
+    this.played.push(this.trick);
     this.trick = [];
     this.tricksPlayed++;
     if (this.tricksPlayed === 13) {

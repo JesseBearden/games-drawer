@@ -471,7 +471,7 @@ export class Room {
   /** `table`: how many play and who sat where, for games that let the table choose how many. */
   private makeGame(id: GameId, table?: { players: number; seats: (string | null)[] }): ServerGame {
     if (id === 'hearts') return new HeartsGame(this.host, this.levelOf(id));
-    if (id === 'spades') return new SpadesGame(this.host);
+    if (id === 'spades') return new SpadesGame(this.host, this.levelOf(id));
     if (id === 'dominoes') return new DominoesGame(this.host, table);
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });

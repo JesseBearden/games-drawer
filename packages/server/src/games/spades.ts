@@ -2,20 +2,20 @@ import {
   deal,
   freshBotName,
   scoreSpadesHand,
-  spadesBotBid,
-  spadesBotPlay,
+  spadesComputerBid,
+  spadesComputerPlay,
   SpadesRound,
   spadesTrickWinner,
   spadesWinners,
   SPADES_TARGET,
-  partnerOf,
   teamOf,
   tricksTowardBid,
+  type ComputerLevel,
   type GameInput,
   type SpadesView,
   type TeamHandResult,
 } from '@tank/shared';
-import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS, TRICK_PAUSE_MS } from './hearts';
 
 /** Bots (and bots covering for disconnected players) think this long. */
@@ -53,7 +53,11 @@ export class SpadesGame implements ServerGame {
   private botAt = 0;
   private dice = { int: (min: number, max: number) => min + this.host.randomInt(max - min + 1) };
 
-  constructor(private host: GameHost) {
+  /** `level`: how good the computers are, the ones covering for someone included. */
+  constructor(
+    private host: GameHost,
+    readonly level: ComputerLevel = 'medium',
+  ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
     this.seats = [0, 1, 2, 3].map(() => {
@@ -272,11 +276,11 @@ export class SpadesGame implements ServerGame {
     if (now >= this.botAt && r.turn >= 0 && this.botControls(r.turn)) {
       const seat = r.turn;
       if (this.phase === 'bidding') {
-        r.bid(seat, spadesBotBid(r.hands[seat], r.bids[partnerOf(seat)]));
+        r.bid(seat, spadesComputerBid(r, seat, this.level, this, computerDice(this.host)));
         this.afterBid();
         changed = true;
       } else if (this.phase === 'playing' && this.collectAt === null) {
-        r.play(seat, spadesBotPlay(r, seat));
+        r.play(seat, spadesComputerPlay(r, seat, this.level, this, computerDice(this.host)));
         this.afterPlay();
         changed = true;
       }

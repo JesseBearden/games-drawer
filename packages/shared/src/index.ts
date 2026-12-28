@@ -11,6 +11,7 @@ export * from './palette';
 export * from './names';
 export * from './hearts';
 export * from './heartsLevels';
+export * from './spadesLevels';
 export * from './games';
 export * from './levels';
 export * from './spades';

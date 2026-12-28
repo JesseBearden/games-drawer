@@ -46,6 +46,7 @@ them lost to one Medium, because they overreached. Look at both.)
 | Game | Even | Hard against Medium | Medium against Easy | Medium against Hard |
 | --- | --- | --- | --- | --- |
 | Hearts | 25% | 78% | 46% | 13% |
+| Spades (a team of each) | 50% | 91% | 85% | 8% |
 
 ## Hearts
 
@@ -58,3 +59,19 @@ them lost to one Medium, because they overreached. Look at both.)
 - **Hard** remembers every card, holds back whoever is winning (points given to the leader count for
   more), and tries to shoot the moon when it looks worth it, expecting to be seen coming 3 times in 4.
   It stops others doing it too.
+
+## Spades
+
+- **Easy** bids its aces, its kings with another card beside them and its fifth spade on, sometimes a
+  trick shy or hopeful; it forgets queens and short suits, never bids nil and pays no attention to
+  bags. It leads its aces and kings straight away, takes what it can with its biggest card, and
+  forgets to trump about a third of the time. **As a partner it's no trouble** (user: not maddening):
+  it never takes a trick from you or trumps yours, it saves you when you've bid nil, and since it bids
+  low, your team misses its bid less often with it (13% of hands) than with a Medium partner (21%). It
+  costs you bags instead.
+- **Medium** bids what its cards are worth, bids nil with a hand of nothing, covers a partner's nil and
+  ducks once the bid is made.
+- **Hard** remembers every card and plays for the team's score: bags, nils, and who's about to win. It
+  bids nil about once in ten hands and makes three in four of them. (An early Hard bid nil every other
+  hand: fine against Medium, who never tries to break one, and a dreadful partner against anyone who
+  does.)
