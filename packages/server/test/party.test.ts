@@ -696,7 +696,7 @@ describe('private rooms are parties', () => {
     if (!r.ok) throw new Error(r.code);
     lookup.room.sendWelcome('session-aaaa', r);
     expect(lookup.room.game).toBeNull();
-    expect(conn.of('welcome')[0].table).toEqual({ pick: 'hearts', seats: [lookup.room.players.get('session-aaaa')!.alias, null, null, null], ready: [], players: 4, mahjong: { points: false, full: false, learning: false } });
+    expect(conn.of('welcome')[0].table).toEqual({ pick: 'hearts', seats: [lookup.room.players.get('session-aaaa')!.alias, null, null, null], ready: [], players: 4, level: 'medium', mahjong: { points: false, full: false, learning: false } });
     lookup.room.handle('session-aaaa', { t: 'ready', ready: true });
     expect(lookup.room.game?.id).toBe('hearts');
   });

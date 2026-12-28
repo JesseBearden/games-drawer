@@ -287,6 +287,7 @@ Use one word for each thing, everywhere.
 | Leave table | exit, quit, disconnect |
 | End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14) | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
+| Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
 | Away (someone who dropped out) | disconnected, offline |
 | Your turn / Liz's turn | waiting for Liz… |
 | Under construction (user, 2026-12-07: the heading over games still being built, on the landing; none since 2026-12-15, when the user moved every game into Games: "You can remove that header when there's nothing under it") | Work in Progress, beta, still being built |
@@ -552,6 +553,16 @@ Solitaire on its card).
     has the pieces chosen (one this table hasn't done yet, while there are any). **New puzzle**
     in the menu ends the puzzle with nothing picked (user, 2026-12-15: like leaving a game), and
     everyone lands on Jigsaw's page with the last puzzle still marked in the picker.
+  - **How good the computers are** (user, 2026-12-28): every game with computer players has
+    **Computer players** on its page, with **Easy**, **Medium** and **Hard** and a line saying
+    what the one picked means in that game ("The computers will remember every card…"). One
+    choice covers every computer at the table, and one filling in for someone who dropped out
+    plays at it too. It works like the other choices: anyone can change it once the game is
+    picked, that starts the countdown again and Messages says who did. It shows only when
+    computers will play (a full table has none; River Game on your own has none). Nobody's game
+    changes unless they choose: it starts at **Hard in Tanks and Medium everywhere else**, which
+    is how the computers played before. `levels.ts` has the rules, `levelChoice.ts` the words,
+    `docs/design/computer-levels.md` how each level plays and how often it wins.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
     rid of the clickable tags. The search box should give enough hints that people can get there.
     'Search, like dogs, animals, flowers, paintings'. 'Show more pictures' should open up the
@@ -958,7 +969,10 @@ game's file, and so does anything where a game departs from these rules on purpo
     gets a small "zzz" after their name, and computer players a small computer screen; both stay
     in view when a long name is cut, and score sheets leave them off.
   - **Computer players** have made-up robot names (`ROBOT_NAMES`; never robots from films, shows
-    or toys, and no two that look alike). No "Computer" or "Partner" label on the tag.
+    or toys, and no two that look alike). No "Computer" or "Partner" label on the tag. **They
+    never cheat, at any level** (user, 2026-12-28): they use only what a person in that seat could
+    see or remember, and Hard is better by playing better
+    (`docs/design/computer-levels.md`).
   - **Spades:** every tag is its player's own colour (the team colour went, user 2026-11-25:
     your partner is always the one across), and says their bid and, once play starts, the tricks
     they've won ("Bid 3 · 2 won"). Until a player has bid, their tag says only their name (user,
@@ -1151,4 +1165,5 @@ game's file, and so does anything where a game departs from these rules on purpo
     dropping into a blue felt pocket), kept whole at `scripts/art/pyramid-icon.webp` and
     `scripts/art/freecell-icon.webp` (more in `docs/design/solitaire.md`). An icon is cut out (a transparent background), trimmed to the felt, and fitted inside 172 px,
     centred on the 176 px square.
-- **`docs/design/`:** one file per game, for that game's own decisions.
+- **`docs/design/`:** one file per game, for that game's own decisions, and
+  `computer-levels.md` for the computer players in all of them.

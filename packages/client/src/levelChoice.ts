@@ -1,0 +1,31 @@
+import { computersIn, LEVEL_NAMES, COMPUTER_LEVELS, type ComputerLevel, type GameId } from '@tank/shared';
+
+/**
+ * How good the computers are, on a game's page (user, 2026-12-28): Easy, Medium or Hard, one choice
+ * for all of them. Anyone can change it. It only shows when computers will play.
+ */
+
+/** What each level means in each game, after "The computers" (or "The computer"). */
+const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
+  hearts: {
+    easy: 'might forget what’s been played, or get stuck with the queen of spades.',
+    medium: 'will duck points and get rid of the queen, but won’t count every card.',
+    hard: 'will remember every card, gang up on the leader, and might try to shoot the moon.',
+  },
+};
+
+/**
+ * The heading, the three buttons and the line under them, or nothing with no computers in the
+ * game: `players` is how many the table picked, `people` how many of them are people.
+ */
+export function levelHtml(game: GameId, level: ComputerLevel, players: number, people: number): string {
+  const computers = computersIn(game, players, people);
+  const about = ABOUT[game]?.[level];
+  if (!computers || !about) return '';
+  let html = '<h2 class="pc-h3">Computer players</h2><div class="tb-count" role="radiogroup" aria-label="Computer players">';
+  for (const l of COMPUTER_LEVELS) {
+    const on = l === level;
+    html += `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" data-level="${l}" role="radio" aria-checked="${on}" type="button">${LEVEL_NAMES[l]}</button>`;
+  }
+  return `${html}</div><p class="tb-sub">The ${computers === 1 ? 'computer' : 'computers'} ${about}</p>`;
+}

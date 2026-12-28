@@ -1,4 +1,4 @@
-import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
+import type { ChatFilterMode, ComputerLevel, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
 
@@ -63,6 +63,8 @@ export interface ShellApi {
   rename(): void;
   /** How many play the picked game (2 to 4), for games that let the table choose. */
   setPlayers(n: number): void;
+  /** How good the computers are at the table (Easy, Medium or Hard), for games that have them. */
+  setLevel(level: ComputerLevel): void;
   /** Mahjong at the table: with points or not, and with points, one round or a full game. */
   setMahjongRules(rules: MjRules): void;
   /** River Game at the table: how long a timed round lasts (2, 3 or 5 minutes). */

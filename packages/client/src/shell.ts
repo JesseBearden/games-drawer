@@ -329,6 +329,7 @@ export class RoomApp {
       },
       rename: () => this.openName(),
       setPlayers: (n) => this.send({ t: 'players', n }),
+      setLevel: (level) => this.send({ t: 'level', level }),
       setMahjongRules: (r) => this.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
       setRiverRules: (minutes) => this.send({ t: 'rv-rules', minutes }),
       setSpiderRules: (suits) => this.send({ t: 'sp-rules', suits }),

@@ -1,4 +1,4 @@
-import { AWAY_SHOWN_MS, type Device, type DeviceKind, type GameId, type GameInput, type GameServerMessage, type TablePhotoInfo } from '@tank/shared';
+import { AWAY_SHOWN_MS, Rng, type Device, type DeviceKind, type GameId, type GameInput, type GameServerMessage, type TablePhotoInfo } from '@tank/shared';
 
 /** A client connection. `send` takes pre-serialised JSON so broadcasts serialise once. */
 export interface Conn {
@@ -125,6 +125,16 @@ export function colourSeats(host: GameHost, seats: { session: string | null; bot
     seats[i].botColor = next;
     used.add(next);
   }
+}
+
+/**
+ * Random numbers (0 up to 1) for one of a computer's decisions, from the host's own. Easy and Hard
+ * can use hundreds of them, so the host is asked for one to start from, and only once the level
+ * wants any: a level that uses none plays exactly as it did before there were levels.
+ */
+export function computerDice(host: GameHost): () => number {
+  let rng: Rng | null = null;
+  return () => (rng ??= new Rng(host.randomInt(2 ** 31))).next();
 }
 
 /** One of several messages going out together (GameHost.broadcastTogether). */

@@ -12,11 +12,14 @@ import {
   INVITE_TOKEN_ALPHABET,
   INVITE_TOKEN_LENGTH,
   isSeated,
+  choosesLevel,
   choosesPlayers,
+  defaultLevel,
   defaultPlayers,
   fewestPlayers,
   hasSetup,
   isSolo,
+  LEVEL_NAMES,
   maxPieces,
   parsePuzzlePick,
   photoIdOf,
@@ -50,6 +53,7 @@ import {
   uniqueName,
   type ChatMessage,
   type ClientMessage,
+  type ComputerLevel,
   type Device,
   type GameChoices,
   type GameConfig,
@@ -141,7 +145,7 @@ export const RECENT_MESSAGES = 200;
  * puzzle that won't start ends at once, so a script looping Start on its own filled the logs.)
  */
 export const TABLE_ACTS = { max: 12, windowMs: 10_000 };
-const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
+const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'level', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
 /**
  * Votes one person may start, at most, in a window. Each puts a sheet over everyone's game, and
  * Cancel turns Propose on again at once (user, 2026-12-14), so proposing and cancelling again and
@@ -357,6 +361,8 @@ export class Room {
   private mahjongRules: MjRules = { points: false, full: false, learning: false };
   /** River Game: how long a timed round lasts. */
   private riverMinutes: number = RIVER.defaultRoundMinutes;
+  /** How good the computers are, each game's own (its default until someone chooses). Kept between games. */
+  private levels: Partial<Record<GameId, ComputerLevel>> = {};
   /**
    * Spider's suits, picked on its page. One to start with, and from Spider's own page (user,
    * 2026-12-13: "If they come in from the URL, start at 1").
@@ -464,7 +470,7 @@ export class Room {
 
   /** `table`: how many play and who sat where, for games that let the table choose how many. */
   private makeGame(id: GameId, table?: { players: number; seats: (string | null)[] }): ServerGame {
-    if (id === 'hearts') return new HeartsGame(this.host);
+    if (id === 'hearts') return new HeartsGame(this.host, this.levelOf(id));
     if (id === 'spades') return new SpadesGame(this.host);
     if (id === 'dominoes') return new DominoesGame(this.host, table);
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
@@ -473,6 +479,11 @@ export class Room {
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
     if (isSolVariant(id)) return new SolitaireGame(this.host, id, id === 'spider' ? this.spiderSuits : 4, this.solRules[id]);
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
+  }
+
+  /** How good the computers are in this game at this table. */
+  private levelOf(id: GameId): ComputerLevel {
+    return this.levels[id] ?? defaultLevel(id);
   }
 
   private makeHost(): GameHost {
@@ -1085,6 +1096,7 @@ export class Room {
   /** A game page's choices, as the game was picked or started: set quietly (nobody else saw them change). */
   private applyChoices(id: GameId, c: GameChoices) {
     if (c.players !== undefined && choosesPlayers(id) && c.players >= fewestPlayers(id) && c.players <= SEAT_COUNT) this.setup.players = c.players;
+    if (c.level && choosesLevel(id)) this.levels[id] = c.level;
     if (c.mahjong && id === 'mahjong') {
       const learning = !!c.mahjong.learning;
       const points = c.mahjong.points && !learning;
@@ -1229,6 +1241,16 @@ export class Room {
     const pick = this.setup.pick;
     if (this.game || !choosesPlayers(pick) || n < fewestPlayers(pick) || n > SEAT_COUNT || n === this.setup.players) return;
     this.setup.players = n;
+    this.restartCountdown();
+    this.broadcastTable();
+  }
+
+  /** How good the computers are: Easy, Medium or Hard, for all of them. */
+  private setLevel(p: Player, level: ComputerLevel) {
+    const pick = this.setup.pick;
+    if (this.game || !pick || !choosesLevel(pick) || level === this.levelOf(pick)) return;
+    this.levels[pick] = level;
+    this.lineAbout(p, `${p.name} chose ${LEVEL_NAMES[level]} computer players.`);
     this.restartCountdown();
     this.broadcastTable();
   }
@@ -1392,6 +1414,7 @@ export class Room {
       seats: this.setup.seats.map(alias),
       ready: [...this.setup.ready].map((s) => this.players.get(s)?.alias).filter((a): a is string => !!a),
       players: this.setup.players,
+      ...(this.setup.pick && choosesLevel(this.setup.pick) ? { level: this.levelOf(this.setup.pick) } : {}),
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
       ...(this.setup.pick === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
@@ -1831,6 +1854,9 @@ export class Room {
         return;
       case 'players':
         this.setPlayers(msg.n);
+        return;
+      case 'level':
+        this.setLevel(p, msg.level);
         return;
       case 'mj-rules':
         this.setMahjongRules(p, msg);

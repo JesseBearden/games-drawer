@@ -1,17 +1,18 @@
 import {
-  botPass,
-  botPlay,
   freshBotName,
   deal,
   HEARTS_TARGET,
+  heartsComputerPass,
+  heartsComputerPlay,
   HeartsRound,
   passDirFor,
   trickWinner,
+  type ComputerLevel,
   type GameInput,
   type HandResult,
   type HeartsView,
 } from '@tank/shared';
-import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 
 /** A finished trick stays on the table this long so everyone sees who took it. */
 export const TRICK_PAUSE_MS = 1400;
@@ -52,7 +53,11 @@ export class HeartsGame implements ServerGame {
   /** The host's random numbers, in the shape the name picker wants. */
   private dice = { int: (min: number, max: number) => min + this.host.randomInt(max - min + 1) };
 
-  constructor(private host: GameHost) {
+  /** `level`: how good the computers are, the ones covering for someone included. */
+  constructor(
+    private host: GameHost,
+    readonly level: ComputerLevel = 'medium',
+  ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
     this.seats = [0, 1, 2, 3].map(() => {
@@ -213,6 +218,10 @@ export class HeartsGame implements ServerGame {
     }
   }
 
+  private scores() {
+    return this.seats.map((s) => s.score);
+  }
+
   private nameOf(seat: number) {
     return this.memberAt(seat)?.name ?? this.seats[seat].botName;
   }
@@ -274,13 +283,13 @@ export class HeartsGame implements ServerGame {
       if (this.phase === 'passing' && !this.peopleStillPassing()) {
         for (let s = 0; s < 4 && this.phase === 'passing'; s++) {
           if (this.round.passes[s] || !this.botControls(s)) continue;
-          this.round.submitPass(s, botPass(this.round.hands[s]));
+          this.round.submitPass(s, heartsComputerPass(this.round, s, this.level, this.scores(), computerDice(this.host)));
           this.afterPass();
           changed = true;
         }
       } else if (this.phase === 'playing' && this.collectAt === null && this.round.turn >= 0 && this.botControls(this.round.turn)) {
         const seat = this.round.turn;
-        this.round.play(seat, botPlay(this.round, seat));
+        this.round.play(seat, heartsComputerPlay(this.round, seat, this.level, this.scores(), computerDice(this.host)));
         this.afterPlay();
         changed = true;
       }

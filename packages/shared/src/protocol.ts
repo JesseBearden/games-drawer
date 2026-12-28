@@ -18,6 +18,7 @@ import { isSolPile, isSolSuitCount, parseSolRules, type SolitaireView, type SolR
  */
 import { isChatFilterMode, type ChatFilterMode } from './chatModes';
 import { isGameId, type GameId } from './games';
+import { isComputerLevel, type ComputerLevel } from './levels';
 import { isBrowserProblem, isProblemWhere, type BrowserProblem } from './problems';
 
 export const PROTOCOL_VERSION = 7;
@@ -81,12 +82,13 @@ export const isDeviceKind = (v: unknown): v is DeviceKind => (DEVICE_KINDS as re
 
 /**
  * A game page's choices, as they were when Start (or Play <game> with everyone) was pressed: how
- * many play (games in CHOOSE_PLAYERS), Mahjong's type, River Game's minutes, Spider's suits, the
- * solitaire games' optional rules (`sol`), Jigsaw's puzzle. Each is left out when the game doesn't
- * have it.
+ * many play (games in CHOOSE_PLAYERS), how good the computers are (`level`, games in LEVEL_GAMES),
+ * Mahjong's type, River Game's minutes, Spider's suits, the solitaire games' optional rules
+ * (`sol`), Jigsaw's puzzle. Each is left out when the game doesn't have it.
  */
 export interface GameChoices {
   players?: number;
+  level?: ComputerLevel;
   mahjong?: MjRules;
   river?: number;
   spider?: number;
@@ -261,6 +263,8 @@ export type ClientMessage =
   | { t: 'ready'; ready: boolean }
   /** At the table: how many play the picked game (2 to 4), for games that let the table choose. */
   | { t: 'players'; n: number }
+  /** At the table: how good the computers are, for games that have them (levels.ts). */
+  | { t: 'level'; level: ComputerLevel }
   /** At the table, for Mahjong: play with points or not, and (with points) one round or all four. */
   | { t: 'mj-rules'; points: boolean; full: boolean; learning?: boolean }
   /** At the table, for River Game: how long a timed round lasts (2, 3 or 5 minutes). */
@@ -539,6 +543,8 @@ export interface TableSetup {
    * here plays even if it's fewer: River Game starts at 1, so it's just them until someone picks more.
    */
   players: number;
+  /** How good the computers are (only while a game that has them is picked: levels.ts). */
+  level?: ComputerLevel;
   /** Mahjong's choices: points or not, and with points, one round or a full game. */
   mahjong: MjRules;
   /** River Game's round length (only while River Game is picked). */
@@ -848,6 +854,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     }
     case 'players':
       return Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
+    case 'level':
+      return isComputerLevel(o.level) ? { t: 'level', level: o.level } : null;
     case 'mj-rules':
       if (typeof o.points !== 'boolean' || typeof o.full !== 'boolean' || (o.learning !== undefined && typeof o.learning !== 'boolean')) return null;
       return { t: 'mj-rules', points: o.points, full: o.full, learning: o.learning === true };
@@ -914,6 +922,10 @@ export function parseGameChoices(v: unknown): GameChoices | null {
   if (o.players !== undefined) {
     if (!(Number.isInteger(o.players) && (o.players as number) >= 1 && (o.players as number) <= 4)) return null;
     c.players = o.players as number;
+  }
+  if (o.level !== undefined) {
+    if (!isComputerLevel(o.level)) return null;
+    c.level = o.level;
   }
   if (o.mahjong !== undefined) {
     const m = o.mahjong as Record<string, unknown> | null;

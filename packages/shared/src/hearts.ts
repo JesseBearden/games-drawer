@@ -94,6 +94,8 @@ export class HeartsRound {
   hands: Card[][];
   taken: Card[][] = [[], [], [], []];
   trick: TrickCard[] = [];
+  /** Every finished trick, in order: who played what is what everyone at the table saw. */
+  tricks: TrickCard[][] = [];
   lastTrick: { cards: TrickCard[]; winner: number } | null = null;
   /** Seat to play, or -1 while a finished trick waits to be collected (or outside play). */
   turn = -1;
@@ -181,6 +183,7 @@ export class HeartsRound {
     const winner = trickWinner(this.trick);
     this.taken[winner].push(...this.trick.map((t) => t.card));
     this.lastTrick = { cards: this.trick, winner };
+    this.tricks.push(this.trick);
     this.trick = [];
     this.tricksPlayed++;
     if (this.tricksPlayed === 13) {
