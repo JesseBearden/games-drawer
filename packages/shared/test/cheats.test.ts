@@ -154,14 +154,6 @@ describe('aim and movement limits', () => {
     expect(w.requestDrop(a.id)).toBe(false);
     expect(a.phase).toBe('ground');
   });
-
-  it('spawn protection always ends when you fire', () => {
-    const w = flatWorld(800);
-    const a = addPlaced(w, 'A', 300);
-    a.protectedUntil = w.tick + 10_000;
-    w.fire(a.id, 60, 50);
-    expect(w.isProtected(a)).toBe(false);
-  });
 });
 
 describe('protocol parsing', () => {

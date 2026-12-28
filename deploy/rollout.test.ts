@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { GAME_PORT, HOP_HEADER, isFleetMap, routesSnippet, soloMap, type FleetMap } from './fleetMap';
 import {
   decodeMap,
@@ -68,8 +68,14 @@ function fakeBox(opts: { failToStart?: boolean; failFetch?: boolean } = {}) {
   };
 }
 
+/** The pretend releases, removed at the end: each run used to leave ten or so behind. */
+const made: string[] = [];
+afterAll(() => made.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+
 function releaseDir(name: string) {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gd-rel-')), name);
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-rel-'));
+  made.push(base);
+  const dir = path.join(base, name);
   fs.mkdirSync(path.join(dir, 'deploy'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'deploy', 'setup.sh'), 'echo setup');
   return dir;

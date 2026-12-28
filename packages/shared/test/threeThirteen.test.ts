@@ -117,7 +117,8 @@ describe('melds', () => {
     const hand = ['2C0', '3C0', '4C0', '7H0', '7D0', '7S1', 'TD0', 'JD0', 'QD1', 'AS0', '9H1', 'XR0', '5S0', '8C1'];
     const t = Date.now();
     const p = bestMelds(hand, 11);
-    expect(Date.now() - t).toBeLessThan(200);
+    // (It takes about 2 ms. This is for a search that has blown up, with room for a slow computer's pauses.)
+    expect(Date.now() - t).toBeLessThan(2_000);
     expect(p.melds.length).toBeGreaterThanOrEqual(3);
     for (const m of p.melds) expect(isMeld(m, 11)).toBe(true);
     expect([...p.melds.flat(), ...p.loose].sort()).toEqual([...hand].sort());

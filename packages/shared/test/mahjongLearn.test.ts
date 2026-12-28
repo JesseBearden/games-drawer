@@ -65,11 +65,7 @@ describe('Learning Mode: why a discard can’t be taken that way', () => {
   it('agrees with the rules about what can be taken, on real hands', () => {
     // Whatever the rules allow, there's no explanation; whatever they don't, there is one.
     let checked = 0;
-    for (let seed = 1; seed < 40; seed++) {
-      let r = seed;
-      const h = new MahjongHand(0, 0, { points: false, full: false, learning: true }, (n) => (r = (r * 9301 + 49297) % 233280) % n);
-      const t = h.hands[0].find((x) => !x.startsWith('f'))!;
-      h.discard(0, t);
+    const agree = (h: MahjongHand, t: MjTile) => {
       for (const seat of [1, 2, 3]) {
         const o = h.options(seat);
         const ctx = offer(t, h.hands[seat], 0, { seat, options: o });
@@ -79,6 +75,19 @@ describe('Learning Mode: why a discard can’t be taken that way', () => {
         expect(mjClaimWhyNot('win', ctx) === null).toBe(o.win);
         checked++;
       }
+    };
+    for (let seed = 1; seed < 40; seed++) {
+      let r = seed;
+      const h = new MahjongHand(0, 0, { points: false, full: false, learning: true }, (n) => (r = (r * 9301 + 49297) % 233280) % n);
+      const t = h.hands[0].find((x) => !x.startsWith('f'))!;
+      h.discard(0, t);
+      agree(h, t);
+      // Nobody is dealt a Kong or Mahjong on the first tile, so give seat 1 three of it, and seat 2 a hand it finishes.
+      h.hands[1].splice(0, 3, t, t, t);
+      h.hands[2] = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'b7', 'b8', 'b9', 'c9', 'c9', t, t];
+      expect(h.options(1).kong).toBe(true);
+      expect(h.options(2).win).toBe(true);
+      agree(h, t);
     }
     expect(checked).toBeGreaterThan(100);
   });

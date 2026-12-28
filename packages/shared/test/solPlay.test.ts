@@ -108,14 +108,18 @@ describe('a game on someone’s page', () => {
 describe('saving a game', () => {
   it('comes back exactly as it was, with every move to take back, in all four', () => {
     for (const v of VARIANTS) {
+      let saved = 0;
       for (let seed = 1; seed <= 15; seed++) {
         const g = deal(v, { seed });
         wander(g, new Rng(seed), 60);
+        // (A won game isn't saved.)
         if (g.won) continue;
+        saved++;
         const back = unpackSolGame(packSolGame(g, 123), v)!;
         expect(back.at).toBe(123);
         expect(back.game, `${v} ${seed}`).toEqual(g);
       }
+      expect(saved, v).toBeGreaterThan(10);
     }
   });
 

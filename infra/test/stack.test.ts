@@ -26,8 +26,13 @@ import {
 import { METRICS_NAMESPACE as SERVER_NAMESPACE } from '../../packages/server/src/metrics';
 import { PROBLEM_LOG_GROUP as SERVER_PROBLEM_LOG_GROUP } from '../../packages/server/src/problems';
 
+/** Where the CDK writes what it makes, removed at the end: it leaves a folder behind for every app. */
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-cdk-'));
+afterAll(() => fs.rmSync(out, { recursive: true, force: true }));
+const newApp = () => new cdk.App({ outdir: fs.mkdtempSync(path.join(out, 'app-')) });
+
 function synth(over: Partial<GamesDrawerProps> = {}) {
-  const app = new cdk.App();
+  const app = newApp();
   const env = { region: 'us-east-2' };
   const dns = new GamesDrawerDnsStack(app, 'Dns', { env, domain: 'games.example.com' });
   const stack = new GamesDrawerStack(app, 'Test', {
@@ -226,7 +231,8 @@ describe('Games Drawer AWS stack (the boxes)', () => {
       console: { log() {} },
     });
     void exports.handler!();
-    await vi.waitFor(() => expect(ec2Calls).toBe(1));
+    // (Vitest would give up after a second, which a slow computer can take.)
+    await vi.waitFor(() => expect(ec2Calls).toBe(1), { timeout: 10_000 });
     expect(put).toEqual([[expect.objectContaining({ MetricName: 'SiteUp', Value: 1 })]]);
     // With EC2 answering: a box failing its status check is sent too; none failing sends nothing more.
     hang = false;
@@ -564,7 +570,7 @@ describe('the front door and the DNS zone', () => {
   });
 
   it('keeps the domain’s DNS zone on its own, even if the stack goes', () => {
-    const app = new cdk.App();
+    const app = newApp();
     const dns = Template.fromStack(new GamesDrawerDnsStack(app, 'Dns', { env: { region: 'us-east-2' }, domain: 'games.example.com' }));
     dns.hasResource('AWS::Route53::HostedZone', { DeletionPolicy: 'Retain', Properties: { Name: 'games.example.com.' } });
     // It says the domain sends no email, so forged mail "from" it is rejected.
@@ -576,7 +582,7 @@ describe('the front door and the DNS zone', () => {
   });
 
   it('lets Amazon issue only with CloudFront, and pins Let’s Encrypt accounts only when given', () => {
-    const app = new cdk.App();
+    const app = newApp();
     const direct = Template.fromStack(new GamesDrawerDnsStack(app, 'Direct', { env: { region: 'us-east-2' }, domain: 'games.example.com', frontDoor: 'direct' }));
     direct.hasResourceProperties('AWS::Route53::RecordSet', { Type: 'CAA', ResourceRecords: ['0 issue "letsencrypt.org"', '0 issuewild ";"'] });
     const uri = 'https://acme-v02.api.letsencrypt.org/acme/acct/123456789';
@@ -617,13 +623,13 @@ describe('without CloudFront (frontDoor: direct)', () => {
 
 describe('the link to GitHub', () => {
   it('is a GitHub connection on its own, waiting to be approved', () => {
-    const app = new cdk.App();
+    const app = newApp();
     const t = Template.fromStack(new GamesDrawerGitHubStack(app, 'GitHub', { env: { region: 'us-east-2' } }));
     t.hasResourceProperties('AWS::CodeConnections::Connection', { ConnectionName: 'games-drawer-repo', ProviderType: 'GitHub' });
   });
 
   it('holds the deploy role, already allowed to use the connection when the project is created', () => {
-    const app = new cdk.App();
+    const app = newApp();
     const t = Template.fromStack(new GamesDrawerGitHubStack(app, 'GitHub', { env: { region: 'us-east-2' } }));
     t.hasResourceProperties('AWS::IAM::Role', {
       AssumeRolePolicyDocument: { Statement: [Match.objectLike({ Action: 'sts:AssumeRole', Principal: { Service: 'codebuild.amazonaws.com' } })] },

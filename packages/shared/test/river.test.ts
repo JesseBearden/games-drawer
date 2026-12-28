@@ -292,7 +292,8 @@ describe('the river', () => {
     const x = o.x;
     for (let i = 0; i < 60; i++) w.step();
     const now = w.objects.find((p) => p.id === o.id);
-    if (now) expect(now.x).toBeGreaterThan(x + 10);
+    expect(now).toBeDefined();
+    expect(now!.x).toBeGreaterThan(x + 10);
   });
 
   it('a boat sent after a piece paddles to it and picks it up', () => {

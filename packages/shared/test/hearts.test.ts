@@ -200,6 +200,7 @@ describe('bots', () => {
   });
 
   it('do not lead points when they have a choice', () => {
+    let led = 0;
     for (let seed = 1; seed <= 100; seed++) {
       const rng = new Rng(seed);
       const r = new HeartsRound(deal(randomInt(rng)), 'none');
@@ -209,11 +210,14 @@ describe('bots', () => {
           continue;
         }
         const card = botPlay(r, r.turn);
-        if (r.trick.length === 0 && card === 'QS') {
+        if (r.trick.length === 0 && (card === 'QS' || card[1] === 'H')) {
+          led++;
           expect(r.legal(r.turn).every((c) => c === 'QS' || c[1] === 'H')).toBe(true);
         }
         r.play(r.turn, card);
       }
     }
+    // They had to, now and then (199 times here), so there was something to check.
+    expect(led).toBeGreaterThan(100);
   });
 });
