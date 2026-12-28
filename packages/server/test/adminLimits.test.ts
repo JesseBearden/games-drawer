@@ -58,7 +58,8 @@ describe('signing in to the admin page', () => {
     expect((await ask('GET', '/admin')).policy).toBe('same-origin');
   });
 
-  it('wrong tries from many addresses only slow the right password down', async () => {
+  // (32 password checks one after another, each slow on purpose: over 20 seconds on a slow, crowded computer, 2026-12-28.)
+  it('wrong tries from many addresses only slow the right password down', { timeout: 60_000 }, async () => {
     const { login, clock } = await admin();
     const from = (n: number) => ({ 'x-forwarded-for': `203.0.113.${n}` });
     for (let n = 0; n < 30; n++) expect(await login('nope', from(Math.floor(n / 5)))).toBe(401);

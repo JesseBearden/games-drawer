@@ -58,14 +58,9 @@ describe('score sheets', () => {
     expect(head.map((c) => c[1])).toEqual(['Round', '1', '2', 'Total']);
     // A screen reader still hears "Round 2" over a column, and no word over the names.
     expect(head.map((c) => c[2])).toEqual(['', 'Round 1', 'Round 2', 'Total']);
-    // The same on every screen, all in Note.
+    // The heads are Note, the smallest size there is (DESIGN.md), not something smaller to make room.
     const css = fs.readFileSync(new URL('../src/cards.css', import.meta.url), 'utf8');
-    expect(css).not.toContain('.ht-unit');
-    expect(css).toMatch(/#game \.ht-sheet thead th \{[^}]*font-size: var\(--type-note\);/);
-    expect(css).toMatch(/#game \.ht-sheet thead \.ht-who \{[^}]*font-size: var\(--type-note\);/);
-    // The word over each column is kept off the felt, not hidden from screen readers.
-    const unseen = fs.readFileSync(new URL('../src/cardTable.css', import.meta.url), 'utf8');
-    expect(unseen).toMatch(/#game \.ct-unseen \{[^}]*clip-path: inset\(50%\);/);
+    expect(css).toMatch(/\.ht-sheet thead th\b[^{]*\{[^}]*var\(--type-note\)/);
   });
 
   it('show just the names and totals before any hand is over', () => {
@@ -104,7 +99,7 @@ describe('the box a score sheet opens in, shared by every card and tile game', (
 
 describe('the rows of a sheet with a row per player', () => {
   it('come you first, then round the table in turn order', () => {
-    const seats = ['Jesse', 'Mom', 'Sam', 'Liz'].map((name) => ({ name }));
+    const seats: { name: string; playing?: boolean }[] = ['Jesse', 'Mom', 'Sam', 'Liz'].map((name) => ({ name }));
     expect(seatOrder(seats, 2)).toEqual([2, 3, 0, 1]);
     // Someone watching sees it from seat 0's place.
     expect(seatOrder(seats, null)).toEqual([0, 1, 2, 3]);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
-const { barHtml, brokenHtml, CARD_DESIGNS, CARD_MAX_SCALE, CARD_MIDDLE_MAX_SCALE, CardStage, CardTable, cardDesignFor, sheetZoom, cardTableHtml, designPoint, handSlot, handSpacing, lineHtml, moveCard, oneLineName, seatPos, stepCursor, tagSkeleton, TRICK_HTML } = await import('../src/cardTable');
+const { barHtml, brokenHtml, CARD_DESIGNS, CARD_MAX_SCALE, CARD_MIDDLE_MAX_SCALE, CardStage, CardTable, cardDesignFor, sheetZoom, cardTableHtml, designPoint, handSlot, handSpacing, lineHtml, moveCard, oneLineName, seatPos, stepCursor, TRICK_HTML } = await import('../src/cardTable');
 
 /**
  * The room a phone's window gives the card table: the bar's 48 px come off the top, except on its
@@ -147,26 +147,13 @@ describe('the table every card game shares', () => {
     expect(html.indexOf('class="own"')).toBeLessThan(html.indexOf('ct-mid'));
     // The score sheet is outside the stage, so it's never scaled.
     expect(html.indexOf('ht-overlay')).toBeGreaterThan(html.indexOf('ct-hand'));
+    // A screen reader hears the line each time it changes.
+    expect(html).toMatch(/class="ct-status"[^>]*aria-live="polite"/);
+    // One Scores button, on the table itself: there's no bar for it (Hearts, Dominoes).
+    expect(html.match(/ct-scores/g)).toHaveLength(1);
+    expect(html).not.toMatch(/ct-bar|ct-has-bar/);
     expect(html).toContain('>Dealing…<');
     expect(cardTableHtml({ middle: '', status: 'Shuffling…' })).toContain('>Shuffling…<');
-  });
-
-  it('builds a table without the bar (Hearts, Dominoes) exactly as before the bar', () => {
-    const parts = { middle: TRICK_HTML, under: '<i class="mine"></i>', pieces: '<b class="own"></b>', status: 'Shuffling…' };
-    expect(cardTableHtml(parts)).toBe(`
-      <div class="ct-stage">
-        ${tagSkeleton(2)}${tagSkeleton(1)}${tagSkeleton(3)}<b class="own"></b>
-        <div class="ct-mid">
-          ${TRICK_HTML}
-          <div class="ct-status" aria-live="polite">Shuffling…</div>
-          <i class="mine"></i>
-        </div>
-        ${tagSkeleton(0)}
-        <button class="ct-scores pc-btn pc-btn-plain" type="button">Scores</button>
-        <div class="ct-hand"></div>
-      </div>
-      <div class="ht-overlay" hidden></div>
-      <div class="ct-safe" aria-hidden="true"></div>`);
   });
 
   it('gives a game with cells the bar, with the one Scores button at its right end, and marks its stage', () => {

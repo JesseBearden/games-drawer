@@ -24,6 +24,7 @@ class FakeConn implements Conn {
 function setup() {
   const clock = { now: 1_000_000 };
   const log = new MemoryLog();
+  const rng = new Rng(7);
   const mgr = new RoomManager({
     now: () => clock.now,
     log,
@@ -31,6 +32,9 @@ function setup() {
     emptyRoomMs: 60_000,
     maxPrivateRooms: 10,
     chatHistorySize: 10,
+    // The same names, computers and battlefield every run, so a failure can be had again.
+    randomInt: (n) => rng.int(0, n - 1),
+    ...{ seed: 8 }, // (a room option the manager passes through, though its type leaves it out)
   });
   return { clock, log, mgr };
 }

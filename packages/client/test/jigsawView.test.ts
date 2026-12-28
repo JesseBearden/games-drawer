@@ -153,10 +153,13 @@ function puzzle(id = 'abcdefgh01234567'): PuzzleState {
 
 const playing = (state: PuzzleState) => ({ t: 'pz-state', phase: 'playing', state: structuredClone(state), held: [] });
 
+/** Wait for `check` to pass. (Nothing here takes any real time, so it looks again every millisecond, not every 50.) */
+const soon = (check: () => void) => vi.waitFor(check, { interval: 1 });
+
 /** Show the puzzle and wait for its pieces to be cut. */
 async function cut(t: Inside, state = puzzle()) {
   t.onGameMessage(playing(state));
-  await vi.waitFor(() => expect(t.art).toHaveLength(state.pieces.length));
+  await soon(() => expect(t.art).toHaveLength(state.pieces.length));
 }
 
 /** Where a board point is on screen now. */
@@ -306,7 +309,7 @@ describe('the Jigsaw table', () => {
     pictureFails = 1;
     const t = make();
     t.onGameMessage(playing(puzzle()));
-    await vi.waitFor(() => expect(part('.pz-loading').textContent).toBe('Couldn’t load the picture.'));
+    await soon(() => expect(part('.pz-loading').textContent).toBe('Couldn’t load the picture.'));
     await cut(t);
     t.dispose();
   });
@@ -329,7 +332,7 @@ describe('the Jigsaw table', () => {
     // Two pieces are cut, and the third's shadow is one canvas too many.
     contextsLeft = 5;
     t.onGameMessage(playing(puzzle()));
-    await vi.waitFor(() => expect(part('.pz-loading').textContent).toContain('out of memory'));
+    await soon(() => expect(part('.pz-loading').textContent).toContain('out of memory'));
     expect(part('.pz-loading').hidden).toBe(false);
     expect(t.art).toHaveLength(0);
     // What was cut before it ran out is given back.

@@ -291,7 +291,6 @@ describe('voice asks for relay slots only when a link needs one', () => {
     const t = table([{ hard: true }, { hard: true }]);
     await wait(15_000);
     expect(slots()).toBe(1);
-    vi.stubGlobal('clearInterval', () => {});
     t.leave();
     expect(slots()).toBe(0);
   });

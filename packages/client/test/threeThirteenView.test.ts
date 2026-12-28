@@ -1,6 +1,6 @@
 /** What Three Thirteen says on its table: the round and what's wild, the tags, Left over, the line, and the hands between rounds. */
 import { describe, expect, it, vi } from 'vitest';
-import type { ThreeThirteenView } from '@tank/shared';
+import { rulesFor, type ThreeThirteenView } from '@tank/shared';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: () => {} }));
 const { leftOver, revealHtml, roundLineHtml, seatLine, statusHtml, wildCellHtml, wildName } = await import('../src/threeThirteenView');
@@ -48,6 +48,7 @@ function view(more: Partial<ThreeThirteenView> = {}): ThreeThirteenView {
     history: [],
     ready: [],
     winners: [],
+    rules: rulesFor('threethirteen'),
     ...more,
   };
 }

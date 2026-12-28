@@ -4,7 +4,7 @@ import { dockedAt } from '../src/dockTabs';
 // A game's page: the tabs down in the page at its top, rising as tabs as it scrolls (user,
 // 2026-12-15: "it'd need to blend together when you scroll").
 describe('a tab rising from the page into its corner', () => {
-  it('sits in the page at the top, and hangs as a tab once scrolled past its span', () => {
+  it('sits in the page at the top (so on one that never scrolls, always), and hangs as a tab once scrolled past its span', () => {
     expect(dockedAt(160, 12, 10, 0, 58)).toEqual({ dx: 150, dy: 12, k: 0 });
     expect(dockedAt(160, 12, 10, 58, 58)).toEqual({ dx: 0, dy: 0, k: 1 });
     expect(dockedAt(160, 12, 10, 400, 58)).toEqual({ dx: 0, dy: 0, k: 1 });
@@ -30,9 +30,5 @@ describe('a tab rising from the page into its corner', () => {
   it('with reduced motion: in the page, or a tab, nothing in between', () => {
     expect(dockedAt(160, 12, 10, 40, 58, true)).toEqual({ dx: 150, dy: 12, k: 0 });
     expect(dockedAt(160, 12, 10, 58, 58, true)).toEqual({ dx: 0, dy: 0, k: 1 });
-  });
-
-  it('a page that never scrolls keeps them down in it', () => {
-    expect(dockedAt(160, 12, 10, 0, 58).k).toBe(0);
   });
 });

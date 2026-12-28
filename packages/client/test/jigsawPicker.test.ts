@@ -214,7 +214,11 @@ describe('Jigsaw’s puzzle picker', () => {
     p.onClick(tapOn(first7[0]));
     p.search('sled dogs');
     let html = p.html();
-    expect(tiles(html).sort()).toEqual(['puppy-parade', 'sled-dog-break', 'sled-dogs']);
+    // (A few of the gallery's: all of them fit on the page.)
+    const sled = findPictures('sled dogs').map((i) => i.id);
+    expect(sled).toContain('sled-dogs');
+    expect(sled.length).toBeLessThanOrEqual(9);
+    expect(tiles(html).sort()).toEqual(sled.sort());
     expect(html).not.toContain('data-pz="photo"');
     expect(html).not.toContain('Show more pictures');
     // More than 9: the first 9, and the rest in the sheet.

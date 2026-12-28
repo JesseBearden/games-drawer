@@ -106,7 +106,7 @@ class YourName extends Name {
       },
     };
   }
-  querySelector() {
+  override querySelector() {
     // (" · You", 6 characters wide, at the end of the words.)
     const width = 6 * (this.classList.contains('is-note') ? 7 : 8);
     return { getBoundingClientRect: () => (read(), { width, height: 20, bottom: 20 * Math.ceil(this.textWidth() / this.parentElement.room) }) };
@@ -270,7 +270,7 @@ describe("who's-here names", () => {
 
   it('a two-line name hugs its longer line, even when that line comes in pieces (a name, then "· You")', () => {
     class InPieces extends YourName {
-      rects() {
+      override rects() {
         const at = (left: number, right: number, top: number) => ({ left, right, top, bottom: top + 20, width: right - left, height: 20 });
         // "Bartholo" 56 wide, then "mew Lee" and " · You" side by side: 49 + 42, 91 in all.
         return [at(0, 56, 0), at(0, 49, 20), at(49, 91, 20)];

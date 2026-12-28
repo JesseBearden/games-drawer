@@ -10,8 +10,9 @@ describe('names in sentences', () => {
   it('are never put bare into a card game’s sentences', () => {
     for (const file of ['heartsView', 'spadesView', 'dominoesView', 'threeThirteenView']) {
       const src = fs.readFileSync(new URL(`../src/${file}.ts`, import.meta.url), 'utf8');
-      const bare = src.split('\n').filter((l) => l.includes('escapeHtml(') && l.includes('this.name(') && !l.includes('pc-nm'));
-      expect(bare, file).toEqual([]);
+      // A name put into words other than by nameHtml: `${this.name(seat)}'s turn`, or `${you ? 'You' : this.name(seat)} …`.
+      // (`(seat) => this.name(seat)` only hands the names on, to words that make them safe.)
+      expect(src.match(/\$\{[^}]*(?<!nameHtml\(|=> )this\.name\(.*/g) ?? [], file).toEqual([]);
     }
   });
 });

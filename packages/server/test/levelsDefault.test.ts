@@ -16,6 +16,11 @@ import type { GameHost } from '../src/games/types';
  * computers alone, on a fixed deal and fixed random numbers, and every move is written down. The
  * prints below were taken at 6ebaf40, the last commit before the levels: the same moves, in the
  * same order, having asked for the same random numbers.
+ *
+ * If one fails and nobody meant to change how that computer plays, it's a bug: find it, don't take a
+ * new print. If the change was meant, and the user agreed to it, run this file by itself, put the
+ * print it received in place of the old one, and say here when and why. Only the prints of the game
+ * that changed should be different.
  */
 const BEFORE: Record<string, string> = {
   'dominoes, 2 play': '91 c08b1f6890ba3f60d9798ef4',

@@ -81,7 +81,8 @@ describe('Three Thirteen in a room', () => {
     const r = game.round;
     const turn = r.turn;
     const [who, other] = game.seatOf('session-aaaa') === turn ? ['session-aaaa', 'session-bbbb'] : ['session-bbbb', 'session-aaaa'];
-    if (game.seatOf(who) !== turn) return; // a computer starts; covered by the whole-game test
+    // (Round 1 starts with the first seat, a person's here.)
+    expect(game.seatOf(who)).toBe(turn);
     send(a.room, other, { t: 'tt-draw', from: 'stock' });
     expect(r.step).toBe('draw');
     send(a.room, who, { t: 'tt-draw', from: 'discard' });

@@ -124,6 +124,13 @@ function expectLaidNeatly(s: { width: number; height: number; cols: number; rows
   expect(wrong, what).toEqual([]);
 }
 
+/**
+ * One picture of each size, for what depends on the size alone: how a puzzle is cut, dealt and
+ * tidied. (On the same random numbers, two pictures of one size come out exactly the same, and 70 of
+ * the 155 were a size already done: 2026-12-28.)
+ */
+const PICTURE_SIZES = [...new Map(PUZZLE_IMAGES.map((img) => [`${img.width}x${img.height}`, img])).values()];
+
 type Laid = { width: number; height: number; cols: number; rows: number; seed: number; pieces: { x: number; y: number }[] };
 
 /** Where every bit of each piece is, lying where it lies (see pieceRoom). */
@@ -178,8 +185,9 @@ describe('jigsaw in a room', () => {
     expect(game.state!.id).toBe(s.id);
   });
 
-  it('deals every picture at every size neatly: on the table, off the frame, no two in one spot', () => {
-    for (const img of PUZZLE_IMAGES) {
+  // (Each new size of picture makes it longer: it had got to 3 seconds on GitHub, 2026-12-28.)
+  it('deals every picture at every size neatly: on the table, off the frame, no two in one spot', { timeout: 30_000 }, () => {
+    for (const img of PICTURE_SIZES) {
       for (const n of PIECE_COUNTS) {
         const { game } = jigsawRoom({}, { image: img.id, pieces: n });
         expectLaidNeatly(game.state!, `${img.id} ${n}`);
@@ -602,7 +610,7 @@ describe('jigsaw in a room', () => {
       const t = process.threadCpuUsage(since);
       return (t.user + t.system) / 1000;
     };
-    for (const img of PUZZLE_IMAGES) {
+    for (const img of PICTURE_SIZES) {
       for (const n of PIECE_COUNTS) {
         const { send, game } = jigsawRoom({}, { image: img.id, pieces: n });
         const t0 = process.threadCpuUsage();
@@ -611,8 +619,9 @@ describe('jigsaw in a room', () => {
         expectNoneTouch(game.state!, `${img.id} ${n}`);
       }
     }
-    // The whole server waits while a table tidies.
-    expect(slowest).toBeLessThan(150);
+    // The whole server waits while a table tidies. (About 45 ms at worst on a fast core and 105 on a
+    // slow one, 2026-12-28: this is for a Tidy that has become much slower, not for a slow computer.)
+    expect(slowest).toBeLessThan(300);
   });
 
   it('Tidy lays pieces about, not in straight rows', () => {
@@ -875,10 +884,11 @@ describe('jigsaw in a room', () => {
       expect(await store.load('../../etc/passwd')).toBeNull();
     }));
 
-  it('has every picture on disk at the size the list says, with a thumbnail', async () => {
+  // (Read together, not one after another: 155 pictures took over 3 seconds on AWS, 2026-12-28.)
+  it('has every picture on disk at the size the list says, with a thumbnail', { timeout: 30_000 }, async () => {
     const dir = path.join(__dirname, '../../client/public');
-    for (const img of PUZZLE_IMAGES) {
-      const m = await sharp(path.join(dir, img.file)).metadata();
+    const read = await Promise.all(PUZZLE_IMAGES.map(async (img) => ({ img, m: await sharp(path.join(dir, img.file)).metadata() })));
+    for (const { img, m } of read) {
       expect([m.width, m.height], img.id).toEqual([img.width, img.height]);
       expect(fs.existsSync(path.join(dir, img.thumb)), img.thumb).toBe(true);
     }

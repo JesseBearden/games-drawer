@@ -370,11 +370,12 @@ describe('problems at a table', () => {
         const joined = room.join(conn({ test }), 's1', 'Mom', 'phone', 'a'.repeat(32));
         if (!joined.ok) throw new Error(joined.code);
         room.sendWelcome('s1', joined);
-        room.handle('s1', { t: 'pick', game: 'jigsaw' });
+        // (A set picture: with none picked it's a random one, another every run.)
+        room.handle('s1', { t: 'pick', game: 'jigsaw', choices: { jigsaw: { image: 'dog', pieces: 50 } } });
         room.handle('s1', { t: 'ready', ready: true });
         const play = (m: object) => room.handle('s1', { t: 'g', m } as never);
-        play({ t: 'pz-new', image: 'dog', pieces: 50 });
         const s = (room.game as JigsawGame).state!;
+        expect(s.image).toBe('dog');
         play({ t: 'pz-grab', piece: 1 });
         play({ t: 'pz-drop', x: s.pieces[0].x + s.width / s.cols, y: s.pieces[0].y });
         play({ t: 'pz-setup' }); // saves it

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bestMelds, parseClientMessage, Rng, STILL_STATE_TICKS, ThreeThirteenRound, type GameId, type GameServerMessage, type PuzzleState, type ServerMessage } from '@tank/shared';
+import { bestMelds, parseClientMessage, Rng, STILL_STATE_TICKS, ThreeThirteenRound, type GameChoices, type GameId, type GameServerMessage, type PuzzleState, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { startGameClock } from '../src/gameClock';
@@ -28,8 +28,8 @@ class FakeConn implements Conn {
   }
 }
 
-/** A table playing `game`, one person per entry of `batches` (whether their page takes batches). */
-function table(game: GameId, batches: boolean[]) {
+/** A table playing `game` (with `choices`), one person per entry of `batches` (whether their page takes batches). */
+function table(game: GameId, batches: boolean[], choices?: GameChoices) {
   const clock = { now: 1_000_000, tick: 0 };
   const rng = new Rng(7);
   const mgr = new RoomManager({
@@ -54,7 +54,7 @@ function table(game: GameId, batches: boolean[]) {
     code = found.room.code;
   }
   const room = mgr.rooms.get(code)!;
-  room.handle(people[0].session, { t: 'pick', game });
+  room.handle(people[0].session, { t: 'pick', game, choices });
   for (const p of people) room.handle(p.session, { t: 'ready', ready: true });
   const send = (i: number, m: object) => room.handle(people[i].session, { t: 'g', m } as never);
   const clear = () => people.forEach((p) => (p.conn.frames.length = 0));
@@ -78,8 +78,10 @@ describe('asking for batches', () => {
 
 describe('Jigsaw pointers and drags', () => {
   function puzzle(batches: boolean[]) {
-    const t = table('jigsaw', batches);
-    t.send(0, { t: 'pz-new', image: 'dog', pieces: 50 });
+    // Always this puzzle: one picked at random is another whenever a picture is added to the list, and
+    // a piece dropped where these tests drop one could join its neighbor there.
+    const t = table('jigsaw', batches, { jigsaw: { image: 'dog', pieces: 50 } });
+    expect((t.room.game as JigsawGame).state!.image).toBe('dog');
     t.ticks(8);
     t.clear();
     return t;

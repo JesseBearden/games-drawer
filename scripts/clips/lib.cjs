@@ -27,6 +27,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
 const sharp = require('sharp');
+const { clipLead } = require('./lead.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 /** Where the site's clips live (served at /clips/<id>.mp4 and /clips/<id>.webp). */
@@ -89,14 +90,6 @@ async function friendlyNames(ctx) {
     server.onMessage((m) => ws.send(typeof m === 'string' ? rename(m) : m));
     ws.onMessage((m) => server.send(m));
   });
-}
-
-/** Where Game Choice starts a clip you switch to (CLIP_LEAD in lobby.ts), in seconds. */
-function clipLead() {
-  const src = fs.readFileSync(path.join(REPO, 'packages/client/src/lobby.ts'), 'utf8');
-  const m = /export const CLIP_LEAD = ([\d.]+);/.exec(src);
-  if (!m) throw new Error('CLIP_LEAD is no longer in packages/client/src/lobby.ts: point clipLead() in scripts/clips/lib.cjs at it.');
-  return Number(m[1]);
 }
 
 // ------------------------------------------------------------------ tab capture

@@ -103,7 +103,7 @@ describe('the rules at the table', () => {
         }
       }
     }
-    expect(said.size).toBe(22);
+    expect(said.size).toBe(RULED_GAMES.flatMap((g) => Object.values(RULE_CHOICES[g]).flat()).length);
     for (const line of said) expect(line).toMatch(/^mom chose (Hearts|Spades|Dominoes|Three Thirteen) .+[a-z0-9]\.$/i);
     for (const line of said) expect(line).not.toMatch(/undefined|bots?\b|house rule/i);
   });

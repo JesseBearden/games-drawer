@@ -52,7 +52,7 @@ function battle(stateEvery = DEFAULT_CONFIG.stateEvery) {
     state,
     shown,
     events(events: object[]) {
-      state.onMessage({ t: 'events', events: events as GameEvent[] });
+      state.onMessage({ t: 'events', tick: 1, events: events as GameEvent[] });
     },
     get me() {
       return state.me!;

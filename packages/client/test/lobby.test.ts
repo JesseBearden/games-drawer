@@ -19,8 +19,8 @@ describe('Game Choice’s clip', () => {
   });
 
   it('is filmed with its opening over before CLIP_LEAD, where a switch starts it: the filming script reads it', () => {
-    const lib = createRequire(import.meta.url)('../../../scripts/clips/lib.cjs') as { clipLead(): number };
-    expect(lib.clipLead()).toBe(CLIP_LEAD);
+    const script = createRequire(import.meta.url)('../../../scripts/clips/lead.cjs') as { clipLead(): number };
+    expect(script.clipLead()).toBe(CLIP_LEAD);
   });
 });
 

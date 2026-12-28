@@ -41,7 +41,9 @@ describe('the Mahjong screen', () => {
 
   it('loads the sounds it plays, and none of the card games’ own', () => {
     const source = fs.readFileSync(fileURLToPath(new URL('../src/mahjongView.ts', import.meta.url)), 'utf8');
-    const named = new Set([...source.matchAll(/'(\w+)'/g)].map((m) => m[1]).filter((w) => (SOUND_NAMES as string[]).includes(w)));
+    // The sounds in its calls to play(…), as audio.test.ts reads the card games' (a word elsewhere may just be a game's word).
+    const calls = [...source.matchAll(/play\(([^;]*)\);/g)].map((m) => m[1]);
+    const named = new Set(calls.flatMap((c) => [...c.matchAll(/'(\w+)'/g)].map((m) => m[1])).filter((w) => (SOUND_NAMES as string[]).includes(w)));
     // Everything it plays is loaded with the table (or for every table).
     for (const s of named) expect([...MJ_SOUNDS, ...SHARED_SOUNDS]).toContain(s);
     // And all it loads is played: by the table, or (someone arriving) by the shell at any table.

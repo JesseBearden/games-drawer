@@ -1,7 +1,7 @@
 /** Each box's health numbers (health.ts), read from the box's own files. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesSent, HealthSampler, memoryInUse, ownCgroup, RELAY_PORTS, relaySockets, serverMemoryInUse, turnserverUid, type HealthFiles } from '../src/health';
 
 const PROC_NET_DEV = `Inter-|   Receive                                                |  Transmit
@@ -42,6 +42,8 @@ const PROC_NET_UDP = [
 ].join('\n');
 
 describe('a box’s health', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('reads bandwidth, memory and the relay’s user from the box’s files', () => {
     expect(bytesSent(PROC_NET_DEV)).toBe(120_000_000); // not the box talking to itself
     expect(bytesSent('nothing here')).toBeNull();
@@ -127,9 +129,14 @@ describe('a box’s health', () => {
     const stalled = () => new Promise<never>(() => {});
     const s = new HealthSampler({ box: 'a', diskPath: '/mnt/logs', connections: () => 0, relay: false, files: files({ '/proc/meminfo': undefined, '/proc/net/dev': undefined, '/proc/self/cgroup': undefined }, stalled) });
     try {
-      const started = Date.now();
-      const got = await s.sample();
-      const names = got.map((m) => m.name);
+      // (By a pretend clock: this used to sit out the 5 seconds for real.)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let answered = false;
+      const sampling = s.sample().finally(() => (answered = true));
+      await vi.advanceTimersByTimeAsync(4900);
+      expect(answered).toBe(false); // the shared disk gets 5 seconds
+      await vi.advanceTimersByTimeAsync(100);
+      const names = (await sampling).map((m) => m.name);
 
       expect(names).toContain('Memory'); // from Node's own figures instead
       expect(names).toContain('Connections'); // 0 is sent: health numbers send every minute
@@ -137,9 +144,8 @@ describe('a box’s health', () => {
       expect(names).not.toContain('ServerMemory'); // no control group to read
       expect(names).not.toContain('Disk');
       expect(names).not.toContain('DataOut');
-      expect(Date.now() - started).toBeGreaterThanOrEqual(4900); // the shared disk got 5 seconds
     } finally {
       s.stop();
     }
-  }, 15_000);
+  });
 });

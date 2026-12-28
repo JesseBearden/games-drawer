@@ -36,7 +36,8 @@ describe('what’s in the fold', () => {
         expect(ruleTapped(game, { closest: () => ({ dataset }) } as never)).toEqual({ rule, value });
         return html;
       });
-      expect(new Set(lines.map(words)).size).toBeGreaterThan(1);
+      // (Each rule's usual choice is the same page: one for them all, and one for every other choice.)
+      expect(new Set(lines.map(words)).size, game).toBe(each(game).filter((c) => !c.usual).length + 1);
     }
     expect(ruleTapped('hearts', { closest: () => null } as never)).toBeNull();
     expect(ruleTapped('hearts', { closest: () => ({ dataset: { rule: 'nil', value: 'false' } }) } as never)).toBeNull();
@@ -89,15 +90,23 @@ describe('a solitaire game’s fold', () => {
     }
   });
 
-  it('has a line for each, says closed what isn’t the usual, and a tap is that choice', () => {
-    const lines = SOL_HINTS.map((hint) => words(solMoreHtml(solRulesFor('spider', { hint }))));
-    expect(new Set(lines).size).toBe(SOL_HINTS.length);
-    expect(lines.join()).not.toMatch(/undefined|true|false/);
+  it('has a line for each, with that one picked, says closed what isn’t the usual, and a tap is that choice', () => {
+    const picked = (html: string) => buttons(html).filter((b) => b.startsWith('['));
+    const hints = SOL_HINTS.map((hint) => solMoreHtml(solRulesFor('spider', { hint })));
+    const undos = [true, false].map((undo) => solMoreHtml(solRulesFor('spider', { undo })));
+    expect(hints.map(picked)).toEqual(['[Off]', '[1]', '[3]', '[5]', '[No limit]'].map((h) => ['[On]', h]));
+    expect(undos.map(picked)).toEqual([['[On]', '[3]'], ['[Off]', '[3]']]);
+    // (The buttons' words are the same whichever is picked, so only the lines under them differ.)
+    expect(new Set(hints.map(words)).size).toBe(SOL_HINTS.length);
+    expect(new Set(undos.map(words)).size).toBe(2);
+    expect([...hints, ...undos].map(words).join()).not.toMatch(/undefined|true|false/);
     expect(SOL_HINTS.map((hint) => solChangedLine('spider', solRulesFor('spider', { hint })))).toEqual(['Changed: no hints.', 'Changed: 1 hint.', '', 'Changed: 5 hints.', 'Changed: no limit on hints.']);
     expect(solChangedLine('pyramid', solRulesFor('pyramid', { undo: false, hint: 5 }))).toBe('Changed: no Undo, 5 hints.');
     const tap = (dataset: object) => solMoreTapped({ closest: () => ({ dataset }) } as never);
-    for (const hint of SOL_HINTS) expect(tap({ solHint: `${hint}` })).toEqual({ hint });
-    for (const undo of [true, false]) expect(tap({ solUndo: `${undo}` })).toEqual({ undo });
+    // What the page's own buttons say they are, in their order.
+    const says = (attr: string) => [...hints[0].matchAll(new RegExp(`data-sol-${attr}="([^"]*)"`, 'g'))].map((m) => m[1]);
+    expect(says('hint').map((solHint) => tap({ solHint }))).toEqual(SOL_HINTS.map((hint) => ({ hint })));
+    expect(says('undo').map((solUndo) => tap({ solUndo }))).toEqual([{ undo: true }, { undo: false }]);
     expect(tap({ solHint: '2' })).toBeNull();
     expect(solMoreTapped({ closest: () => null } as never)).toBeNull();
   });

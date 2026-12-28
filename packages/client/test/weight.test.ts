@@ -46,8 +46,11 @@ describe('the first visit’s weight', () => {
       total += size(img.thumb);
     }
     // Only a page's worth come when the picker opens, and All pictures draws 24 at a time as it
-    // scrolls (jigsawPicker.ts), so the first 24 are what opening it costs.
-    expect(PUZZLE_IMAGES.slice(0, 24).reduce((n, img) => n + size(img.thumb), 0)).toBeLessThan(250_000);
+    // scrolls (jigsawPicker.ts). The gallery is in a new order each visit (user, 2026-12-28), so any
+    // 24 can come first: opening it costs at most the heaviest 24 (263 KB that day; the limit was
+    // 250 KB when the first 24 were always the same, and lighter).
+    const heaviest = PUZZLE_IMAGES.map((img) => size(img.thumb)).sort((a, b) => b - a).slice(0, 24);
+    expect(heaviest.reduce((n, bytes) => n + bytes, 0)).toBeLessThan(300_000);
     // Scrolling through every one stays light too (155 pictures, 2026-12-15: about 1.1 MB).
     expect(total).toBeLessThan(1_500_000);
   });

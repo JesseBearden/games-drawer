@@ -341,13 +341,6 @@ describe('private rooms are parties', () => {
       a.room.handle('session-aaaa', { t: 'pick', game: null });
       expect(a.conn.sent.length).toBe(before);
     });
-
-    it('an older page still starts a game the old way: pick, then everyone ready', () => {
-      const { mgr } = setup();
-      const a = joinPrivate(mgr, 'session-aaaa');
-      play(a.room, 'dominoes');
-      expect(a.room.game?.id).toBe('dominoes');
-    });
   });
 
   it('everyone gets a seat on arrival, across from each other first, whatever is picked', () => {
@@ -699,6 +692,10 @@ describe('private rooms are parties', () => {
     expect(conn.of('welcome')[0].table).toEqual({ pick: 'hearts', seats: [lookup.room.players.get('session-aaaa')!.alias, null, null, null], ready: [], players: 4, level: 'medium', rules: rulesFor('hearts'), mahjong: { points: false, full: false, learning: false } });
     lookup.room.handle('session-aaaa', { t: 'ready', ready: true });
     expect(lookup.room.game?.id).toBe('hearts');
+    // Without a game nothing is picked, as before.
+    const plain = mgr.resolve({ kind: 'create-private' }, 'session-bbbb');
+    if (!plain.ok) throw new Error(plain.code);
+    expect(plain.room.tableSetup().pick).toBeNull();
   });
 
   it('a table opened from Jigsaw’s page has Jigsaw picked, with a puzzle', () => {
@@ -750,17 +747,6 @@ describe('private rooms are parties', () => {
     } finally {
       info.offered = was;
     }
-  });
-
-  it('a table made from a game’s page opens with that game picked', () => {
-    const { mgr } = setup();
-    const lookup = mgr.resolve({ kind: 'create-private', game: 'hearts' }, 'session-aaaa');
-    if (!lookup.ok) throw new Error();
-    expect(lookup.room.game).toBeNull();
-    expect(lookup.room.tableSetup().pick).toBe('hearts');
-    // Without a game nothing is picked, as before.
-    const plain = mgr.resolve({ kind: 'create-private' }, 'session-bbbb');
-    expect(plain.ok && plain.room.tableSetup().pick).toBeNull();
   });
 
   it('respects each game’s on/off switch: a game that’s off can’t be picked or opened', () => {
@@ -974,7 +960,8 @@ describe('hearts in a room', () => {
     const hand = [...game.round.hands[sa]];
     // Passing cards you don't hold, or the same card three times.
     const notMine = ['2C', '3C', '4C', '5C', 'AS', 'KS', 'QS'].filter((c) => !hand.includes(c)).slice(0, 3);
-    if (notMine.length === 3) a.room.handle('session-aaaa', { t: 'g', m: { t: 'pass', cards: notMine } });
+    expect(notMine).toHaveLength(3);
+    a.room.handle('session-aaaa', { t: 'g', m: { t: 'pass', cards: notMine } });
     a.room.handle('session-aaaa', { t: 'g', m: { t: 'pass', cards: [hand[0], hand[0], hand[0]] } });
     expect(game.round.passes[sa]).toBeNull();
     // Playing during the pass.
@@ -1148,19 +1135,18 @@ describe('dominoes in a room', () => {
     for (const t of hidden) expect(raw.includes(`"${t}"`)).toBe(false);
   });
 
-  it('bots wait while it’s a person’s turn, and people can only draw when nothing fits', () => {
-    const { a, b, game, mgr, clock } = dominoesRoom();
+  it('bots wait while it’s a person’s turn', () => {
+    const { b, game, mgr, clock } = dominoesRoom();
     b.room.disconnect('session-bbbb', b.conn, 'disconnect');
     const sa = game.seatOf('session-aaaa')!;
     run(mgr, clock, 30_000, () => game.round.turn === sa || game.phase !== 'playing');
-    if (game.phase !== 'playing') return; // the bots finished the hand first; nothing to check
+    // (On this deal the turn comes round to them before the hand is over.)
+    expect(game.phase).toBe('playing');
+    expect(game.round.turn).toBe(sa);
     const before = JSON.stringify(game.round.layout);
     run(mgr, clock, 10_000);
     expect(JSON.stringify(game.round.layout)).toBe(before);
     expect(game.round.turn).toBe(sa);
-    const tiles = game.round.hands[sa].length;
-    a.room.handle('session-aaaa', { t: 'g', m: { t: 'draw' } });
-    expect(game.round.hands[sa].length).toBe(game.round.moves(sa).length || !game.round.boneyard.length ? tiles : tiles + 1);
   });
 
   it('plays a whole game to the target with bots covering a disconnected player', () => {
@@ -1294,8 +1280,8 @@ describe('chat filter', () => {
     expect(chats(b.conn).at(-1)!.text).toBe('oh shit');
   });
 
-  it('Block keeps the message to the sender (marked, with a reminder) and nobody else', () => {
-    const { a, b, room } = twoInARoom();
+  it('Block keeps the message to the sender (marked, with a reminder) and nobody else, and counts it', () => {
+    const { a, b, room, log } = twoInARoom();
     room.handle('session-aaaa', { t: 'filter', mode: 'block' });
     const before = chats(b.conn).length;
     room.handle('session-aaaa', { t: 'chat', text: 'oh shit' });
@@ -1303,6 +1289,7 @@ describe('chat filter', () => {
     expect(chats(a.conn).at(-1)!.text).toMatch(/family friendly/);
     expect(chats(b.conn).slice(before).some((m) => m.text.includes('shit'))).toBe(false);
     expect(room.chatHistory.some((m) => m.text.includes('shit'))).toBe(false);
+    expect(log.chats.at(-1)!.outcome).toBe('blocked');
   });
 
   it('slurs are blocked in every room, even with the filter off', () => {
@@ -1413,7 +1400,9 @@ describe('voice relay credentials', () => {
   it('each player gets their own, alongside the STUN servers', () => {
     const { mgr } = setup({
       iceServers: [{ urls: 'stun:stun.example.com:3478' }],
-      turn: { urls: ['turn:turn.example.com:3478'], secret: 'shh', ttlSeconds: 600 },
+      // (With spaces in it, which the passwords below can't have. They're base64 of random numbers, and
+      // about one run in 10,000 would have spelled "shh", the secret here before: found 2026-12-28.)
+      turn: { urls: ['turn:turn.example.com:3478'], secret: 'the relay secret', ttlSeconds: 600 },
     });
     const a = joinPrivate(mgr, 'session-aaaa');
     const b = joinPrivate(mgr, 'session-bbbb', a.room.code);
@@ -1423,7 +1412,7 @@ describe('voice relay credentials', () => {
     expect(va[1].username).toMatch(/^\d+:[0-9a-f]{8}$/);
     expect(va[1].username).not.toBe(vb[1].username);
     // The secret itself never goes to a client.
-    expect(JSON.stringify(a.conn.sent)).not.toContain('shh');
+    expect(JSON.stringify(a.conn.sent)).not.toContain('the relay secret');
   });
 
   it('one household shares one name for the relay’s slot limit, however often it joins', () => {

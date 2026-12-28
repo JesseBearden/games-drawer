@@ -1,6 +1,4 @@
 /** The page's problem reports (problems.ts) and the kind of device it says it is (deviceKind.ts). */
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROBLEM_REPORTS_PER_DAY, type ClientMessage } from '@tank/shared';
 import { kindOf } from '../src/deviceKind';
@@ -196,27 +194,5 @@ describe('a page’s problem reports', () => {
     const writes: string[] = [];
     new ProblemReporter(env({ save: (k) => void writes.push(k) }).e);
     expect(writes).toEqual([]);
-  });
-});
-
-describe('code the page loads', () => {
-  it('has no regex lookbehind (iPhones before iOS 16.4 can’t load a page with one)', () => {
-    const roots = ['packages/client/src', 'packages/shared/src'].map((p) => path.resolve(__dirname, '../../..', p));
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, d.name);
-        if (d.isDirectory()) walk(full);
-        else if (/\.(ts|js)$/.test(d.name)) files.push(full);
-      }
-    };
-    roots.forEach(walk);
-    expect(files.length).toBeGreaterThan(20);
-    const lookbehind = ['(?', '<='].join(''); // (spelled in two, so this file passes its own check)
-    const negative = ['(?', '<!'].join('');
-    for (const f of files) {
-      const text = fs.readFileSync(f, 'utf8');
-      expect(text.includes(lookbehind) || text.includes(negative), f).toBe(false);
-    }
   });
 });

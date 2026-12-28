@@ -162,7 +162,7 @@ describe('Net (the connection to a table)', () => {
     const { Net } = await import('../src/net');
     let net: { close(): void } | null = null;
     net = new Net({ kind: 'create-private' }, () => 'Liz', 'phone', { onMessage: () => {}, onFatal: () => {}, onReconnecting: () => net?.close() });
-    (net as { connect(): void }).connect();
+    (net as unknown as { connect(): void }).connect();
     latest().open();
     latest().drop();
     vi.advanceTimersByTime(10_000);

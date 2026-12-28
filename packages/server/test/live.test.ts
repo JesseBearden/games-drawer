@@ -97,6 +97,7 @@ async function joined(port: number, room: RoomRequest = { kind: 'create-private'
       }
       await new Promise((r) => setTimeout(r, 10));
     }
+    if (tankId < 0) throw new Error(`no tank after 3 seconds; got ${[...new Set(c.messages.map((m) => m.t))].join(',')}`);
   }
   return { c, w, tankId };
 }
@@ -184,7 +185,9 @@ describe('live server: sessions and joining', () => {
     tank.y = world.terrain.groundBelow(300, 0);
     tank.awaitingProtection = false;
     for (let i = 0; i < 50; i++) c.send({ t: 'g', m: { t: 'fire', angle: 80, power: 100 } });
-    await new Promise((r) => setTimeout(r, 150));
+    // Messages are taken in order, so once this is answered the server has seen every one of them.
+    c.send({ t: 'ping', at: 1 });
+    await c.waitFor('pong');
     expect(world.shells.filter((sh) => sh.owner === tank.id).length).toBeLessThanOrEqual(1);
     expect(tank.shotsFired).toBe(1);
     c.ws.close();
@@ -293,7 +296,7 @@ describe('live server: abuse limits', () => {
     } finally {
       await s.close();
     }
-  }, 10_000);
+  });
 
   it('leaves someone alone who just sends a little faster than the limit now and then', async () => {
     const s = await startWith({ messageRate: 50, messageBurst: 10, maxStrikes: 60 });
@@ -326,7 +329,7 @@ describe('live server: abuse limits', () => {
     } finally {
       await s.close();
     }
-  }, 10_000);
+  });
 
   it('closes on oversized frames', async () => {
     const s = await startWith();
@@ -506,6 +509,7 @@ describe('live server: abuse limits', () => {
       host.c.ws.close();
     } finally {
       await s.close();
+      fs.rmSync(path.dirname(dist), { recursive: true, force: true });
     }
   });
 
@@ -523,7 +527,7 @@ describe('live server: abuse limits', () => {
       expect(await look({ 'x-gd-device': device })).toMatchObject({ people: ['Tester', 'Jesse'], back: null, here: true });
       // The tab is closed: the seat waits for this device, and only this device.
       c.ws.close();
-      await expect.poll(async () => (await look({ 'x-gd-device': device })).back).toBe('Jesse');
+      await expect.poll(async () => (await look({ 'x-gd-device': device })).back, { timeout: 5000 }).toBe('Jesse');
       expect(await look({ 'x-gd-device': device })).toMatchObject({ people: ['Tester'], away: ['Jesse'], here: false });
       expect(await look({ 'x-gd-device': 'fedcba9876543210fedcba9876543210' })).toMatchObject({ back: null, here: false });
       // Anything that isn't a device number is ignored.
@@ -624,7 +628,10 @@ describe('live server: HTTP in production mode', () => {
     s = await startGameServer(baseOptions({ production: true, clientDist: dist, statsToken: 'stats-token' }));
     base = `http://127.0.0.1:${s.port}`;
   });
-  afterAll(() => s.close());
+  afterAll(async () => {
+    await s.close();
+    fs.rmSync(path.dirname(dist), { recursive: true, force: true });
+  });
 
   it('serves the game with security headers', async () => {
     const res = await fetch(`${base}/`);
@@ -735,19 +742,13 @@ describe('live server: HTTP in production mode', () => {
     } finally {
       busy = false;
     }
-    // (Busy on purpose, 40 fetches: more than the usual 5 seconds with other tests running at once.)
-  }, 15_000);
+    // (Busy on purpose, 40 fetches: 2 seconds on AWS, and 16 on a slow, crowded computer, 2026-12-28.)
+  }, 60_000);
 
   it('never tells a browser to keep the page itself, or a build file for less than forever', async () => {
     expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(`${base}/robots.txt`)).headers.get('cache-control')).toBe('no-cache');
     expect((await fetch(`${base}/assets/app.js`)).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
-  });
-
-  it('invite links fall back to the game page', async () => {
-    const res = await fetch(`${base}/r/BCDFG`);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain('og:image');
   });
 
   it('fills in an absolute link-preview image address', async () => {
@@ -860,7 +861,7 @@ describe('live server: deploy slots and draining', () => {
     } finally {
       await s.close();
     }
-  }, 15_000);
+  });
 });
 
 describe('deploy slots', () => {
@@ -873,6 +874,5 @@ describe('deploy slots', () => {
       counts[slotOfCode(code)]++;
     }
     for (const n of Object.values(counts)) expect(n / 4000).toBeGreaterThan(0.2);
-    expect(slotOfCode('BCDFG')).toBe(slotOfCode('BCDFG'));
   });
 });

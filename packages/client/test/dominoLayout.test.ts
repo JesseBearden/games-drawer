@@ -44,7 +44,8 @@ describe('domino table layout', () => {
       }
     }
     expect(problems).toEqual([]);
-  });
+    // (All sums, nothing to wait for: 1 s here, 3 on slow cores, and once 64 on a very busy computer. The limit is only for a hang.)
+  }, 120_000);
 
   it('bends east and west both downward, north east, and keeps south straight: never a pinwheel', () => {
     const line = (id: string, pips: number[]) => ({
