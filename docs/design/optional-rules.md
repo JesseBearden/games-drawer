@@ -1,6 +1,7 @@
 # Optional rules: proposals
 
-Draft, 2026-12-15, for the user to pick from. Nothing here is built.
+Draft, 2026-12-15, for the user to pick from. Nothing here is built, except how good the computers are
+(Easy, Medium or Hard in every game, 2026-12-28: [computer-levels.md](computer-levels.md)).
 Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are being built separately; see
 [solitaire.md](solitaire.md).
 
@@ -35,6 +36,13 @@ Tanks. Dominoes and Three Thirteen already have "How many players?".
 - Tests: unit tests in `packages/shared/test/<game>.test.ts`, and one e2e check per game that a choice
   reaches the game.
 
+Hearts, Spades and Tanks have had this since 2026-12-28, for how good the computers are: a new choice there
+can follow `level` through the code.
+
+**A changed rule has to reach the computers too.** Medium plays by the game's own file, but Easy and Hard
+have files of their own (`heartsLevels.ts`, `spadesLevels.ts` and so on), and Hard has its own quick copies
+of the scoring. Where a note below says the computers need nothing, or follow on their own, check Hard.
+
 Once that's done, most options below are Small.
 
 ## Build these first
@@ -53,12 +61,13 @@ Once that's done, most options below are Small.
    - Small. Blind nil can come later.
 5. **Hearts, If someone shoots the moon: Others get 26 / They lose 26.**
    - Another rule players argue about a lot.
-   - Small. The computers never try to shoot the moon, so they need nothing.
+   - Small. Easy and Medium never try to shoot the moon. Hard does, so `heartsLevels.ts` needs the new score.
 6. **Dominoes, When nothing fits: Draw a tile / Pass.**
    - The classic Draw vs Block argument.
    - Small. It only shows with 2 or 3 players.
 7. **Three Thirteen, Jokers: With jokers / No jokers.**
-   - Small. The computer follows on its own, because it plays through `bestMelds`.
+   - Small. Easy and Medium follow on their own, because they play through `bestMelds`. Hard has its own quick
+     way of laying a hand out (`threeThirteenLevels.ts`).
 8. **Mahjong, Points to win: 1 point / 3 points.**
    - Makes Points friendlier for a group still learning them.
    - Medium, because the computer's planning has to use the table's number.
@@ -121,7 +130,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - **Effort:** Medium.
   - `cardPoints` and `result()` in `shared/hearts.ts`. The moon is found by "took 26", and the jack would
     throw that count off.
-  - `botPlay` must learn to win the jack.
+  - `botPlay`, and Easy and Hard in `heartsLevels.ts`, must learn to win the jack.
   - The points on tags can go below zero during a hand.
   - The Scoring part of How to play.
 - **Catch:** without teaching, the computers will hand the jack to others.
@@ -177,7 +186,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - **For:** one less thing to learn in a first game.
 - **Effort:** Small.
   - The Nil button goes from `spadesView.ts`.
-  - `spadesBotBid` must never bid 0.
+  - `spadesBotBid`, and Hard in `spadesLevels.ts`, must never bid 0.
   - `SpadesRound.bid` must refuse 0.
 - **Catch:** the bid buttons are laid out for 14 (Nil, then 1 to 13). 13 buttons leave a shorter last row,
   so check it on a phone held upright and held sideways.
@@ -292,7 +301,8 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
 - **For:** fewer wilds make it more a game of planning; more make it friendlier.
 - **Effort:** Small.
   - `ttDeck` and `isWild` in `shared/threeThirteen.ts`.
-  - The computer plays through `bestMelds`, so it follows on its own.
+  - Easy and Medium play through `bestMelds`, so they follow on their own. Hard's quick way of laying a hand
+    out, in `threeThirteenLevels.ts`, needs it too.
   - New text in How to play.
 - **Catch:** none.
 
@@ -305,7 +315,8 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
 - **For:** one of the most common rummy arguments.
 - **Effort:** Small to medium.
   - `isMeld` and `bestMelds` in `shared/threeThirteen.ts`.
-  - The computer and the green tint on cards in sets follow on their own.
+  - The green tint on cards in sets follows on its own, and so do Easy and Medium. Hard's quick way of laying
+    a hand out, in `threeThirteenLevels.ts`, needs it too.
   - How to play's "Aces are low".
 - **Catch:** a left-over Ace still costs 1. Say so in the line.
 
@@ -350,7 +361,8 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
 - **For:** being told a finished hand can't win is the hardest part for new players. With 1 point, a group
   can use points sooner.
 - **Effort:** Medium.
-  - `MJ_MIN_FAAN` is used about 12 times across `shared/mahjong.ts` and `server/games/mahjong.ts`. Much of
+  - `MJ_MIN_FAAN` is used about 12 times across `shared/mahjong.ts` and `server/games/mahjong.ts`, and in
+    `shared/mahjongLevels.ts`. Much of
     that is how the computer plans its hand, and all of it must take the table's number.
   - The page already gets `minFaan`.
 - **Catch:** the Points line in `lobby.ts` and How to play both say "at least 3".
@@ -398,13 +410,7 @@ until the battlefield ends. Someone who drops in later plays by them.
 - **Catch:** the computers already aim allowing for wind, so this barely changes how good they are.
 
 ### Computer players
-- **Choices:** Easy / Normal
-- **Line:** "On Easy, the computers miss more."
-- **Default:** Normal.
-- **For:** playing with computers in the empty seats.
-- **Effort:** Small. `botAimErrorStart` and `botAimErrorMin` in `shared/config.ts`, tuned with
-  `scripts/bot-accuracy.ts`.
-- **Catch:** none.
+Built, 2026-12-28, as Easy / Medium / Hard, starting at Hard: [computer-levels.md](computer-levels.md).
 
 ### How long?
 - **Choices:** Level 5 / Level 10

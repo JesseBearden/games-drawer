@@ -117,6 +117,10 @@ itself down, so a deploy doesn't cut anyone off (a table still going after 3 hou
    to `SEATED_GAMES` too: its page then shows the table's seats in place of the name tags.
 2. Rules and computer players go in `packages/shared`; the server side in
    `packages/server/src/games/` (a `ServerGame`), hooked into `makeGame` in `room.ts`.
+   With computer players, add it to `LEVEL_GAMES` in `levels.ts` and its three lines to
+   `levelChoice.ts`: how good they are is the table's choice
+   ([docs/design/computer-levels.md](docs/design/computer-levels.md)), and
+   `npx tsx scripts/levels-sim.ts <game>` plays the levels against each other.
 3. The screen goes in `packages/client/src/` (a `View`), with its
    container in `index.html`, listed in `FETCH` in `gameViews.ts`.
 4. Give it a felt icon at `packages/client/public/art/games/<id>.webp` and a felt colour and a
