@@ -8,6 +8,7 @@ import {
   HeartsRound,
   heartsComputerPass,
   heartsComputerPlay,
+  BOT_SKILLS,
   MahjongHand,
   mjComputerClaim,
   mjComputerTurn,
@@ -22,6 +23,7 @@ import {
   ttComputerDiscard,
   ttComputerTakesDiscard,
   type ComputerLevel,
+  World,
   type DominoesSkill,
   type MjRules,
   type MjClaim,
@@ -204,4 +206,25 @@ export function mjGame(points: boolean, levels: ComputerLevel[], rng: Rng, timer
     if (!points || (r.winner !== null && r.winner !== dealer)) passed++;
   }
   return { won: share(scores, Math.max(...scores)), scores };
+}
+
+/** A battle of Tanks, until someone wins with the nuke or `minutes` go by (then the most kills wins). Scores: kills. */
+export function tanksGame(levels: ComputerLevel[], rng: Rng, timer?: Timer, minutes = 15): Played {
+  const w = new World({ seed: rng.int(1, 0x7fffffff) });
+  const ids = levels.map((l, i) => {
+    const { id } = w.addTank({ name: `${l} ${i}`, controller: 'bot' });
+    w.bots.get(id)!.skill = BOT_SKILLS[l];
+    return id;
+  });
+  const kills = levels.map(() => 0);
+  let won = -1;
+  for (let t = 0; t < minutes * 60 * w.cfg.tickRate && won < 0; t++) {
+    const t0 = timer?.now() ?? 0;
+    const events = w.step();
+    // (A step of the whole battle: every tank's thinking, and the shells.)
+    if (timer) for (const l of new Set(levels)) timer.took(l, timer.now() - t0);
+    for (const e of events) if (e.type === 'kill' && e.killer !== null && e.killer !== e.victim && ids.includes(e.killer)) kills[ids.indexOf(e.killer)]++;
+    if (w.match.state === 'won') won = ids.indexOf(w.match.winner);
+  }
+  return { won: won >= 0 ? levels.map((_, i) => Number(i === won)) : share(kills, Math.max(...kills)), scores: kills };
 }

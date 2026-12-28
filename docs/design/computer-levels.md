@@ -53,6 +53,7 @@ them lost to one Medium, because they overreached. Look at both.)
 | Mahjong, points | 25% | 41% | 40% | 15% |
 | Mahjong, no points (most of 8 hands) | 25% | 27% | 61% | 24% |
 | River Game, 3 minutes | 25% | 73% | 50% | 2% |
+| Tanks | 25% | 78% | 66% | 3% |
 
 Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
 (50%). One Hard against three of him wins 10%.
@@ -155,3 +156,17 @@ How often someone who never slips wins, against three of each, by how quickly th
 | 0.8 to 1.3 seconds | 100% | 100% | 99% |
 | 1.3 to 2.5 seconds | 100% | 100% | 32% |
 | 2.5 to 5 seconds | 92% | 28% | 1% |
+
+## Tanks
+
+Hard is how the computers always were. Medium and Easy think the same way, and choose who to fire at the
+same way, but miss by more, get less from each try at the same tank, and wait longer before they aim
+and fire (`BOT_SKILLS` in `packages/shared/src/bot.ts`, tuned with `scripts/bot-accuracy.ts`).
+
+| | Easy | Medium | Hard |
+| --- | --- | --- | --- |
+| Shots for each hit | 16 | 11 | 8.5 |
+| Hits a minute, each | 0.35 | 0.6 | 0.9 |
+
+Tanks starts at once, with no countdown, so the choice goes with whoever presses Play. Nobody else has
+seen it, so when it isn't Hard, Messages says: "Jesse started Tanks with Easy computer players."

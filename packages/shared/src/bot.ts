@@ -1,3 +1,4 @@
+import type { ComputerLevel } from './levels';
 import { advanceShell, barrelTip, clamp, launchVelocity } from './physics';
 import { moveSpeed } from './progression';
 import type { Rng } from './rng';
@@ -14,8 +15,31 @@ import type { World } from './world';
  *   3. They turn the turret, then change power, at the same speeds a held arrow key gives a
  *      person, so big adjustments take visibly longer.
  *   4. They settle briefly, then fire through the same fire() a human input uses.
+ *
+ * How good they are is the table's choice (user, 2026-12-28). Hard is as they were tuned (the bot*
+ * numbers in config.ts); Medium and Easy miss by more, close in more slowly and take longer.
  */
+export interface BotSkill {
+  /** Times Hard's miss at a new target, and times the smallest it gets with practice. */
+  miss: number;
+  leastMiss: number;
+  /** How much of its miss is left after each shot at the same target (Hard: botAimErrorDecay). */
+  learns: number | null;
+  /** Times Hard's pauses: reacting, and before firing. */
+  slow: number;
+}
+/**
+ * Tuned with scripts/bot-accuracy.ts: shots to a hit about 8.5 on Hard, 11 on Medium and 16 on Easy,
+ * and hits a minute about 0.9, 0.6 and 0.35.
+ */
+export const BOT_SKILLS: Record<ComputerLevel, BotSkill> = {
+  easy: { miss: 2.4, leastMiss: 4, learns: 0.96, slow: 2.4 },
+  medium: { miss: 1.6, leastMiss: 2.2, learns: 0.92, slow: 1.5 },
+  hard: { miss: 1, leastMiss: 1, learns: null, slow: 1 },
+};
+
 export interface BotBrain {
+  skill: BotSkill;
   phase: 'idle' | 'aiming' | 'settling';
   /** Earliest tick to start the next action. */
   readyAt: number;
@@ -32,13 +56,15 @@ export interface BotBrain {
   moveUntil: number;
 }
 
-export function createBotBrain(rng: Rng, startErr: number): BotBrain {
+export function createBotBrain(rng: Rng, startErr: number, level: ComputerLevel = 'hard'): BotBrain {
+  const skill = BOT_SKILLS[level];
   return {
+    skill,
     phase: 'idle',
     readyAt: 0,
     blocked: true,
     target: null,
-    err: startErr,
+    err: startErr * skill.miss,
     goalAngle: 60,
     goalPower: 50,
     holdStart: 0,
@@ -59,6 +85,8 @@ export function botThink(world: World, t: Tank, brain: BotBrain) {
   const cfg = world.cfg;
   const rng = world.rng;
   const tick = world.tick;
+  const { skill } = brain;
+  const pause = (least: number, most: number) => Math.round(rng.int(least, most) * skill.slow);
   if (tick >= brain.moveUntil && t.move !== 0) world.setMove(t.id, 0);
 
   if (!world.canFire(t)) {
@@ -69,7 +97,7 @@ export function botThink(world: World, t: Tank, brain: BotBrain) {
   }
   if (brain.blocked) {
     brain.blocked = false;
-    brain.readyAt = Math.max(brain.readyAt, tick + rng.int(cfg.botReactionMinTicks, cfg.botReactionMaxTicks));
+    brain.readyAt = Math.max(brain.readyAt, tick + pause(cfg.botReactionMinTicks, cfg.botReactionMaxTicks));
   }
 
   switch (brain.phase) {
@@ -79,7 +107,7 @@ export function botThink(world: World, t: Tank, brain: BotBrain) {
       if (moveSpeed(cfg, t.level) > 0 && rng.chance(0.15)) {
         world.setMove(t.id, rng.chance(0.5) ? 1 : -1);
         brain.moveUntil = tick + rng.int(30, 90);
-        brain.readyAt = brain.moveUntil + rng.int(cfg.botReactionMinTicks, cfg.botReactionMaxTicks);
+        brain.readyAt = brain.moveUntil + pause(cfg.botReactionMinTicks, cfg.botReactionMaxTicks);
         return;
       }
       const target = chooseTarget(world, t, brain);
@@ -122,13 +150,13 @@ export function botThink(world: World, t: Tank, brain: BotBrain) {
         return;
       }
       brain.phase = 'settling';
-      brain.fireAt = tick + rng.int(cfg.botFirePauseMinTicks, cfg.botFirePauseMaxTicks);
+      brain.fireAt = tick + pause(cfg.botFirePauseMinTicks, cfg.botFirePauseMaxTicks);
       return;
     }
     case 'settling': {
       if (tick < brain.fireAt) return;
       world.fire(t.id);
-      brain.err = Math.max(cfg.botAimErrorMin, brain.err * cfg.botAimErrorDecay);
+      brain.err = Math.max(cfg.botAimErrorMin * skill.leastMiss, brain.err * (skill.learns ?? cfg.botAimErrorDecay));
       brain.phase = 'idle';
       return;
     }
@@ -160,7 +188,7 @@ function chooseTarget(world: World, self: Tank, brain: BotBrain): Tank | null {
   }
   if (pick.id !== brain.target) {
     brain.target = pick.id;
-    brain.err = world.cfg.botAimErrorStart;
+    brain.err = world.cfg.botAimErrorStart * brain.skill.miss;
   }
   return pick;
 }

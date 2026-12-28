@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel, type DominoesSkill } from '../src';
-import { dominoesGame, heartsGame, mjHand, spadesGame, ttRound, type Played } from './levelGames';
+import { dominoesGame, heartsGame, mjHand, spadesGame, tanksGame, ttRound, type Played } from './levelGames';
 
 /**
  * Hard beats Medium and Medium beats Easy, in every game (user, 2026-12-28). These are short runs
@@ -94,6 +94,12 @@ describe('Mahjong’s levels, hand by hand (a quarter each would be even)', () =
   it('with points, Hard gains from three Mediums', () => expect(hands(true, 'hard', 'medium', 400).gained).toBeGreaterThan(1.5), SLOW);
   it('with points, Medium gains from three Easies', () => expect(hands(true, 'medium', 'easy', 400).gained).toBeGreaterThan(0.8), SLOW);
   it('without points, Medium beats three Easies', () => expect(hands(false, 'medium', 'easy', 240).won).toBeGreaterThan(0.35), SLOW);
+});
+
+describe('Tanks’ levels (a quarter each would be even)', () => {
+  it('Hard beats three Mediums', () => expect(wins(tanksGame, 'hard', 'medium', 40)).toBeGreaterThan(0.45), SLOW);
+  it('Medium beats three Easies', () => expect(wins(tanksGame, 'medium', 'easy', 40)).toBeGreaterThan(0.45), SLOW);
+  it('three Hards are harder to beat than three Mediums', () => expect(wins(tanksGame, 'medium', 'hard', 40)).toBeLessThan(0.2), SLOW);
 });
 
 describe('the choice', () => {

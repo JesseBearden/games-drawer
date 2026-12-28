@@ -1,13 +1,14 @@
 // Measures how accurate bots are by simulating bot-only matches.
-//   npx tsx scripts/bot-accuracy.ts [minutes=5] [seeds=8] ['{"configOverride":1}']
+//   npx tsx scripts/bot-accuracy.ts [minutes=5] [seeds=8] ['{"configOverride":1}'] [easy|medium|hard]
 // Reports shots per direct hit and per credited kill (a spread volley is one shot), how often
 // the first shot at a new target hits (overall and when the target is close), and how often
 // each bot fires.
-import { World, type GameConfig } from '../packages/shared/src/index';
+import { isComputerLevel, World, type GameConfig } from '../packages/shared/src/index';
 
 const minutes = Number(process.argv[2] ?? 5);
 const seeds = Number(process.argv[3] ?? 8);
 const overrides: Partial<GameConfig> = process.argv[4] ? JSON.parse(process.argv[4]) : {};
+const botLevel = isComputerLevel(process.argv[5]) ? process.argv[5] : 'hard';
 const CLOSE = 350;
 
 let shots = 0;
@@ -19,7 +20,7 @@ const first = { shots: 0, hits: 0, closeShots: 0, closeHits: 0 };
 let botSeconds = 0;
 
 for (let seed = 1; seed <= seeds; seed++) {
-  const w = new World({ seed: seed * 7919, cfg: overrides });
+  const w = new World({ seed: seed * 7919, cfg: overrides, botLevel });
   for (let i = 0; i < 4; i++) w.addTank({ name: `Bot ${i}`, controller: 'bot' });
   const ticks = minutes * 60 * w.cfg.tickRate;
   botSeconds += 4 * minutes * 60;
@@ -71,6 +72,7 @@ const r = (x: number) => Math.round(x * 10) / 10;
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : null);
 console.log(
   JSON.stringify({
+    botLevel,
     minutes,
     seeds,
     shotsPerHit: hits ? r(shots / hits) : null,

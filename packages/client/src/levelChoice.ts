@@ -37,6 +37,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will take their time and sometimes slip up, so quick decisions beat them.',
     hard: 'will choose quickly and hardly ever slip up, so you’ll need to be quick and careful.',
   },
+  tanks: {
+    easy: 'will take their time to fire, and miss a lot.',
+    medium: 'will take a bit longer to aim, and need more shots to find you.',
+    hard: 'will fire quickly, and find you after a few shots.',
+  },
 };
 
 /**

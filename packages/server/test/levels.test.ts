@@ -80,6 +80,18 @@ describe('how good the computers are', () => {
     expect(t.room.tableSetup().level).toBe('easy');
   });
 
+  it('Tanks starts at once, so the level comes with it, and Messages says when it isn’t the usual one', () => {
+    const play = (choices: GameChoices, ...people: string[]) => {
+      const t = table(...people);
+      t.room.handle(people[0], { t: 'pick', game: 'tanks', choices });
+      return { level: level(t.room), said: t.lines().at(-1) };
+    };
+    expect(play({ level: 'easy' }, 'jesse', 'mom')).toEqual({ level: 'easy', said: 'jesse started Tanks with Easy computer players.' });
+    expect(play({ level: 'hard' }, 'jesse', 'mom')).toEqual({ level: 'hard', said: 'jesse started Tanks.' });
+    // (Four people: no computers.)
+    expect(play({ level: 'easy' }, 'jesse', 'mom', 'sam', 'liz').said).toBe('jesse started Tanks.');
+  });
+
   it('can’t change under a game being played', () => {
     const t = table('jesse');
     start(t, 'jesse', 'hearts', { level: 'easy' });

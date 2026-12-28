@@ -561,7 +561,9 @@ Solitaire on its card).
     picked, that starts the countdown again and Messages says who did. It shows only when
     computers will play (a full table has none; River Game on your own has none). Nobody's game
     changes unless they choose: it starts at **Hard in Tanks and Medium everywhere else**, which
-    is how the computers played before. `levels.ts` has the rules, `levelChoice.ts` the words,
+    is how the computers played before. Tanks starts at once, so there the choice is made by
+    whoever presses Play, and Messages says so when it isn't Hard ("Jesse started Tanks with Easy
+    computer players."). `levels.ts` has the rules, `levelChoice.ts` the words,
     `docs/design/computer-levels.md` how each level plays and how often it wins.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
     rid of the clickable tags. The search box should give enough hints that people can get there.

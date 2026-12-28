@@ -9,6 +9,7 @@ import {
   tankInfo,
   uniqueName,
   World,
+  type ComputerLevel,
   type GameConfig,
   type GameEvent,
   type Snapshot,
@@ -44,10 +45,12 @@ export class TanksGame implements ServerGame {
   constructor(
     private host: GameHost,
     opts: { cfg?: Partial<GameConfig>; seed?: number } = {},
+    /** How good the bots are, the ones driving for someone who dropped out included. */
+    readonly level: ComputerLevel = 'hard',
   ) {
     const seed = opts.seed ?? randomSeed();
     this.rng = new Rng(seed ^ 0x5bd1e995);
-    this.world = new World({ cfg: opts.cfg, seed });
+    this.world = new World({ cfg: opts.cfg, seed, botLevel: level });
     this.rebalanceBots();
   }
 

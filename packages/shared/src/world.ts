@@ -1,3 +1,4 @@
+import type { ComputerLevel } from './levels';
 import { DEFAULT_CONFIG, lethalFallDistance, type GameConfig } from './config';
 import { Rng } from './rng';
 import { collapseOptionsFor, generateTerrain, Terrain, type CollapseOptions } from './terrain';
@@ -30,6 +31,8 @@ export interface WorldOptions {
   wind?: number;
   /** Use this terrain instead of generating one (tests). */
   terrain?: Terrain;
+  /** How good the bots are (user, 2026-12-28: the table chooses). Hard is how they always were. */
+  botLevel?: ComputerLevel;
 }
 
 export type MatchState = { state: 'playing' } | { state: 'won'; winner: number; nukeAt: number };
@@ -74,6 +77,8 @@ export class World {
   shells: Shell[] = [];
   helis: Helicopter[] = [];
   bots = new Map<number, BotBrain>();
+  /** How good the bots are, the ones driving for someone who dropped out included. */
+  readonly botLevel: ComputerLevel;
   match: MatchState = { state: 'playing' };
   private events: GameEvent[] = [];
   private nextShellId = 1;
@@ -88,6 +93,7 @@ export class World {
 
   constructor(opts: WorldOptions = {}) {
     this.cfg = { ...DEFAULT_CONFIG, ...opts.cfg };
+    this.botLevel = opts.botLevel ?? 'hard';
     this.rng = new Rng(opts.seed ?? 1);
     this.terrainSeed = opts.terrainSeed ?? this.rng.int(1, 0x7fffffff);
     this.terrain = opts.terrain ?? generateTerrain(this.cfg, this.terrainSeed);
@@ -140,7 +146,7 @@ export class World {
     };
     this.tanks.set(id, t);
     this.startRun(t);
-    if (o.controller === 'bot') this.bots.set(id, createBotBrain(this.rng, this.cfg.botAimErrorStart));
+    if (o.controller === 'bot') this.bots.set(id, createBotBrain(this.rng, this.cfg.botAimErrorStart, this.botLevel));
     return t;
   }
 
@@ -162,7 +168,7 @@ export class World {
     t.move = 0;
     t.infoDirty = true;
     if (controller === 'bot') {
-      const brain = createBotBrain(this.rng, this.cfg.botAimErrorStart);
+      const brain = createBotBrain(this.rng, this.cfg.botAimErrorStart, this.botLevel);
       this.bots.set(id, brain);
       // A bot inheriting a tank on a helicopter picks a drop spot right away.
       const heli = this.helis.find((h) => h.tankId === id && h.carrying);

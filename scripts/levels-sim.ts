@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { Rng, type ComputerLevel, type DominoesSkill } from '../packages/shared/src';
 import { riverRound } from '../packages/server/test/levelGames';
-import { dominoesGame, heartsGame, mjGame, spadesGame, ttGame, type Played, type Timer } from '../packages/shared/test/levelGames';
+import { dominoesGame, heartsGame, mjGame, spadesGame, tanksGame, ttGame, type Played, type Timer } from '../packages/shared/test/levelGames';
 
 type Game = {
   /** What an even match would win. */
@@ -32,6 +32,7 @@ const GAMES: Record<string, Game> = {
   mahjong: { even: 1 / 4, seats: one(4), play: (l, rng, t) => mjGame(false, l as ComputerLevel[], rng, t), games: 200 },
   mahjongpoints: { even: 1 / 4, seats: one(4), play: (l, rng, t) => mjGame(true, l as ComputerLevel[], rng, t), games: 200 },
   river: { even: 1 / 4, seats: one(4), play: (l, rng, t) => riverRound(l as ComputerLevel[], rng, t), games: 400 },
+  tanks: { even: 1 / 4, seats: one(4), play: (l, rng, t) => tanksGame(l as ComputerLevel[], rng, t), games: 200 },
   dominoes2: { even: 1 / 2, seats: one(2), play: (l, rng, t) => dominoesGame(l as DominoesSkill[], rng, t), games: 1000, pairs: [...PAIRS, ['uncle', 'hard']] },
 };
 

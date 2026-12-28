@@ -1,4 +1,4 @@
-import { AWAY_SHOWN_MS, Rng, type Device, type DeviceKind, type GameId, type GameInput, type GameServerMessage, type TablePhotoInfo } from '@tank/shared';
+import { AWAY_SHOWN_MS, Rng, type ComputerLevel, type Device, type DeviceKind, type GameId, type GameInput, type GameServerMessage, type TablePhotoInfo } from '@tank/shared';
 
 /** A client connection. `send` takes pre-serialised JSON so broadcasts serialise once. */
 export interface Conn {
@@ -195,6 +195,8 @@ export interface ServerGame {
   readonly id: GameId;
   /** Most people the game can seat (the room may have fewer). */
   readonly capacity: number;
+  /** How good its computers are (levels.ts), in a game that has them. */
+  readonly level?: ComputerLevel;
   /**
    * A member joined the room, or was there when the game started (at the seat they picked, for
    * games with seats). `was`: they're someone back in a new tab (Room.join), and this was their old

@@ -14,6 +14,7 @@ import {
   isSeated,
   choosesLevel,
   choosesPlayers,
+  computersIn,
   defaultLevel,
   defaultPlayers,
   fewestPlayers,
@@ -478,7 +479,7 @@ export class Room {
     if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players }, this.levelOf(id));
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
     if (isSolVariant(id)) return new SolitaireGame(this.host, id, id === 'spider' ? this.spiderSuits : 4, this.solRules[id]);
-    return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });
+    return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed }, this.levelOf(id));
   }
 
   /** How good the computers are in this game at this table. */
@@ -1063,7 +1064,10 @@ export class Room {
     // The choices on the game's page when it was picked (Play Hearts with everyone).
     if (choices) this.applyChoices(id, choices);
     if (!hasSetup(id)) {
-      this.startGame(id, p.named ? `${p.name} started ${GAME_NAMES[id]}.` : '');
+      // (Nobody else sees the choice before it starts, so the line says how good the computers are, if that's been changed.)
+      const level = this.levelOf(id);
+      const changed = level !== defaultLevel(id) && computersIn(id, this.setup.players, here) > 0;
+      this.startGame(id, p.named ? `${p.name} started ${GAME_NAMES[id]}${changed ? ` with ${LEVEL_NAMES[level]} computer players` : ''}.` : '');
       return;
     }
     this.lineAbout(p, `${p.name} picked ${GAME_NAMES[id]}.`);
@@ -1396,7 +1400,7 @@ export class Room {
     this.game.seated?.();
     for (const m of members) if (m.conn && m.welcomed) this.game.sendInit(m, false);
     if (note) this.systemChat(note);
-    this.log('game_start', { game: id, humans: this.humansConnected() });
+    this.log('game_start', { game: id, humans: this.humansConnected(), ...(this.game.level && { level: this.game.level }) });
     // Jigsaw starts on the puzzle the table picked, by whoever picked it (or anyone here now).
     if (this.game instanceof JigsawGame) {
       const starter = (by ? this.players.get(by) : undefined)?.conn ? this.players.get(by!)! : members.find((m) => m.conn);
