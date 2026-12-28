@@ -819,8 +819,9 @@ export class SolitaireTable implements View {
   }
 
   /**
-   * Draws the hint: the cards to move lift off the table on a band of sunflower, and where they go
-   * lies on one (a card, or an empty place). For the pile, just the pile.
+   * Draws the hint: the cards to move lift off the table on a band of sunflower (Pyramid: only while
+   * they lean, as lifted there is picked up), and where they go lies on one (a card, or an empty
+   * place). For the pile, just the pile.
    *
    * A band does whatever its card does (user, 2026-12-28). Drawn again while it's showing (the
    * screen changed size, or a card was picked up), the same bands move: a new one would start its
@@ -860,8 +861,8 @@ export class SolitaireTable implements View {
     const last = this.where.get(from[from.length - 1]);
     const to = this.spotOf(v, move.to);
     if (!first || !last || !to) return;
-    band(first, 'sol-band-from', last.y - first.y + l.ch);
-    // (Pyramid: the one it goes with, picked up.)
+    // (Pyramid: a band is up while its card is picked up.)
+    band(first, 'sol-band-from', last.y - first.y + l.ch)?.classList.toggle('is-up', this.picked === move.from);
     band(to, 'sol-band-to')?.classList.toggle('is-up', this.picked === move.to);
     // Which of the two moves: it leans a third of a card towards the other.
     const far = Math.hypot(to.x - first.x, to.y - first.y) || 1;

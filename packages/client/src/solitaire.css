@@ -153,10 +153,15 @@
    the ones beside it never hide it, and lets every tap through. As it's shown, the card leans
    twice towards where it goes (--lean-x and --lean-y, from solitaireView.ts), passing over it and
    its band with its own band round it (user, 2026-12-28): so where it goes is lowest (590, over
-   every card lying on the table), then the card (600 and up), then the card's band (900). */
+   every card lying on the table), then the card (600 and up), then the card's band (900).
+   In Pyramid a lifted card is one you've picked up, so there it only lifts as it leans, and lies
+   back down in its band (user, 2026-12-28). */
 #game .sol-card.sol-hinted {
-  translate: 0 calc(var(--ch) * -0.08);
   z-index: calc(600 + var(--z, 0)) !important;
+}
+#game .solitaire-view:not([data-variant='pyramid']) :is(.sol-hinted, .sol-band-from),
+#game .sol-band.is-up {
+  translate: 0 calc(var(--ch) * -0.08);
 }
 #game .sol-cards.is-leaning :is(.sol-hinted, .sol-band-from) {
   animation: sol-lean 0.55s ease-in-out 0.15s 2;
@@ -181,9 +186,6 @@
 }
 #game .sol-band-to {
   z-index: 590;
-}
-#game :is(.sol-band-from, .sol-band-to.is-up) {
-  translate: 0 calc(var(--ch) * -0.08);
 }
 /* Held: following your finger, lifted off the table. */
 #game .sol-card.sol-held {

@@ -376,6 +376,11 @@ test('Hint in Pyramid: each outline moves with its card, picked up, put down or 
     await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
   };
   await together('to start with');
+  // Once it's leaned it lies back down in the row, not lifted as a card you've picked up is
+  // (user, 2026-12-28).
+  const y = async (k: string) => (await card(k).boundingBox())!.y;
+  const row = await y('4H0');
+  expect(Math.abs((await y(moves)) - row)).toBeLessThan(1);
   await tap(goes);
   await expect(card(goes)).toHaveClass(/sol-picked/);
   await together('picked up');
@@ -385,8 +390,10 @@ test('Hint in Pyramid: each outline moves with its card, picked up, put down or 
   await tap(moves);
   await expect(card(moves)).toHaveClass(/sol-picked/);
   await together('the other picked up');
+  expect(await y(moves)).toBeLessThan(row - 3);
   await tap(moves);
   await together('and put down');
+  expect(Math.abs((await y(moves)) - row)).toBeLessThan(1);
   expect(await leans()).toBe(0);
   // Dragged off and let go over nothing: the outlines are gone until it's back where it was.
   const b = (await card(moves).boundingBox())!;
