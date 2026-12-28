@@ -146,6 +146,28 @@ test.describe('Dominoes, when nothing fits', () => {
   }
 });
 
+test('what the table changed is still there the next time that game is picked, whoever changed it, and on its page before that', async ({ page: mia, browser }) => {
+  const code = await createTable(mia, 'Mia', 'hearts');
+  const liz = await newPlayer(browser, mia);
+  await joinByInvite(liz, code, 'Liz');
+  await notNow(mia);
+  await pickGame(mia, 'hearts');
+  await notReady(mia); // (so the countdown can't start Hearts while they choose)
+  await fold(liz).click();
+  await pick(liz, 'How long?', '50 points');
+  await expect(changed(mia)).toHaveText('Changed: 50 points.');
+  // Something else, then Hearts again: Mia's page, which changed nothing itself, is the one that picks it.
+  await pickGame(mia, 'spades');
+  await notReady(mia);
+  await mia.locator('#btn-back').click();
+  await mia.locator('.lobby-games [data-game="hearts"]').click();
+  await expect(changed(mia)).toHaveText('Changed: 50 points.');
+  await pickGame(mia, 'hearts');
+  await notReady(mia);
+  await expect(changed(mia)).toHaveText('Changed: 50 points.');
+  await expect(rule(liz, 'How long?').locator('[aria-checked="true"]')).toHaveText('50 points');
+});
+
 test('Three Thirteen: no jokers reaches the game', async ({ page }) => {
   await openPage(page, 'threethirteen');
   await fold(page).click();

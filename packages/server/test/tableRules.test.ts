@@ -5,6 +5,7 @@ import { MemoryLog } from '../src/eventlog';
 import { type DominoesGame, PASS_MS } from '../src/games/dominoes';
 import { RoomManager } from '../src/manager';
 import type { Conn } from '../src/room';
+import { Page } from './page';
 
 /** The rules under Additional Settings (user, 2026-12-28), from the table to the game. */
 class FakeConn implements Conn {
@@ -108,20 +109,60 @@ describe('the rules at the table', () => {
     for (const line of said) expect(line).not.toMatch(/undefined|bots?\b|house rule/i);
   });
 
-  it('are each game’s own, and kept for the next one', () => {
-    const t = table('jesse', 'mom');
-    t.room.handle('jesse', { t: 'pick', game: 'hearts', choices: { rules: { target: 50 } } });
-    expect(t.room.tableSetup().rules).toMatchObject({ target: 50 });
-    t.room.handle('jesse', { t: 'pick', game: 'jigsaw' });
+  it('are each game’s own, and kept for the next one, whoever changed them and whoever picks it', () => {
+    const t = table('mia', 'liz');
+    const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
+    mia.choose('hearts', { rules: { ...rulesFor('hearts', { target: 50 }) } });
+    mia.pick('hearts');
+    expect(t.room.tableSetup().rules).toEqual({ target: 50, passing: true, moon: 'others' });
+    rule(t, 'liz', 'hearts', 'passing', false);
+    mia.pick('jigsaw');
     expect(t.room.tableSetup().rules).toBeUndefined();
-    rule(t, 'jesse', 'hearts', 'passing', false);
-    t.room.handle('jesse', { t: 'pick', game: 'dominoes' });
+    rule(t, 'mia', 'hearts', 'moon', 'self');
+    mia.pick('dominoes');
     expect(t.room.tableSetup().rules).toEqual(rulesFor('dominoes'));
     // (A tap meant for the game just picked away from does nothing to this one.)
-    rule(t, 'jesse', 'hearts', 'target', 100);
+    rule(t, 'mia', 'hearts', 'target', 100);
     expect(t.room.tableSetup().rules).toEqual(rulesFor('dominoes'));
-    t.room.handle('jesse', { t: 'pick', game: 'hearts' });
-    expect(t.room.tableSetup().rules).toEqual({ target: 50, passing: true, moon: 'others' });
+    for (const page of [mia, liz]) {
+      const kept = { target: 50, passing: false, moon: 'others' };
+      // (Its page says so before it's picked.)
+      expect(page.shows('hearts').rules).toEqual(kept);
+      page.pick('hearts');
+      expect(t.room.tableSetup().rules).toEqual(kept);
+      page.pick('spades');
+    }
+  });
+
+  it('nor are how many play, Mahjong’s type and River Game’s minutes put back by the next pick', () => {
+    const t = table('mia', 'liz');
+    const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
+    const setup = () => t.room.tableSetup();
+    mia.pick('threethirteen');
+    t.room.handle('liz', { t: 'players', n: 2 });
+    mia.pick('mahjong');
+    t.room.handle('liz', { t: 'mj-rules', points: true, full: true, learning: false });
+    mia.pick('river');
+    t.room.handle('mia', { t: 'rv-rules', minutes: 5 });
+    t.room.handle('mia', { t: 'players', n: 3 });
+    for (const page of [mia, liz]) {
+      page.pick('threethirteen');
+      expect(setup().players).toBe(2);
+      page.pick('mahjong');
+      expect(setup().mahjong).toEqual({ points: true, full: true, learning: false });
+      page.pick('river');
+      expect(setup()).toMatchObject({ players: 3, river: { minutes: 5 } });
+    }
+  });
+
+  it('what you’ve chosen on your own page for one game stays through what the table does with another', () => {
+    const t = table('mia', 'liz');
+    const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
+    mia.choose('spades', { rules: { ...rulesFor('spades', { nil: false }) } });
+    liz.pick('hearts');
+    rule(t, 'liz', 'hearts', 'target', 50);
+    mia.pick('spades');
+    expect(t.room.tableSetup().rules).toMatchObject({ target: 500, nil: false });
   });
 
   it('can’t change under a game being played', () => {

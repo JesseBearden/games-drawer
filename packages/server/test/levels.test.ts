@@ -5,6 +5,7 @@ import { MemoryLog } from '../src/eventlog';
 import { UNCLE_MATT_ONE_IN, type DominoesGame } from '../src/games/dominoes';
 import { RoomManager } from '../src/manager';
 import type { Conn } from '../src/room';
+import { Page } from './page';
 
 /** Choosing how good the computers are at the table: Easy, Medium or Hard (user, 2026-12-28). */
 class FakeConn implements Conn {
@@ -23,12 +24,13 @@ function table(...people: string[]) {
   const lookup = mgr.resolve({ kind: 'create-private' }, people[0]);
   if (!lookup.ok) throw new Error(lookup.code);
   const { room } = lookup;
+  const conns: Record<string, FakeConn> = {};
   for (const name of people) {
-    const r = room.join(new FakeConn(), name, name, 'desktop');
+    const r = room.join((conns[name] = new FakeConn()), name, name, 'desktop');
     if (!r.ok) throw new Error(r.code);
     room.sendWelcome(name, r);
   }
-  return { room, clock, lines: () => room.chatHistory.map((m) => m.text) };
+  return { room, clock, conns, lines: () => room.chatHistory.map((m) => m.text) };
 }
 /** How good the computers are in the game being played. */
 const level = (room: { game: unknown }) => (room.game as { level: ComputerLevel }).level;
@@ -69,15 +71,22 @@ describe('how good the computers are', () => {
     expect(level(t.room)).toBe('hard');
   });
 
-  it('is each game’s own, and kept for the next one', () => {
-    const t = table('jesse', 'mom');
-    t.room.handle('jesse', { t: 'pick', game: 'hearts', choices: { level: 'easy' } });
+  it('is each game’s own, and kept for the next one, whoever changed it and whoever picks it', () => {
+    const t = table('mia', 'liz');
+    const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
+    mia.pick('hearts');
+    t.room.handle('liz', { t: 'level', level: 'easy' });
     expect(t.room.tableSetup().level).toBe('easy');
-    t.room.handle('jesse', { t: 'pick', game: 'jigsaw' });
+    mia.pick('jigsaw');
     expect(t.room.tableSetup().level).toBeUndefined();
-    t.room.handle('jesse', { t: 'level', level: 'hard' });
-    t.room.handle('jesse', { t: 'pick', game: 'hearts' });
-    expect(t.room.tableSetup().level).toBe('easy');
+    t.room.handle('mia', { t: 'level', level: 'hard' });
+    mia.pick('spades');
+    expect(t.room.tableSetup().level).toBe('medium');
+    for (const page of [mia, liz]) {
+      page.pick('hearts');
+      expect(t.room.tableSetup().level).toBe('easy');
+      page.pick('jigsaw');
+    }
   });
 
   it('Tanks starts at once, so the level comes with it, and Messages says when it isn’t the usual one', () => {

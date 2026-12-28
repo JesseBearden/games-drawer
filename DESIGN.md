@@ -496,7 +496,10 @@ Solitaire on its card).
     every page that has one (user, 2026-12-28: a patch of the page's felt lay under the strip from
     2026-12-14, so nothing showed beneath it, but it cut the pictures off in a straight line at the
     strip's top). At its end the page scrolls clear of the strip. Your choices on a game's page are kept while
-    the page is open, never on the device. A choice's heading (How many suits?) has the page's
+    the page is open, never on the device. Once a game is picked, what the table chose for it is
+    kept the same way on everyone's page, so whoever picks it next brings that back, and its page
+    shows it before then (Claude's call, 2026-12-28; not Jigsaw's picture, nor the solitaire games'
+    choices, each person's own). A choice's heading (How many suits?) has the page's
     usual 10 px before its buttons.
   - **Solitaire, Spider, FreeCell and Pyramid go straight in from their own addresses** (user,
     2026-12-13; kept 2026-12-14: "I'd like the solitaire games to go straight into the game still… no chat

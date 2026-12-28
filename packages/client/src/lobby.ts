@@ -1,4 +1,4 @@
-import { isOffered, isSolo, choosesLevel, computersIn, choosesPlayers, defaultLevel, defaultPlayers, isComputerLevel, isRuledGame, rulesFor, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableRules, type TableSetup } from '@tank/shared';
+import { isOffered, isSolo, computersIn, choosesPlayers, defaultLevel, isComputerLevel, isRuledGame, rulesFor, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableRules, type TableSetup } from '@tank/shared';
 import { changedByHand, patchHtml } from './dom';
 import { dockTabs } from './dockTabs';
 import { personFelt } from './felts';
@@ -371,19 +371,6 @@ export function foldHtml(key: string, title: string, body: string, open: boolean
 /** Additional Settings on a game's page: the fold, and closed, a line under it with what's `changed` from the usual. */
 const moreHtml = (body: string, changed: string, open: boolean) =>
   `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Settings', body, open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
-
-/** What a game's page starts with, before you change anything: the table's own defaults. */
-export function defaultChoices(id: GameId): GameChoices {
-  const c: GameChoices = {};
-  if (choosesPlayers(id)) c.players = defaultPlayers(id);
-  if (choosesLevel(id)) c.level = defaultLevel(id);
-  if (isRuledGame(id)) c.rules = { ...rulesFor(id) };
-  if (id === 'mahjong') c.mahjong = { points: false, full: false, learning: false };
-  if (id === 'river') c.river = RIVER.defaultRoundMinutes;
-  if (id === 'spider') c.spider = 1;
-  if (isSolVariant(id)) c.sol = solDefaultRules(id);
-  return c;
-}
 
 /** "You and 3 computers": who plays a game you start on your own. */
 export function aloneLine(id: GameId, c: GameChoices): string {

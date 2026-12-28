@@ -1,7 +1,8 @@
 import { CHAT_FILTER_LABELS, choosesPlayers, cleanName, CONTACT_NOTE, defaultPlayers, fewestPlayers, GAME_NAMES, gameInfo, isSolo, isSolVariant, MAX_CHAT_LENGTH, PROTOCOL_VERSION, SEAT_COUNT, seatsInPlay, type ChatFilterMode, type ChatMessage, type ClientMessage, type GameChoices, type GameId, type GameServerMessage, type GameVote, type MemberInfo, type ServerMessage, type SolVariant, type SwapAsk, type TablePhotoInfo, type TableSetup, type VoicePeer, VOTE_MS } from '@tank/shared';
 import { SOUND_NAMES, type PlayOptions, type Sfx, type SoundName } from './audio';
 import { fetchGameView, gameViewNow } from './gameViews';
-import { defaultChoices, inviteTagHtml, LobbyView, memberTagHtml, YOU } from './lobby';
+import { defaultChoices, keepTableChoices } from './choices';
+import { inviteTagHtml, LobbyView, memberTagHtml, YOU } from './lobby';
 import { OUT_OF_TOUCH, PING_MS, type Net } from './net';
 import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
@@ -172,7 +173,10 @@ export class RoomApp {
   private tableState: TableSetup;
   /** The page between games (ShellApi.page): null for the landing, or a game's own page. */
   private page: GameId | null;
-  /** Your choices on each game's page, while this page is open (never kept or sent until Start). */
+  /**
+   * Your choices on each game's page, while this page is open (never kept or sent until Start); once
+   * a game has been picked, the table's for it (keepTableChoices).
+   */
   private choices = new Map<GameId, GameChoices>();
   /** Start or Invite was pressed on a table of one, and the real table is on its way. */
   private opening = false;
@@ -303,6 +307,7 @@ export class RoomApp {
     this.room = welcome.room;
     this.membersList = welcome.members;
     this.tableState = welcome.table;
+    keepTableChoices(this.choices, welcome.table);
     this.tableGame = welcome.game;
     // A table with a game picked brings you to its page (user, 2026-12-14).
     this.page = welcome.table.pick && !welcome.game ? welcome.table.pick : page;
@@ -763,6 +768,7 @@ export class RoomApp {
     this.room = w.room;
     this.membersList = w.members;
     this.tableState = w.table;
+    keepTableChoices(this.choices, w.table);
     const stays = this.staysPut(w.game);
     if (w.table.pick && !w.game && !stays) this.page = w.table.pick;
     this.chatFilter = w.chatFilter;
@@ -1138,6 +1144,7 @@ export class RoomApp {
         const was = this.tableState.pick;
         const seatsWere = this.tableState.seats;
         this.tableState = msg.table;
+        keepTableChoices(this.choices, msg.table);
         this.noteSwap(seatsWere);
         // A game picked for everyone (Play <game> with everyone, or another picked over it): everyone
         // is brought to its page (user, 2026-12-14). After that, ‹ takes you away on your own, and
@@ -1245,6 +1252,7 @@ export class RoomApp {
     // has the last few. Whatever came while it was away is added, as unread.
     for (const m of w.chat) this.addChat(m, true);
     this.tableState = w.table;
+    keepTableChoices(this.choices, w.table);
     this.chatFilter = w.chatFilter;
     this.renderFilterSetting();
     this.updateChatInput();

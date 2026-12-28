@@ -43,6 +43,7 @@ Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are bein
 - One message, `{ t: 'rule', game, rule, value }`, changes one of them at the table. `GameChoices.rules` and
   `TableSetup.rules` carry a game's whole set.
 - `packages/server/src/room.ts` keeps each game's own set for its next game, as it does the level.
+  So does each page (`packages/client/src/choices.ts`), as whoever picks a game sends their page's choices with it.
   `ruleLines.ts` has what Messages says.
 - `packages/client/src/rulesChoice.ts`: the fold's words and the closed fold's line. `gameRules.ts`: At this
   table, and the rest of each game's rules, written from the rules it's given (user, 2026-12-28), so a new
