@@ -940,10 +940,10 @@ export class Room {
       this.stillSince = now;
     }
     this.broadcastMembers();
-    // (Looked at before the vote: one their going ends may switch games, and the new game's
-    // countdown then runs as ever, for the phone that just dropped to come back in.)
+    // (Looked at before the vote: one their leaving ends may switch games, and the new game's
+    // countdown then runs as ever, for a phone that dropped meanwhile to come back in.)
     const atTable = !this.game;
-    this.goneFromVote(p, now);
+    this.goneFromVote(p, now, reason === 'left');
     // Leaving or dropping out ends an ask to swap seats they're in.
     this.endSwapsOf(p.session);
     // At the table, someone gone doesn't hold up the start.
@@ -1626,14 +1626,17 @@ export class Room {
     const v = this.vote;
     if (!v || !v.voters.includes(p.session) || v.answers.has(p.session)) return;
     v.answers.set(p.session, okay);
-    if (!this.voteOver(this.deps.now())) this.broadcastVote();
+    if (!this.voteOver(this.deps.now(), 'answered')) this.broadcastVote();
   }
 
   /**
-   * Someone's connection ended during a vote: the proposer's ends it with no change; anyone
-   * else's takes them out of the count (and the vote may be over without them).
+   * Someone's connection ended during a vote: the proposer's ends it with no change (so nothing
+   * is left of a vote once nobody's here); anyone else's takes them out of the count. If they
+   * `left` the table, the vote may be over without them. If it only dropped, that doesn't switch
+   * games: when a house's Wi-Fi goes, the proposer's connection may be the last to end, and as the
+   * only one left to count they'd have thrown everyone's hand away (Claude's call, 2026-12-28).
    */
-  private goneFromVote(p: Player, now: number) {
+  private goneFromVote(p: Player, now: number, left: boolean) {
     const v = this.vote;
     if (!v) return;
     if (v.by === p.session) {
@@ -1643,21 +1646,25 @@ export class Room {
     if (!v.voters.includes(p.session)) return;
     v.voters = v.voters.filter((s) => s !== p.session);
     v.answers.delete(p.session);
-    if (!this.voteOver(now)) this.broadcastVote();
+    if (!this.voteOver(now, left ? 'left' : 'dropped')) this.broadcastVote();
   }
 
   /**
    * Everyone has answered, or the time's up: it switches if more than half are Okay, counting no
    * answer as Okay (user: "You might be switching games to fix a person who is leaving"). A tie
-   * keeps the game. True if it's over.
+   * keeps the game. `after`: what just happened in it, or nothing (the second's look at the time).
+   * After a connection `dropped` it can only keep the game (goneFromVote): to switch, it waits for
+   * the next answer, someone leaving, or the time. True if it's over.
    */
-  private voteOver(now: number): boolean {
+  private voteOver(now: number, after?: 'answered' | 'left' | 'dropped'): boolean {
     const v = this.vote;
     if (!v) return false;
-    if (now < v.endsAt && !v.voters.every((s) => v.answers.has(s))) return false;
+    if (now < v.endsAt && !(after && v.voters.every((s) => v.answers.has(s)))) return false;
     const okay = v.voters.filter((s) => v.answers.get(s) !== false).length;
     const here = this.humansConnected();
-    if (okay * 2 <= v.voters.length) this.endVote('keep');
+    const keep = okay * 2 <= v.voters.length;
+    if (after === 'dropped' && !keep) return false;
+    if (keep) this.endVote('keep');
     else if (here > maxPeople(v.game)) {
       // Someone came during the vote, and the game proposed is for fewer than are here now: it's
       // called off and the game goes on, as proposing it now would be turned down. (Switching

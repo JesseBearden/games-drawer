@@ -363,12 +363,20 @@ describe('the vote to switch games', () => {
     expect(conns.samantha.of('chat').at(-1)!.msg.text).toBe('Hearts is for up to 4, and there are 5 here.');
   });
 
-  it('ended by someone’s phone dropping, it switches with the countdown, so they can come back in time (review 2026-12-15)', () => {
+  it('a phone dropping doesn’t end it: it runs its 15 seconds, then switches with the countdown, so they can come back in time (review 2026-12-15, 2026-12-28)', () => {
     const { room, conns, clock } = table('Samantha');
     proposeSpades(room);
+    clock.now += 5000;
     room.disconnect('samantha', conns.samantha, 'network', true);
-    // Jesse's Okay is the whole vote now: Spades is picked and he's ready, but it doesn't start at
-    // once with everyone here ready. The countdown is for a phone that has just dropped.
+    // Jesse is the only one left to count, and his sheet says so, but Hearts goes on until the time's up.
+    expect(lastVote(conns.jesse)!.vote).toMatchObject({ voters: [conns.jesse.of('welcome')[0].alias], leftMs: VOTE_MS - 5000 });
+    clock.now += VOTE_MS - 5001;
+    room.housekeeping();
+    expect(room.game?.id).toBe('hearts');
+    clock.now += 1;
+    room.housekeeping();
+    // Spades is picked and he's ready, but it doesn't start at once with everyone here ready. The
+    // countdown is for a phone that has dropped.
     expect(room.game).toBeNull();
     expect(room.tableSetup()).toMatchObject({ pick: 'spades', startsInMs: READY_COUNTDOWN_MS });
     arrive(room, conns, 'Samantha');
@@ -376,5 +384,65 @@ describe('the vote to switch games', () => {
     room.housekeeping();
     expect(room.game?.id).toBe('spades');
     expect(room.game!.seatOf!('samantha')).not.toBeNull();
+  });
+
+  it('with a phone dropped, the last answer still to come ends it, and so does someone leaving', () => {
+    const a = table('Samantha', 'Penny');
+    proposeSpades(a.room);
+    a.room.disconnect('penny', a.conns.penny, 'network', true);
+    a.room.housekeeping();
+    expect(a.room.game?.id).toBe('hearts');
+    a.room.handle('samantha', { t: 'answer', okay: true });
+    expect(a.room.tableSetup().pick).toBe('spades');
+
+    const b = table('Samantha', 'Penny');
+    proposeSpades(b.room);
+    b.room.disconnect('penny', b.conns.penny, 'network', true);
+    b.room.handle('samantha', { t: 'leave' });
+    // Over at once, and the countdown still runs, for Penny.
+    expect(b.room.tableSetup()).toMatchObject({ pick: 'spades', startsInMs: READY_COUNTDOWN_MS });
+  });
+
+  it('a phone dropping can leave a tie, which keeps the game at once, as someone leaving does', () => {
+    const { room, conns } = table('Samantha', 'Penny');
+    proposeSpades(room);
+    room.handle('samantha', { t: 'answer', okay: false });
+    room.disconnect('penny', conns.penny, 'network', true);
+    expect(room.game?.id).toBe('hearts');
+    expect(lastVote(conns.samantha)).toMatchObject({ vote: null, result: 'keep' });
+  });
+
+  it('the house’s Wi-Fi going never ends the game, whoever drops first and whatever they’d said (2026-12-28)', () => {
+    const everyOrder = (a: string[]): string[][] => (a.length < 2 ? [a] : a.flatMap((x, i) => everyOrder([...a.slice(0, i), ...a.slice(i + 1)]).map((rest) => [x, ...rest])));
+    const orders = everyOrder(['jesse', 'samantha', 'penny', 'judy']);
+    expect(orders).toHaveLength(24);
+    const said = [undefined, true, false];
+    // (With all three having answered, the vote is over already.)
+    const answers = said.flatMap((s) => said.flatMap((p) => said.map((j) => ({ samantha: s, penny: p, judy: j })))).filter((a) => Object.values(a).includes(undefined));
+    // (The first just after it started; the second as its time runs out, before the next second's look.)
+    for (const at of [1000, VOTE_MS]) {
+      for (const order of orders) {
+        for (const answered of answers) {
+          const { room, conns, clock } = table('Samantha', 'Penny', 'Judy');
+          const game = room.game;
+          proposeSpades(room);
+          for (const [who, okay] of Object.entries(answered)) if (okay !== undefined) room.handle(who, { t: 'answer', okay });
+          clock.now += at;
+          for (const who of order) {
+            room.disconnect(who, conns[who], 'disconnect', true);
+            if (at < VOTE_MS) room.housekeeping();
+          }
+          const how = `${order.join(', ')} ${JSON.stringify(answered)} at ${at}`;
+          expect(room.game, how).toBe(game);
+          // Nothing is left of the vote to end it later, or for whoever comes back.
+          clock.now += VOTE_MS;
+          room.housekeeping();
+          for (const name of ['Judy', 'Jesse']) arrive(room, conns, name);
+          room.housekeeping();
+          expect(room.game, how).toBe(game);
+          expect(conns.jesse.of('vote'), how).toHaveLength(0);
+        }
+      }
+    }
   });
 });

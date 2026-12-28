@@ -712,7 +712,11 @@ Solitaire on its card).
     answered or the time's up, it switches if more than half of the people at the table are Okay
     (no answer is Okay); a tie keeps the game. Who counts is who was there when it started:
     someone who leaves is dropped, someone who arrives doesn't vote, and the proposer leaving
-    ends it with no change. So does more people here by then than Spades is for: Messages says
+    ends it with no change. A phone that drops isn't counted either, but its dropping never
+    switches the game: the vote waits for the answers still to come, or its 15 seconds (the
+    proposer's sheet stays up, the pie running, even with every tag left on it answered). The
+    proposer's own phone dropping ends it with no change, so when a house's Wi-Fi goes the game is
+    still there (Claude's call, 2026-12-28). So does more people here by then than Spades is for: Messages says
     "Spades is for up to 4, and there are 5 here." (review 2026-12-15). Switched, the game ends and everyone lands on Spades' page, picked
     for everyone, the proposer ready, as with Play Spades with everyone. Kept, everyone else gets the note "Most want to keep playing
     Hearts.", and the proposer's page a line above the strip saying so, with the seconds until
