@@ -41,6 +41,11 @@ export interface Member {
   readonly conn: Conn | null;
   /** When their connection dropped (null while connected; left out where nobody tracks it). */
   readonly awaySince?: number | null;
+  /**
+   * How much of the time since then the game stood still, with nobody here at all (Room.carryOn):
+   * it doesn't count towards the computer playing for them. Left out where games never stand still.
+   */
+  readonly stillMs?: number;
   /** Their browser's device number, scrambled (Room.join), or null; left out where nobody has one. */
   readonly did?: string | null;
   /**
@@ -65,11 +70,13 @@ export const TIMER_GAME_TICKS = 6;
 /**
  * Does a computer play this seat now: nobody's there, or they've been gone BOT_TAKEOVER_MS.
  * Stepping out of the game to look at the others counts as gone, from when they stepped out.
+ * Time the game stood still doesn't count: when a house's Wi-Fi goes, whoever's phone is a second
+ * behind the first one back still has their turn (Claude's call, 2026-12-28).
  */
 export function botPlays(m: Member | undefined, now: number): boolean {
   if (!m) return true;
   if (m.conn) return m.outSince != null && now - m.outSince >= BOT_TAKEOVER_MS;
-  return m.awaySince == null || now - m.awaySince >= BOT_TAKEOVER_MS;
+  return m.awaySince == null || now - m.awaySince - (m.stillMs ?? 0) >= BOT_TAKEOVER_MS;
 }
 
 /**

@@ -220,6 +220,8 @@ interface Player extends Member {
   connectedAt: number;
   /** When they dropped out (null while connected). */
   awaySince: number | null;
+  /** How much of that the game stood still, however many times (carryOn): see Member. */
+  stillMs: number;
   limiter: RateLimiter;
   lastRename: number;
   /** Last arrival / departure notice, so reconnect loops cannot spam chat. */
@@ -258,7 +260,8 @@ interface Player extends Member {
   dropped: Pick<Conn, 'kind' | 'browser' | 'test'> | null;
   /**
    * When they stepped out of the running game to look at the others (Switch game with friends),
-   * or null. Kept through a dropped connection, so a phone that locks comes back still out.
+   * or null. Kept through a dropped connection, so a phone that locks comes back still out. Moved
+   * on by any time the game stood still (carryOn).
    */
   outSince: number | null;
   /** After most wanted to keep playing, when they may propose another game again. */
@@ -785,6 +788,7 @@ export class Room {
       did,
       connectedAt: now,
       awaySince: null,
+      stillMs: 0,
       limiter: new RateLimiter(),
       lastRename: -Infinity,
       lastArrive: old?.lastArrive ?? notices?.arrive ?? -Infinity,
@@ -913,6 +917,7 @@ export class Room {
     p.conn = null;
     p.welcomed = false;
     p.awaySince = now;
+    p.stillMs = 0;
     if (p.inVoice) {
       p.inVoice = false;
       p.voiceMuted = false;
@@ -1026,9 +1031,21 @@ export class Room {
     return this.stillSince !== null && !!this.game?.stoodStill;
   }
 
-  /** Someone is coming in: a game that stood still carries on, before it hears who. */
+  /**
+   * Someone is coming in: a game that stood still carries on, before it hears who. Nobody's 20
+   * seconds before the computer plays for them ran meanwhile (botPlays). How long they've really
+   * been gone (awaySince) stays as it was: "Liz left.", knowing someone by their name, and making
+   * way for someone new go by that.
+   */
   private carryOn(now: number) {
-    if (this.standsStill) this.game!.stoodStill!(now - this.stillSince!);
+    if (this.standsStill) {
+      const ms = now - this.stillSince!;
+      this.game!.stoodStill!(ms);
+      for (const p of this.players.values()) {
+        p.stillMs += ms;
+        if (p.outSince !== null) p.outSince += ms;
+      }
+    }
     this.stillSince = null;
   }
 

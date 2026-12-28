@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_TABLE_MS, GAMES, isSolVariant, Rng, SOL_KEEP_LEFT_MS, solNewGame, solShownOf, type GameId, type ServerMessage } from '@tank/shared';
+import { EMPTY_TABLE_MS, GAMES, isSolVariant, Rng, SOL_KEEP_LEFT_MS, solNewGame, solShownOf, type GameChoices, type GameId, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { RoomManager } from '../src/manager';
+import { BOT_TAKEOVER_MS } from '../src/games/types';
 import { AUTOMATED_EMPTY_MS, type Conn, type Room } from '../src/room';
 import { readSettings } from '../src/settings';
 
@@ -50,13 +51,13 @@ function setup() {
       if (t % 1000 === 0) mgr.housekeeping();
     }
   };
-  const open = (session: string, device: string, game: GameId, over: Partial<FakeConn> = {}, madeUp = true) => {
+  const open = (session: string, device: string, game: GameId, over: Partial<FakeConn> = {}, madeUp = true, choices: GameChoices = {}) => {
     const lookup = mgr.resolve({ kind: 'create-private', game, start: {} }, session);
     if (!lookup.ok) throw new Error(lookup.code);
     const conn = Object.assign(new FakeConn(), over);
     const r = lookup.room.join(conn, session, 'Ace Pancake', 'phone', device, madeUp);
     if (!r.ok) throw new Error(r.code);
-    lookup.room.startAlone(session, game, {});
+    lookup.room.startAlone(session, game, choices);
     lookup.room.sendWelcome(session, r);
     return { room: lookup.room, conn };
   };
@@ -215,6 +216,150 @@ describe('a table waits for people to come back', () => {
       expect([...mgr.rooms.values()]).toEqual([b.room]);
       expect(come(b.room.code, 'visitor-2', 'their-phone').ok).toBe(true);
     }
+  });
+});
+
+describe('the whole table drops at once (the house’s Wi-Fi): time the game stood still costs nobody anything', () => {
+  /** The five games played in seats, where a computer plays the turn of someone gone 20 seconds. */
+  const SEATED: GameId[] = ['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong'];
+  // (Reaching in, as placeOf does: whose turn it is, and everything on the table.)
+  const inside = (room: Room) => room.game as unknown as Record<string, any>;
+  const turnOf = (room: Room): number => {
+    const g = inside(room);
+    if (g.id === 'mahjong') return g.phase === 'playing' && !g.claim && g.hand.step === 'discard' ? g.hand.turn : -1;
+    if ((g.phase !== 'playing' && g.phase !== 'bidding') || (g.collectAt ?? null) !== null) return -1;
+    // (Nothing she can play: Dominoes passes for her, dropped or not.)
+    return g.id === 'dominoes' && g.round.mustPass(g.round.turn) ? -1 : g.round.turn;
+  };
+  const onTheTable = (room: Room) => now(inside(room).hand ?? inside(room).round);
+  const seatOf = (room: Room, session: string) => room.game!.seatOf!(session);
+
+  /** Liz and Mia at `game`, a few turns in, with Mia to play. (Both step out, so computers get it there.) */
+  function miasTurn(game: GameId, choices: GameChoices = {}) {
+    const t = setup();
+    const { room } = t.open('liz', 'liz-phone', game, {}, false, choices);
+    const mia = () => t.come(room.code, 'mia', 'mia-phone', 'Mia', false);
+    const liz = () => t.come(room.code, 'liz', 'liz-phone', 'Liz', false);
+    expect(mia().ok).toBe(true);
+    for (const s of ['liz', 'mia']) room.handle(s, { t: 'step-out' });
+    t.pass(BOT_TAKEOVER_MS + 5000);
+    for (let i = 0; i < 600 && turnOf(room) !== seatOf(room, 'mia'); i++) t.pass(100);
+    for (const s of ['liz', 'mia']) room.handle(s, { t: 'step-in' });
+    expect(turnOf(room), game).toBe(seatOf(room, 'mia'));
+    return { ...t, room, mia, liz };
+  }
+
+  it.each(SEATED)('%s: away 45 seconds, and the second one back still has her turn', (game) => {
+    const { room, pass, drop, mia, liz } = miasTurn(game);
+    const before = onTheTable(room);
+    drop(room, 'mia');
+    drop(room, 'liz');
+    pass(45_000);
+    liz();
+    pass(1500);
+    expect(onTheTable(room)).toBe(before);
+    mia();
+    pass(5000);
+    expect(onTheTable(room)).toBe(before);
+    expect(turnOf(room)).toBe(seatOf(room, 'mia'));
+  });
+
+  it.each(SEATED)('%s: still away after that, she has what’s left of her 20 seconds, then the computer plays', (game) => {
+    const { room, pass, drop, liz } = miasTurn(game);
+    const before = onTheTable(room);
+    // Mia is gone 8 seconds before Liz drops too: those count, as Liz was there playing.
+    drop(room, 'mia');
+    pass(8000);
+    drop(room, 'liz');
+    pass(45_000);
+    liz();
+    pass(5000);
+    // Out again, twice: 13 of her 20 seconds have gone by, and none of these do.
+    drop(room, 'liz');
+    pass(2 * MIN);
+    liz();
+    drop(room, 'liz');
+    pass(30_000);
+    liz();
+    pass(6000);
+    expect(onTheTable(room)).toBe(before);
+    // (The longest a computer thinks is a few seconds.)
+    pass(6000);
+    expect(onTheTable(room)).not.toBe(before);
+  });
+
+  it('someone gone 20 seconds before the others dropped is still played for', () => {
+    const { room, pass, drop, liz } = miasTurn('hearts');
+    drop(room, 'mia');
+    pass(BOT_TAKEOVER_MS - 1000);
+    const before = onTheTable(room);
+    drop(room, 'liz');
+    pass(45_000);
+    liz();
+    expect(onTheTable(room)).toBe(before);
+    pass(5000);
+    expect(onTheTable(room)).not.toBe(before);
+  });
+
+  it.each(SEATED)('%s: stepped out to look at the games when it dropped, her 20 seconds stand still too', (game) => {
+    const { room, pass, drop, mia, liz } = miasTurn(game);
+    const before = onTheTable(room);
+    room.handle('mia', { t: 'step-out' });
+    pass(5000);
+    drop(room, 'mia');
+    drop(room, 'liz');
+    pass(45_000);
+    mia();
+    liz();
+    pass(14_000);
+    expect(onTheTable(room)).toBe(before);
+    pass(6000);
+    expect(onTheTable(room)).not.toBe(before);
+  });
+
+  it.each(['dominoes', 'threethirteen'] as const)('%s: someone watching who’s first back doesn’t get the seat of a player seconds behind', (game) => {
+    const { room, pass, drop, mia, liz, come } = miasTurn(game, { players: 2 });
+    const robin = () => come(room.code, 'robin', 'robin-phone', 'Robin', false);
+    robin();
+    expect(seatOf(room, 'robin')).toBeNull();
+    const seats = ['liz', 'mia'].map((s) => seatOf(room, s));
+    for (const s of ['robin', 'liz', 'mia']) drop(room, s);
+    pass(45_000);
+    robin();
+    pass(1500);
+    mia();
+    liz();
+    pass(2000);
+    expect(['liz', 'mia'].map((s) => seatOf(room, s))).toEqual(seats);
+    expect(seatOf(room, 'robin')).toBeNull();
+    // (Gone 20 seconds with Robin there: the seat is his, as ever.)
+    drop(room, 'mia');
+    pass(BOT_TAKEOVER_MS + 1000);
+    expect(seatOf(room, 'robin')).toBe(seats[1]);
+  });
+
+  it('what goes by how long someone has really been gone still does: known by name, "Mia left.", a full table', () => {
+    // Back in a new tab with no device number, a second after Liz: known by her name.
+    const a = miasTurn('hearts');
+    const seat = seatOf(a.room, 'mia');
+    a.room.players.get('mia')!.did = null;
+    for (const s of ['mia', 'liz']) a.drop(a.room, s);
+    a.pass(45_000);
+    const liz = a.liz();
+    a.pass(1000);
+    const said = () => (liz.ok ? liz.conn.sent.flatMap((m) => (m.t === 'welcome' ? m.chat : m.t === 'chat' ? [m.msg] : [])).map((m) => m.text) : []);
+    expect(said().some((t) => t.startsWith('Mia left.'))).toBe(true);
+    expect(a.come(a.room.code, 'mia-2', 'another-phone', 'Mia', false)).toMatchObject({ ok: true, name: 'Mia' });
+    expect(seatOf(a.room, 'mia-2')).toBe(seat);
+
+    // Four at Hearts, and a fifth comes as the first is back: someone gone 10 seconds makes way.
+    const b = miasTurn('hearts');
+    for (const [s, name] of [['robin', 'Robin'], ['gus', 'Gus']] as const) b.come(b.room.code, s, `${s}-phone`, name, false);
+    for (const s of ['mia', 'robin', 'gus', 'liz']) b.drop(b.room, s);
+    b.pass(45_000);
+    b.liz();
+    expect(b.come(b.room.code, 'judy', 'judy-phone', 'Judy', false).ok).toBe(true);
+    expect(b.room.players.has('mia')).toBe(false);
   });
 });
 

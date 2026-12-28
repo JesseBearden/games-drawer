@@ -774,7 +774,9 @@ Solitaire on its card).
     and Pyramid**, and the same device gets its own seat, hand or deal back, in every game. While
     nobody's there the game stands still, computers and clocks too, so the hand you left is the
     one you come back to (Claude's call; with friends still playing, the computer plays for you
-    as ever). The home page then has one cobalt button right under Games Drawer, **Rejoin your
+    as ever). That time doesn't count towards the 20 seconds before the computer plays for you, or
+    someone watching takes your seat: when a house's Wi-Fi goes, being second back costs nobody a
+    turn (Claude's call, 2026-12-28). The home page then has one cobalt button right under Games Drawer, **Rejoin your
     Solitaire game?**, across the column on a phone and two tiles wide on the wide page. It goes
     straight back in, with the mic off. It's there only while the table is open: never after
     Leave table or End game, or while the table is open in a tab, and a table that has closed
