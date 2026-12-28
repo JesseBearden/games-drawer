@@ -60,8 +60,14 @@ export interface Limits {
 }
 
 export const DEFAULT_LIMITS: Limits = {
-  maxConnectionsPerIp: 8,
-  connectsPerMinute: 30,
+  // A home shares one address, and a table seats six: 40 is two full tables with every device's old
+  // connection still counted as it comes back (a phone that dropped is noticed gone within about 30
+  // seconds), and a few extra tabs. 120 a minute lets each of 40 come back three times. It was 8 and
+  // 30, from when the site was one game, and a family's ninth device was told to check its internet
+  // (Claude's call, 2026-12-28). What one address can use up is held by the other limits here, and
+  // by its share of the tables (manager.ts).
+  maxConnectionsPerIp: 40,
+  connectsPerMinute: 120,
   messageRate: 30,
   messageBurst: 60,
   maxStrikes: 200,

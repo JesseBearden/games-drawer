@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { PROTOCOL_VERSION, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, slotOfCode, type RoomRequest, type ServerMessage } from '@tank/shared';
+import { GAMES, maxPeople, PROTOCOL_VERSION, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, slotOfCode, type RoomRequest, type ServerMessage } from '@tank/shared';
 import { MemoryLog } from '../src/eventlog';
 import { startGameServer, type GameServer, type Limits, type ServerOptions } from '../src/server';
 
@@ -305,6 +305,24 @@ describe('live server: abuse limits', () => {
       const fifth = connect(s.port);
       await fifth.opened;
       for (const c of [...clients, fifth]) c.ws.close();
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('two full tables’ worth of devices get in from one home, all at once', async () => {
+    // A family shares one address: twelve devices, at two tables of six.
+    const devices = 2 * Math.max(...GAMES.map((g) => maxPeople(g.id)));
+    expect(devices).toBeGreaterThanOrEqual(12);
+    const s = await startWith(); // the limits everyone gets
+    try {
+      const all = Array.from({ length: devices }, () => connect(s.port));
+      await Promise.all(all.map((c) => c.opened));
+      // Every one drops and comes back within the minute, before its old connection is noticed gone.
+      const back = Array.from({ length: devices }, () => connect(s.port));
+      await Promise.all(back.map((c) => c.opened));
+      expect(s.counters.rejectedIpLimit).toBe(0);
+      for (const c of [...all, ...back]) c.ws.close();
     } finally {
       await s.close();
     }
