@@ -1198,7 +1198,7 @@ export class LobbyView implements View {
       if (running === id) return backStripHtml(running, false);
       if (isSolVariant(id) && isSolo(running)) return savedGame(id)?.begun ? savedStripHtml() : switchStripHtml(running, id);
       const wait = this.waitSeconds();
-      return proposeStripHtml(running, id, this.shell.voting || wait > 0 || here > max || here < 2, wait, this.shell.proposeAgainKept);
+      return proposeStripHtml(running, id, this.shell.voting || wait > 0 || here > max, wait, this.shell.proposeAgainKept);
     }
     if (here > max) return `<div class="tb-go" data-key="go"><p><span class="tb-next">${escapeHtml(gameInfo(id).name)}</span><span class="tb-status">For up to ${max}, and ${here} are here</span></p></div>`;
     const picked = this.table.pick;

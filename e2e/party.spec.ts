@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, notNow, notReady, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar, pickPicture } from './helpers';
+import { at, createRoom, createTable, expectPlaying, joinByInvite, newPlayer, notNow, notReady, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar, pickPicture } from './helpers';
 
 test('past four at a table only Jigsaw can be picked; a four-person pick is let go', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'mahjong');
@@ -580,5 +580,47 @@ test('Swap seats: the two change places, each gets a note, and Messages says so'
   await expect(jesse.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', pennyWas!);
   await expect(penny.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', '0');
   for (const p of [jesse, penny]) await expect(p.locator('#chat-log')).toContainText('Penny and Jesse swapped seats.');
+  expect(errors).toEqual([]);
+});
+
+test('a friend’s phone locks: Switch game still takes only you out, Back asks about the table, and Propose switches with nobody to ask', async ({ page: mia, browser }) => {
+  const errors = watchErrors(mia);
+  const code = await createRoom(mia, 'Mia', 'hearts');
+  const liz = await newPlayer(browser, mia);
+  await joinByInvite(liz, code, 'Liz');
+  await notNow(mia);
+  await expectPlaying(liz, 'hearts');
+  /** Liz's phone goes: her page is gone, as when it's locked, and Mia's has heard. */
+  const lizDrops = async () => {
+    await liz.goto('about:blank');
+    await expect(mia.locator('#menu-people li.is-away')).toHaveCount(1);
+  };
+  const lizIsBack = async () => {
+    await liz.goto(at('/hearts'));
+    await expect(mia.locator('#menu-people li[data-alias]')).toHaveCount(2);
+    await expect(mia.locator('#menu-people li.is-away')).toHaveCount(0);
+  };
+
+  // Back: it's not Mia's game alone to end.
+  await lizDrops();
+  await mia.goBack();
+  await expect(mia.locator('#leave-title')).toHaveText('Leave the table?');
+  await mia.locator('#leave-stay').click();
+  // Switch game: Mia's out, and Hearts is still there for them both.
+  await toLobby(mia);
+  await expect(mia.locator('.tb-go [data-act="back-in"]')).toBeVisible();
+  await lizIsBack();
+  await expectPlaying(liz, 'hearts');
+  await mia.locator('.tb-go [data-act="back-in"]').click();
+  await expectPlaying(mia, 'hearts');
+
+  // Away again, and Mia wants another game: there's nobody to ask, so it switches at once.
+  await lizDrops();
+  await toLobby(mia);
+  await mia.locator('.lobby-games [data-game="spades"]').click();
+  await mia.locator('.tb-go [data-act="propose"]').click();
+  await expect(mia.locator('#lobby-view')).toHaveAttribute('data-picked', '');
+  await expect(mia.locator('.gs-title')).toHaveText('Spades');
+  await expect(mia.locator('.tb-go [data-act="unready"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -336,6 +336,25 @@ describe('the vote to switch games', () => {
     expect(two.conns.samantha.of('vote')).toHaveLength(0);
   });
 
+  it('with nobody else here to ask, it switches at once, and whoever’s phone had dropped comes back to it (2026-12-28)', () => {
+    const { room, conns, clock } = table('Liz');
+    room.disconnect('liz', conns.liz, 'network', true);
+    room.handle('jesse', { t: 'step-out' });
+    expect(room.game?.id).toBe('hearts');
+    room.handle('jesse', { t: 'propose', game: 'spades', choices: { level: 'easy' } });
+    expect(room.game).toBeNull();
+    expect(conns.jesse.of('vote')).toHaveLength(0);
+    // Picked and ready as after a vote, with the countdown for Liz to be back in time.
+    expect(room.tableSetup()).toMatchObject({ pick: 'spades', level: 'easy', ready: [conns.jesse.of('welcome')[0].alias], startsInMs: READY_COUNTDOWN_MS });
+    // (The pick is told before the game's end, so the page goes straight there.)
+    expect(conns.jesse.sent.slice(-2)).toMatchObject([{ t: 'table', table: { pick: 'spades' } }, { t: 'game', game: null }]);
+    arrive(room, conns, 'Liz');
+    clock.now += READY_COUNTDOWN_MS;
+    room.housekeeping();
+    expect(room.game?.id).toBe('spades');
+    expect(room.game!.seatOf!('liz')).not.toBeNull();
+  });
+
   it('a game ended another way ends the vote too', () => {
     const { room, conns } = table('Samantha', 'Penny');
     proposeSpades(room);

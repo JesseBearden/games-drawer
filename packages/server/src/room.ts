@@ -1585,8 +1585,8 @@ export class Room {
   /**
    * Propose <game>, from its page while you're out of the running game (user, 2026-12-14): the
    * people here now vote, for VOTE_MS. You're Okay from the start; computers don't vote. One vote
-   * at a time, never with one person here, and after one that kept the game, not again from you
-   * for PROPOSE_AGAIN_MS; and at most PROPOSALS.max a minute from you, however they ended.
+   * at a time, none with one person here (it just switches), and after one that kept the game, not
+   * again from you for PROPOSE_AGAIN_MS; and at most PROPOSALS.max a minute from you, however they ended.
    */
   private propose(p: Player, id: GameId, choices?: GameChoices) {
     const running = this.game;
@@ -1598,7 +1598,9 @@ export class Room {
       return;
     }
     const here = [...this.players.values()].filter((o) => o.conn);
-    if (here.length < 2) return;
+    // Nobody else is here to ask, only someone whose phone has locked, say: it switches at once, as
+    // such a vote would (Claude's call, 2026-12-28), or you'd be out of the game with nowhere to go.
+    if (here.length < 2) return this.switchTo(id, choices, p);
     if (here.length > maxPeople(id)) {
       this.notice(p, `${GAME_NAMES[id]} is for up to ${maxPeople(id)}, and there are ${here.length} here.`);
       return;

@@ -5,6 +5,7 @@ import { defaultChoices, inviteTagHtml, LobbyView, memberTagHtml, YOU } from './
 import { OUT_OF_TOUCH, PING_MS, type Net } from './net';
 import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
+import { FriendsAway } from './friendsAway';
 import { colorCss, escapeHtml } from './html';
 import { reloadIfSiteAnswers } from './reload';
 import type { RejoinButton } from './rejoin';
@@ -165,6 +166,8 @@ export class RoomApp {
   private alias: string;
   private room: Welcome['room'];
   private membersList: MemberInfo[];
+  /** Which of them have dropped out, and since when (mineToEnd). */
+  private readonly friendsAway = new FriendsAway();
   /** Between games: what's picked, who sits where, who's ready. */
   private tableState: TableSetup;
   /** The page between games (ShellApi.page): null for the landing, or a game's own page. */
@@ -459,6 +462,7 @@ export class RoomApp {
 
   /** Someone else is here, or has been: the mic, Messages and the menu come, and stay. */
   private noteFriends() {
+    this.friendsAway.note(this.membersList, this.alias);
     if (!this.friendsSeen && this.membersList.some((m) => m.id !== this.alias)) {
       this.friendsSeen = true;
       // (Messages starts closed, on computers too: user, 2026-12-14.)
@@ -506,6 +510,15 @@ export class RoomApp {
   /** On your own, with no friends here now. */
   alone() {
     return !this.othersHere();
+  }
+
+  /**
+   * The game here is yours alone to end: nobody else is playing it, nor has only just dropped out
+   * of it (a locked phone), who'd come back to find it gone (friendsAway.ts; Claude's call,
+   * 2026-12-28). A solitaire game is each person's own, so there it's who's here now, as ever.
+   */
+  private mineToEnd() {
+    return this.alone() && (this.playsHere || !this.friendsAway.mayComeBack());
   }
 
   /** The table on the server is open here (not a table of one). */
@@ -2246,7 +2259,7 @@ export class RoomApp {
       this.openSheet(null);
       // With friends here, only you step out to look at the games, and the game goes on (user,
       // 2026-12-14). On your own it ends, as before.
-      if (this.gameId && this.othersHere()) {
+      if (this.gameId && !this.mineToEnd()) {
         this.stepOut();
         return;
       }
@@ -2650,7 +2663,7 @@ export class RoomApp {
    */
   askLeave(back = true) {
     if (this.disposed || this.asking()) return;
-    const end = back && this.gameId !== null && this.alone();
+    const end = back && this.gameId !== null && this.mineToEnd();
     // A solitaire game is saved in this browser, so going back doesn't end it (user, 2026-12-28).
     const saved = this.playsHere && !!this.view?.saved;
     this.asks = end ? 'end' : 'leave';

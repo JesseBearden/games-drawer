@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
 import { expect, newPlayer, test } from './fixtures';
-import { at, createTable, joinByInvite, notNow, openPage, pickGame, ready, start, tapBar, toLobby, watchErrors } from './helpers';
+import { at, createTable, joinByInvite, notNow, openPage, pickGame, ready, start, tableCode, tapBar, toLobby, watchErrors } from './helpers';
 import { gameWith, openGame, saved } from './solGames';
 
 /**
@@ -257,4 +257,24 @@ test('once the table has closed: no button, and nothing said about it', async ({
   await expect(button(tab)).toBeHidden();
   await expect(tab.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   expect(errors).toEqual([]);
+});
+
+test('stepped out of a game while a friend’s phone is locked: the way back is to that game, with no Rejoin for a saved one', async ({ page, browser }) => {
+  await playSolitaire(page);
+  const context = page.context();
+  await page.close();
+  const mia = await homeInNewTab(context);
+  await expect(button(mia)).toBeVisible();
+  await mia.locator('.lobby-games [data-game="hearts"]').click();
+  const code = await tableCode(mia, 'Mia');
+  await start(mia, 'hearts');
+  const liz = await newPlayer(browser, mia);
+  await joinByInvite(liz, code, 'Liz');
+  await notNow(mia);
+  await liz.goto('about:blank');
+  await expect(mia.locator('#menu-people li.is-away')).toHaveCount(1);
+  await toLobby(mia);
+  await expect(mia.locator('.tb-go [data-act="back-in"]')).toBeVisible();
+  // (There, it did nothing when tapped: you're in a game.)
+  await expect(button(mia)).toHaveCount(0);
 });

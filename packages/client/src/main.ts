@@ -762,7 +762,8 @@ const hooks: ShellHooks = {
   held: (held) => (held ? armBack() : stepOffBack()),
   madeUp: () => !knownName(),
   tableChanged: noteNow,
-  rejoin: () => (app?.attached && !app.alone() ? null : rejoin.button),
+  // (Nor while you've stepped out of a game and your friend has dropped out: it's that game you go back to.)
+  rejoin: () => (app?.attached && (app.inGame || !app.alone()) ? null : rejoin.button),
   rejoinTable,
 };
 
