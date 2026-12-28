@@ -1,7 +1,7 @@
 /** The cheaper ways of updating the screen, as a browser sees them. */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { at, createRoom, createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, start, toLobby, watchErrors } from './helpers';
+import { at, createRoom, createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, start, toLobby, watchErrors, pickPicture } from './helpers';
 
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
 test.skip(() => !!process.env.E2E_BASE_URL, 'local only');
@@ -24,7 +24,7 @@ function watchWire(page: Page) {
 /** On Jigsaw's page on your own: the dog in 50 pieces, and Start puzzle. */
 async function startPuzzle(page: Page) {
   const lobby = page.locator('#lobby-view');
-  await lobby.locator('.pz-image[data-image="dog"]').click();
+  await pickPicture(page, 'dog');
   await lobby.locator('[data-count="50"]').click();
   await start(page, 'jigsaw');
   const view = page.locator('#jigsaw-view');

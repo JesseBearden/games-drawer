@@ -560,7 +560,9 @@ Solitaire on its card).
     puzzle, a search box with a magnifier and the user's hint, then **three rows** of pictures,
     three across (user, 2026-12-15: "Can we lower that to 3? Having 5 makes it jump around a
     little more than I'd like"; it was 12 pictures): Your photo, Surprise me, the table's photos,
-    then the gallery's first in its own order filling the rest (a row of them at least), then
+    then the gallery's filling the rest (a row of them at least), in a new order each time you come
+    to the page (user, 2026-12-28: a different picture first each time; it was the gallery's own
+    order, so always Penny Pickles first), which stays put while you look, pick or search, then
     **Show more pictures** (plain, the column's width). Typing shows only the gallery pictures it
     finds (9 at most, the same three rows) and hides Your photo and Surprise me until it's emptied (Continue a puzzle stays, above the search, so the page doesn't jump up: user, 2026-12-15); it's yours
     alone, and only tapping a picture changes what's picked. Show more pictures opens **All
@@ -578,8 +580,8 @@ Solitaire on its card).
     (user, 2026-12-15: "Can we reduce the hint in that case to make it fit?"; most phones show
     "Search, like dogs, flowers, paintings"); the box keeps its place as you type; Show more pictures
     isn't there when the search found no more than the page shows; the sheet opens with the keyboard in its box on
-    a computer, not on a phone or tablet (its keyboard would cover the pictures); the pictures
-    are no longer in a new order each time, as the page's are the gallery's first. **Surprise me
+    a computer, not on a phone or tablet (its keyboard would cover the pictures); All pictures and
+    a search are in the page's order. **Surprise me
     is picked when you open the page** (user, 2026-12-15: "I think the default should be
     'Surprise me'"; it was a picture at random), unless you're back from New puzzle, when the
     table's last puzzle is still marked.

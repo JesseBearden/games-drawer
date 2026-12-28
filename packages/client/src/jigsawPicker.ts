@@ -10,6 +10,7 @@ import {
   PIECE_COUNTS,
   PUZZLE_IMAGES,
   puzzleImage,
+  shuffled,
   SURPRISE_IMAGE,
   surpriseMaxPieces,
   type PuzzleImage,
@@ -346,6 +347,12 @@ export class JigsawPicker {
   /** What's typed in the search (the page's box and the sheet's are one): yours alone, never sent. */
   private query = '';
   /**
+   * The gallery's pictures in this visit's order, on the page and in the sheet: shuffled as you
+   * come to the page (user, 2026-12-28: a different picture first each time), then left alone, so
+   * nothing moves while you look, pick or search. Null until the page is drawn.
+   */
+  private order: PuzzleImage[] | null = null;
+  /**
    * A picture picked from further along than the page's pictures (the sheet, a search, a friend):
    * it's shown first on the page, and stays there while you look, so picking another only moves
    * the tick (2026-12-15: the picked picture is always on the page).
@@ -400,7 +407,9 @@ export class JigsawPicker {
       this.noteOpen = true;
     }
     this.awaiting = before?.awaiting ?? null;
-    // (A page made again, by a reconnect, say, has its pictures in the same order.)
+    // (The page made again as you look at it, a vote for Jigsaw passing, say, has its pictures in
+    // the same order; back from a game, they're in a new one: dispose.)
+    this.order = before?.order ?? null;
     this.extra = before?.extra ?? null;
     shown.set(shell, this);
     // Back from Jigsaw's New puzzle, the puzzle the table had is still marked (user, 2026-12-15:
@@ -473,7 +482,7 @@ export class JigsawPicker {
     const most = surprise ? surpriseMaxPieces() : maxPieces(img.width, img.height);
     // A search typed: the gallery's pictures it finds, and nothing else (yours alone: only tapping
     // a picture changes what's picked).
-    const found = this.searching() ? findPictures(this.query) : null;
+    const found = this.searching() ? findPictures(this.query, this.gallery()) : null;
     let html = '';
     // "Continue a puzzle", first: people coming back want their puzzle first. It stays while you
     // search, so the page doesn't jump up under you (user, 2026-12-15: "the 'Continue a puzzle'
@@ -542,13 +551,24 @@ export class JigsawPicker {
     return html;
   }
 
+  /** The gallery's pictures, in this visit's order (PUZZLE_IMAGES keeps its own). */
+  private gallery(): PuzzleImage[] {
+    return (this.order ??= shuffled([...PUZZLE_IMAGES], (n) => Math.floor(Math.random() * n)));
+  }
+
+  /** You've left Jigsaw's page: the next time, the pictures are in a new order. */
+  private visitOver() {
+    this.order = null;
+    this.extra = null;
+  }
+
   /** Something is typed in the search (spaces alone aren't a search). */
   private searching() {
     return this.query.trim() !== '';
   }
 
   /**
-   * The gallery's pictures on the page, `room` of them: its first, or the first a search finds.
+   * The gallery's pictures on the page, `room` of them: this visit's first, or the first a search finds.
    * The picked picture is always among them: one from further along comes first, in the last
    * one's place, so the rows stay as they are. With no search it stays there while you look
    * (`extra`), so picking another of the page's only moves the tick.
@@ -559,10 +579,13 @@ export class JigsawPicker {
       const some = found.slice(0, room);
       return picked && found.includes(picked) && !some.includes(picked) ? [picked, ...some.slice(0, room - 1)] : some;
     }
-    const some = PUZZLE_IMAGES.slice(0, room);
-    if (picked && !some.includes(picked)) this.extra = picked.id;
-    const extra = this.extra ? puzzleImage(this.extra) : undefined;
-    return extra ? [extra, ...PUZZLE_IMAGES.filter((i) => i !== extra).slice(0, room - 1)] : some;
+    const page = () => {
+      const extra = this.extra ? puzzleImage(this.extra) : undefined;
+      return extra ? [extra, ...this.gallery().filter((i) => i !== extra).slice(0, room - 1)] : this.gallery().slice(0, room);
+    };
+    // (Not on it, further along or the last one, whose place is taken: it's first itself now.)
+    if (picked && !page().includes(picked)) this.extra = picked.id;
+    return page();
   }
 
   /**
@@ -621,9 +644,11 @@ export class JigsawPicker {
    * sheet comes into view, and the bar's fill glides to where adding your photo has got to.
    */
   placed(root: HTMLElement) {
-    // Another page (‹, or the table moved to another game): the search and the sheet were this one's.
+    // Another page (‹, or the table moved to another game): the search and the sheet were this
+    // one's, and the pictures are in a new order the next time.
     if (this.shell.page !== 'jigsaw') {
       this.query = '';
+      this.visitOver();
       if (this.sheet && !this.sheet.wrap.hidden) this.shell.showPictures(false);
       return;
     }
@@ -821,7 +846,7 @@ export class JigsawPicker {
   private drawSheet(fresh = false) {
     const s = this.sheet;
     if (!s || s.wrap.hidden) return;
-    const found = findPictures(this.query);
+    const found = findPictures(this.query, this.gallery());
     if (!s.ahead) this.sheetShown = found.length;
     const pick = this.pick();
     if (s.box.value !== this.query) s.box.value = this.query;
@@ -1052,6 +1077,9 @@ export class JigsawPicker {
 
   dispose() {
     this.gone = true;
+    // A game in the page's place ends the visit; the page made again at once doesn't. (The shell
+    // says which on #game, straight after this.)
+    queueMicrotask(() => document.getElementById('game')?.dataset.view !== 'lobby' && this.visitOver());
     clearTimeout(this.savesAgain);
     clearTimeout(this.sayTimer);
     this.page?.stop.abort();

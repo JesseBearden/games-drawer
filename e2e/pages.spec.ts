@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
 import { expect, test } from './fixtures';
 import { E2E_ADMIN_PASSWORD } from './testPassword';
-import { at, createRoom, createTable, enterName, joinByInvite, newPlayer, notNow, openInvite, openPage, pickGame, start, tableCode, tapBar, watchErrors } from './helpers';
+import { at, createRoom, createTable, enterName, joinByInvite, newPlayer, notNow, openInvite, openPage, pickGame, start, tableCode, tapBar, watchErrors, pickPicture } from './helpers';
 
 test('the landing: your table and the games, with Join a friend in the corner @smoke', async ({ page }) => {
   const errors = watchErrors(page);
@@ -531,7 +531,7 @@ test('a reconnect between games leaves the page as it was: the picture you picke
   const lobby = page.locator('#lobby-view');
   await lobby.locator('.lobby-games [data-game="jigsaw"]').click();
   const dog = lobby.locator('.pz-image[data-image="dog"]');
-  await dog.click();
+  await pickPicture(page, 'dog');
   await expect(dog).toHaveClass(/picked/);
   const order = () => lobby.locator('.pz-image[data-image]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.image));
   const before = await order();
@@ -640,13 +640,13 @@ test('Jigsaw’s page is its puzzle picker; on your own, Start puzzle starts it'
   await expect(lobby.locator('.tb-go [data-act="ready"]')).toHaveCount(0);
   await expect(lobby.locator('[data-act="change"]')).toHaveCount(0);
   await expect(lobby.locator('.tb-go [data-act="start"]')).toHaveText('Start puzzle');
-  await lobby.locator('.pz-image[data-image="dog"]').click();
+  await pickPicture(page, 'dog');
   await lobby.locator('[data-count="20"]').click();
   // The strip names the puzzle you'd start (review 2026-12-15).
   await expect(lobby.locator('.tb-go .tb-status')).toHaveText(/^Penny Pickles · \d+\spieces$/); // (a no-break space keeps the count together)
   await lobby.locator('.pz-image[data-image="surprise"]').click();
   await expect(lobby.locator('.tb-go .tb-status')).toHaveText('Surprise me · about 20 pieces');
-  await lobby.locator('.pz-image[data-image="dog"]').click();
+  await pickPicture(page, 'dog');
   await start(page, 'jigsaw');
   await expect(page.locator('#jigsaw-view .pz-status')).toContainText('Penny Pickles');
 });

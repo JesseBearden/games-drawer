@@ -2,10 +2,11 @@
  * Jigsaw's puzzle picker on a stand-in page: what it keeps when its page is made again, your
  * saved puzzles when the server says to ask less often (review 2026-12-15), and finding a picture:
  * three rows of tiles, the search, the picked picture always on the page, Surprise me picked when
- * it opens, and Continue a puzzle staying while you search (user, 2026-12-15).
+ * it opens, and Continue a puzzle staying while you search (user, 2026-12-15). The gallery's
+ * pictures are in a new order each visit (user, 2026-12-28).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PUZZLE_IMAGES, type PuzzleSummary } from '@tank/shared';
+import { findPictures, PUZZLE_IMAGES, type PuzzleSummary } from '@tank/shared';
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -36,19 +37,27 @@ const tiles = (html: string) => [...html.matchAll(/class="pz-image[^"]*" data-ke
 const ticked = (html: string) => /class="pz-image(?: pz-surprise)? picked" data-key="img-[^"]+" data-image="([^"]+)"/.exec(html)?.[1];
 /**
  * Three rows of three (user, 2026-12-15: "lower that to 3"): Your photo and Surprise me take two,
- * so the gallery's first 7 come after them; a picked picture from further along takes the last
- * one's place.
+ * so the visit's first 7 pictures come after them; a picked picture from further along takes the
+ * last one's place. `first7` is a new page's 7, and `further` some of the pictures not among them.
  */
-const FIRST_7 = PUZZLE_IMAGES.slice(0, 7).map((p) => p.id);
-const FIRST_6 = FIRST_7.slice(0, 6);
-const LAST = PUZZLE_IMAGES[PUZZLE_IMAGES.length - 1].id;
+function start(p: { html(): string }) {
+  const first7 = tiles(p.html()).slice(1);
+  const further = PUZZLE_IMAGES.map((i) => i.id).filter((id) => !first7.includes(id));
+  return { first7, first6: first7.slice(0, 6), further };
+}
+const GALLERY = PUZZLE_IMAGES.map((p) => p.id);
 
 /** A tap on the picture `id`. */
 const tapOn = (id: string) => ({ closest: (sel: string) => (sel === '[data-image]' ? { dataset: { image: id } } : null) }) as never;
 
 const save = (id: string): PuzzleSummary => ({ id, image: PUZZLE_IMAGES[0].id, title: PUZZLE_IMAGES[0].title, imageFile: '', pieces: 20, progress: 0.5, updatedAt: 1, done: false }) as PuzzleSummary;
 
+/** What the shell has on screen (#game's data-view): the pages, or a game. */
+const onScreen = { view: 'lobby' };
+
 beforeEach(() => {
+  onScreen.view = 'lobby';
+  vi.stubGlobal('document', { getElementById: (id: string) => (id === 'game' ? { dataset: onScreen } : null) });
   vi.resetModules();
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', memoryStorage());
@@ -60,20 +69,58 @@ afterEach(() => {
 });
 
 describe('Jigsaw’s puzzle picker', () => {
-  it('keeps the picture you picked, and the pictures’ order, when its page is made again (a reconnect, back from a game)', async () => {
+  it('keeps the picture you picked, and the pictures’ order, when its page is made again as you look', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
     const s = shell() as never;
     const first = new JigsawPicker(s, () => {});
-    first.onClick(tapOn(LAST));
-    const other = PUZZLE_IMAGES.find((p) => p.id !== LAST && FIRST_7.includes(p.id))!.id;
-    first.onClick(tapOn(other));
+    const { first7, further } = start(first);
+    first.onClick(tapOn(further[0]));
+    first.html();
+    first.onClick(tapOn(first7[0]));
     const order = tiles(first.html());
     first.dispose();
+    await Promise.resolve();
     const again = new JigsawPicker(s, () => {});
-    expect(again.choice().image).toBe(other);
+    expect(again.choice().image).toBe(first7[0]);
     expect(tiles(again.html())).toEqual(order);
     again.dispose();
+  });
+
+  it('shuffles the gallery once a visit: a new order each time you come to the page, and back from a game (user, 2026-12-28)', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const { JigsawPicker } = await import('../src/jigsawPicker');
+    const s = { ...shell(), page: 'jigsaw' as string | null };
+    const p = new JigsawPicker(s as never, () => {});
+    /** Everything the gallery has, in the order the page has it (a search for nothing much). */
+    const all = (x: InstanceType<typeof JigsawPicker>) => (x as unknown as { gallery(): { id: string }[] }).gallery().map((i) => i.id);
+    const visit = all(p);
+    expect(visit).not.toEqual(GALLERY);
+    expect([...visit].sort()).toEqual([...GALLERY].sort());
+    // Looking, picking, searching and drawing it again move nothing.
+    expect(tiles(p.html())).toEqual(['surprise', ...visit.slice(0, 7)]);
+    p.onClick(tapOn(visit[2]));
+    p.search('flowers');
+    p.html();
+    p.search('');
+    expect(tiles(p.html())).toEqual(['surprise', ...visit.slice(0, 7)]);
+    // ‹ to the games, then back to Jigsaw.
+    s.page = null;
+    p.placed({} as never);
+    s.page = 'jigsaw';
+    const next = all(p);
+    expect(next).not.toEqual(visit);
+    // A game, then back: the picture you had is still marked, and the rest are in a new order.
+    p.dispose();
+    onScreen.view = 'jigsaw';
+    await Promise.resolve();
+    onScreen.view = 'lobby';
+    const after = new JigsawPicker(s as never, () => {});
+    expect(after.choice().image).toBe(visit[2]);
+    expect(all(after)).not.toEqual(next);
+    after.dispose();
+    // The gallery's own order is as it was: other code reads it.
+    expect(PUZZLE_IMAGES.map((i) => i.id)).toEqual(GALLERY);
   });
 
   it('asked too often, shows your saved puzzles as last heard, and asks once more a minute on', async () => {
@@ -93,19 +140,22 @@ describe('Jigsaw’s puzzle picker', () => {
     second.dispose();
   });
 
-  it('shows Your photo, Surprise me, then the gallery’s first 7 in its own order (three rows), and Show more pictures', async () => {
+  it('shows Your photo, Surprise me, then 7 of the gallery’s (three rows), and Show more pictures', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
     const p = new JigsawPicker(shell() as never, () => {});
     // Surprise me is picked when the page opens (user, 2026-12-15).
     expect(ticked(p.html())).toBe('surprise');
     expect(p.choice()).toMatchObject({ image: 'surprise' });
-    p.onClick(tapOn(PUZZLE_IMAGES[3].id));
+    const { first7 } = start(p);
+    p.onClick(tapOn(first7[3]));
     const html = p.html();
     expect(html).toContain('placeholder="Search, like dogs, animals, flowers, paintings"');
-    expect(html).toContain('data-pz="photo"');
-    expect(tiles(html)).toEqual(['surprise', ...FIRST_7]);
-    expect(ticked(html)).toBe(PUZZLE_IMAGES[3].id);
+    // Your photo, then Surprise me, keep their places before the gallery's.
+    expect(html.indexOf('data-pz="photo"')).toBeGreaterThan(0);
+    expect(html.indexOf('data-pz="photo"')).toBeLessThan(html.indexOf('data-image="surprise"'));
+    expect(tiles(html)).toEqual(['surprise', ...first7]);
+    expect(ticked(html)).toBe(first7[3]);
     expect(html).toContain('>Show more pictures</button>');
     p.dispose();
   });
@@ -114,26 +164,45 @@ describe('Jigsaw’s puzzle picker', () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
     const p = new JigsawPicker(shell() as never, () => {});
-    p.onClick(tapOn(LAST));
-    expect(tiles(p.html())).toEqual(['surprise', LAST, ...FIRST_6]);
-    expect(ticked(p.html())).toBe(LAST);
+    const { first6, further } = start(p);
+    p.onClick(tapOn(further[0]));
+    expect(tiles(p.html())).toEqual(['surprise', further[0], ...first6]);
+    expect(ticked(p.html())).toBe(further[0]);
     // Another on the page: only the tick moves.
-    p.onClick(tapOn('judy'));
-    expect(tiles(p.html())).toEqual(['surprise', LAST, ...FIRST_6]);
-    expect(ticked(p.html())).toBe('judy');
+    p.onClick(tapOn(first6[1]));
+    expect(tiles(p.html())).toEqual(['surprise', further[0], ...first6]);
+    expect(ticked(p.html())).toBe(first6[1]);
     // Another from further along takes its place.
-    p.onClick(tapOn('nebulae'));
-    expect(tiles(p.html())).toEqual(['surprise', 'nebulae', ...FIRST_6]);
+    p.onClick(tapOn(further[1]));
+    expect(tiles(p.html())).toEqual(['surprise', further[1], ...first6]);
+    p.dispose();
+  });
+
+  it('the picture whose place was taken is on the page again when it’s picked (by a friend, or from a search)', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const { JigsawPicker } = await import('../src/jigsawPicker');
+    const p = new JigsawPicker(shell() as never, () => {});
+    const { first7, first6, further } = start(p);
+    p.onClick(tapOn(further[0]));
+    // (Drawn, as every tap draws the page: it's first, in the last one's place.)
+    expect(tiles(p.html())).toEqual(['surprise', further[0], ...first6]);
+    p.onClick(tapOn(first7[6]));
+    expect(tiles(p.html())).toEqual(['surprise', first7[6], ...first6]);
+    expect(ticked(p.html())).toBe(first7[6]);
     p.dispose();
   });
 
   it('a friend’s pick from further along shows first too', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
-    const p = new JigsawPicker(shell({ image: 'bison-calves', pieces: 20 }) as never, () => {});
+    // (Surprise me is the table's until a friend picks one that isn't among yours.)
+    const table = { image: 'surprise', pieces: 20 };
+    const p = new JigsawPicker(shell(table) as never, () => {});
+    const { first6, further } = start(p);
+    table.image = further[0];
     const html = p.html();
-    expect(tiles(html)).toEqual(['surprise', 'bison-calves', ...FIRST_6]);
-    expect(ticked(html)).toBe('bison-calves');
+    expect(tiles(html)).toEqual(['surprise', further[0], ...first6]);
+    expect(ticked(html)).toBe(further[0]);
     p.dispose();
   });
 
@@ -141,17 +210,19 @@ describe('Jigsaw’s puzzle picker', () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
     const p = new JigsawPicker(shell() as never, () => {});
-    p.onClick(tapOn('dog'));
+    const { first7 } = start(p);
+    p.onClick(tapOn(first7[0]));
     p.search('sled dogs');
     let html = p.html();
-    expect(tiles(html)).toEqual(['puppy-parade', 'sled-dogs', 'sled-dog-break']);
+    expect(tiles(html).sort()).toEqual(['puppy-parade', 'sled-dog-break', 'sled-dogs']);
     expect(html).not.toContain('data-pz="photo"');
     expect(html).not.toContain('Show more pictures');
     // More than 9: the first 9, and the rest in the sheet.
     p.search('  Animals ');
     html = p.html();
     expect(tiles(html)).toHaveLength(9);
-    expect(tiles(html).slice(0, 7)).toEqual(['dog', 'judy', 'milli', 'cricket', 'leeloo', 'noodle', 'reef-fish']);
+    const animals = findPictures('animals').map((i) => i.id);
+    expect(tiles(html).every((id) => animals.includes(id))).toBe(true);
     expect(html).toContain('Show more pictures');
     // Nothing found: says so, and what to try.
     p.search('xyz');
@@ -160,7 +231,7 @@ describe('Jigsaw’s puzzle picker', () => {
     expect(html).toContain('No pictures match “xyz”. Try another word, like dogs or flowers.');
     // Emptied (spaces are nothing): everything's back.
     p.search('  ');
-    expect(tiles(p.html())).toEqual(['surprise', ...FIRST_7]);
+    expect(tiles(p.html())).toEqual(['surprise', ...first7]);
     p.dispose();
   });
 
@@ -168,11 +239,11 @@ describe('Jigsaw’s puzzle picker', () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');
     const p = new JigsawPicker(shell() as never, () => {});
-    p.onClick(tapOn('peaceable-kingdom'));
     p.search('animals');
-    const shown = tiles(p.html());
-    expect(shown).toHaveLength(9);
-    expect(shown[0]).toBe('peaceable-kingdom');
+    const first9 = tiles(p.html());
+    const other = findPictures('animals').find((i) => !first9.includes(i.id))!.id;
+    p.onClick(tapOn(other));
+    expect(tiles(p.html())).toEqual([other, ...first9.slice(0, 8)]);
     p.dispose();
   });
 
