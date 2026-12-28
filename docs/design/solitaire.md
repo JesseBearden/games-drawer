@@ -32,7 +32,7 @@ their own deal; the table is for talking. All four are under construction.
     that's behind shows the newer game first, and your next tap plays on from there.
   - On its page, a saved game gives the strip **New game** and **Rejoin your game** (the main
     one). Choices made there are for the next deal, and the page says so when they differ. Undo
-    and Hint are the exceptions: On or Off applies to the game you go back to.
+    and Hints are the exceptions: they apply to the game you go back to (the hints it's given count).
   - It's only in that browser on that device. On an iPhone, Safari and the home screen icon are
     separate, Safari can clear it after about 7 days of use without a visit, and private browsing
     doesn't keep it (the user knew all this before saying yes).
@@ -54,12 +54,17 @@ their own deal; the table is for talking. All four are under construction.
   Draw 3. Total trips through the deck. Undo: On / Off."), on each game's page under How to play,
   the way Spider's suits are (`solHtml` in lobby.ts, `solChoices.ts` in shared):
   - Solitaire: **How many cards to draw?** Draw 1 or Draw 3. **How many times through the pile?**
-    No limit, 3 times or Once. **Undo** On or Off. **Hint** On or Off (user, 2026-12-28).
-  - Pyramid: How many times through the pile? (3 times to start, as before), Undo and Hint.
-  - Spider (after its suits) and FreeCell: Undo and Hint.
+    No limit, 3 times or Once.
+  - Pyramid: How many times through the pile? (3 times to start, as before). Spider: its suits.
+  - All four, FreeCell too: **Undo** On or Off, and **Hints** Off, 1, 3, 5 or No limit a game. These are
+    in the **Additional Settings** fold (user, 2026-12-28: "Let's move hint and undo into additional
+    settings and make a hint limit feature that is 1, 3, 5 or infinite"; one row for on, off and how
+    many is Claude's call). Closed, a line under it says what isn't the usual ("Changed: no Undo, 5
+    hints.").
   - Each starts as it was before there was a choice (Draw 3, no limit; Pyramid 3 times), with
     Undo **on** (Claude's call, for the user's review: the old "no undo" was for now, and most
-    people expect it) and Hint **on** (user, 2026-12-28). From a game's address, those first rules.
+    people expect it) and **3** hints (user, 2026-12-28: "Default it to 3 for now"). From a game's
+    address, those first rules.
   - A line under each says what it means ("Tap the pile to turn over one card at a time: the
     easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
     back your last move, as many times as you like." / "Every move stands: no taking it back.").
@@ -79,12 +84,17 @@ their own deal; the table is for talking. All four are under construction.
   At a win, while the game finishes itself, and with no moves left it steps out of sight but
   keeps its place, so nothing moves; the no-moves strip then has its own Undo beside Deal again.
   Not while watching someone. Nothing past a win or once it's finishing by itself.
-- **Hint** (user, 2026-12-28; it replaces "no hint for now"), with it on: a second white felt button
-  beside Undo. A tap points out a good move, the card and where it goes, and never makes it. With
+- **Hint** (user, 2026-12-28; it replaces "no hint for now"), unless Hints is Off: a second white
+  felt button beside Undo. A tap points out a good move, the card and where it goes, and never makes it. With
   nothing on the table worth doing it points to the pile. Tapped again with nothing moved, it shows
   the next best, and in the end the first again (FreeCell has just the one). It goes once you move. While it shows, tapping a card it has lifted
   sends it where the hint points (Claude's call: a tap alone would send it where it goes best, which
   can be somewhere else).
+  - *How many* (user, 2026-12-28): 3 a game to start with. With a limit the button counts down,
+    "Hint (3)", and at "Hint (0)" it's greyed, keeping its place. Each new thing it points out is one
+    of them. These aren't (Claude's calls): one it's already shown you with the table just as it is
+    (tapped round again, or after Undo), and finding no good moves. Undo doesn't give one back, nor
+    does closing the page: how many it's given is saved with the game. A new deal has them all.
   - *How it looks* (Claude's call): the card to move, and what's on it, lifts on a band of
     sunflower and leans twice towards where it goes; that place, a card or an empty spot, lies on
     a band too. No turns here, so sunflower isn't whose turn it is; it's "this one", as on the
@@ -130,7 +140,8 @@ their own deal; the table is for talking. All four are under construction.
 - **Words** (2026-12-15, for DESIGN.md's word list): **Draw 1** and **Draw 3** for the choice
   (not "Turn 1"); tapping the pile still turns cards over. **the pile**, and **times through the
   pile**: No limit, 3 times, Once (not trips, passes, rounds, recycles or the deck). **Undo**, with
-  On and Off for the choice; the button says Undo (not Take back, Go back, or an arrow on its own).
+  On and Off for the choice, and **Hints**, with Off, 1, 3, 5 and No limit; the button says
+  Undo (not Take back, Go back, or an arrow on its own).
 - **Playing:** tap a card to send it where it goes best (home first, then a column; Spider, a
   card of its own suit first; FreeCell, then a free cell); a card with nowhere to go gives a small
   shake. Or drag it, and what's on it, where you want. Tap the pile to turn cards over (Spider:
@@ -193,7 +204,8 @@ their own deal; the table is for talking. All four are under construction.
   tags have one line, since the game has the other (`fitStrip`): Text, then Note, then "…"; on a
   phone Note to start. With four or five others on a phone the tags sit closer, so "Solitaire"
   still fits. Watching someone, the chip says **Watching**
-  on a line of its own with the name under it, so the name has the chip's whole width. The strip
+  on a line of its own with the name under it, so the name has the chip's whole width. It isn't a
+  button, so it lies flat (user, 2026-12-28), as the Reconnecting… chip does. The strip
   is never under 40 px tall on the screen (`STRIP_MIN_PX`), and on a phone on its side it sits
   between the bar's tabs, measured from table.css's `--tabs-l` and `--tabs-r` (the review,
   2026-12-15: at 568 x 320 it ran under the mic tab).

@@ -1,6 +1,6 @@
 /**
  * Additional Settings (user, 2026-12-28): the optional rules of Hearts, Spades, Dominoes and Three
- * Thirteen, in a fold on the game's page (DESIGN.md, At the table; docs/design/optional-rules.md).
+ * Thirteen, in a fold on the game's page (the solitaire games': solitaire.spec.ts) (DESIGN.md, At the table; docs/design/optional-rules.md).
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';

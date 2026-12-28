@@ -285,9 +285,9 @@ Use one word for each thing, everywhere.
 | First name, like Penny or Penny B (the hint in the join page's name box, with the site's own example names: user, 2026-12-15, agreed from Claude's recommendation) | like Mike or Mike B |
 | Surprise me (Jigsaw's tile for a picture picked when the puzzle starts; user, 2026-12-15) | Random, Shuffle, I'm feeling lucky |
 | Show more pictures (under Jigsaw's pictures), opening **All pictures**, closed with **Done** (user, 2026-12-15, from the pictures) | See all, Load more, Browse, Next page |
-| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** and **Hint** (user, 2026-12-28), each with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
+| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo**, with **On** / **Off**, and **Hints**, with **Off** / **1** / **3** / **5** / **No limit** (user, 2026-12-28), in Additional Settings (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
 | Undo (the button in a solitaire game, and its line: "**Undo** takes back your last move, as many times as you like."; off: "Every move stands: no taking it back."). At a table it takes back only your own last move, in your own deal. | Take back, Go back, an arrow on its own |
-| Hint (the button beside Undo in a solitaire game: user, 2026-12-28; its lines are Claude's: "**Hint** points out a good move, and leaves it to you to make."; off: "No hints: every move is yours to find."). With nothing worth doing: "No good moves left." | Help, Tip, Show me, a light bulb on its own |
+| Hint (the button beside Undo in a solitaire game: user, 2026-12-28; its lines are Claude's: "**Hint** points out a good move, and leaves it to you to make. You get 3 each game."; off: "No hints: every move is yours to find."). With a limit it counts down: "Hint (3)". With nothing worth doing: "No good moves left." | Help, Tip, Show me, a light bulb on its own |
 | "These are just for you. Everyone picks their own." (under a solitaire game's choices, with friends at the table: Claude's words, 2026-12-28) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |
@@ -295,7 +295,7 @@ Use one word for each thing, everywhere.
 | End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14). In a solitaire game, which is saved: **Leave game**, "Leave your game?", "It’s saved on this device, so you can rejoin it any time." (Claude's call, 2026-12-28). "saved on this device" is how the save is named. | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
-| Additional Settings (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28; it was Additional Rules for its first morning) | Additional Rules, House rules (the /rules page), Options, Advanced, More choices |
+| Additional Settings (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes, Three Thirteen and the solitaire games: user, 2026-12-28; it was Additional Rules for its first morning) | Additional Rules, House rules (the /rules page), Options, Advanced, More choices |
 | "Changed: 50 points, no passing." (under that fold while it's closed, naming what isn't the usual; nothing when it all is: 2026-12-28, Claude's call) | Custom, Modified, a dot or a count |
 | At this table (the first part of How to play and Game Rules, only when a rule is changed, listing just what's different: "No Nil: the lowest bid is 1."; the rest of the text says the same; 2026-12-28) | Custom rules |
 | "Jesse chose Hearts to 50 points." / "…Spades without Nil." / "…Dominoes where you tap Pass yourself." (Messages, when one of those rules changes at a table; `ruleLines.ts`, 2026-12-28) | |
@@ -597,12 +597,14 @@ Solitaire on its card).
     passing."), so a friend who never opened it knows before saying I'm ready; at the usual rules
     there's no line (Claude's call: words, as a mark on the fold would say something is different
     but not what). How to play and Game Rules then start with **At this table**, the same changes in
-    full. `tableRules.ts` has the rules, `rulesChoice.ts` the words.
+    full. `tableRules.ts` has the rules, `rulesChoice.ts` the words. **The solitaire games** have the same
+    fold for Undo and Hints (user, 2026-12-28), your own rather than the table's, with what you're
+    dealt (the pile, Spider's suits) still in view over it; no At this table there, as their rules say it.
   - **The rules text is always this game's own** (user, 2026-12-28: "update the game rules so they
     real time match what is in the game"): How to play changes as the choices on the page do, and
     Game Rules goes by the game being played (while you watch someone's solitaire, by theirs). In
     every game with choices, not only Additional Settings: Mahjong's type, River Game's players,
-    minutes and computers, Spider's suits, and a solitaire game's pile, Undo and Hint. So the text
+    minutes and computers, Spider's suits, and a solitaire game's pile, Undo and Hints. So the text
     never says what another choice would have done, or "picked before you start". `gameRules.ts`.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
     rid of the clickable tags. The search box should give enough hints that people can get there.
@@ -1037,7 +1039,8 @@ game's file, and so does anything where a game departs from these rules on purpo
     Ready; who won; the game-over buttons, with room for a game's own, like Dominoes' See the
     board). A game brings only what's its own: what lies in the middle, the control under the
     line, and any piece of its own on the table.
-  - **Name tags** are felt laid flat on the table (they aren't buttons); whose turn it is gets
+  - **Name tags** are felt laid flat on the table (they aren't buttons, and nor is a solitaire game's
+    Watching chip: user, 2026-12-28); whose turn it is gets
     sunflower. **Every tag is the same size, whatever the name** (user, 2026-11-20); how a long
     name fits is under How to write. Tags never grow a third line: someone who dropped out
     gets a small "zzz" after their name, and computer players a small computer screen; both stay

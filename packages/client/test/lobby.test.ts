@@ -86,7 +86,16 @@ describe('how many players, at the table', () => {
     expect(usual.indexOf('data-level')).toBeLessThan(usual.indexOf('Additional Settings'));
     const changed = pageWith('hearts', { ...table, rules: { target: 50, passing: false, moon: 'others' } }, jesse);
     expect(changed).toContain('>Changed: 50 points, no passing.</p>');
-    for (const game of ['jigsaw', 'mahjong', 'river', 'tanks', 'spider']) expect(pageWith(game, { ...table, pick: game, mahjong: {} }, jesse), game).not.toContain('Additional Settings');
+    // The solitaire games have Undo and Hints in one (user, 2026-12-28), after the choices that stay in view.
+    for (const game of ['klondike', 'spider', 'freecell', 'pyramid']) {
+      const page = pageWith(game, { ...table, pick: null }, jesse);
+      expect(page, game).toContain('data-fold="more" aria-expanded="false"><span>Additional Settings</span>');
+      expect(page, game).not.toMatch(/data-sol-(undo|hint)|Changed:/);
+      const inView = page.search(/data-sol-(draw|trips)|data-sp-suits/);
+      if (game === 'freecell') expect(inView).toBe(-1);
+      else expect(inView > 0 && inView < page.indexOf('Additional Settings'), game).toBe(true);
+    }
+    for (const game of ['jigsaw', 'mahjong', 'river', 'tanks']) expect(pageWith(game, { ...table, pick: game, mahjong: {} }, jesse), game).not.toContain('Additional Settings');
   });
 });
 

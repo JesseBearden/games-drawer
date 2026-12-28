@@ -19,6 +19,8 @@ import {
   type SolCard,
   type SolSuitCount,
   type SolVariant,
+  SOL_HINTS,
+  solHintsLeft,
 } from '../src';
 import { HINT_EFFORT } from '../src/solHint';
 
@@ -133,12 +135,27 @@ describe('hints', () => {
     expect(won).toBeGreaterThan(3);
   }, 60_000);
 
-  it('are on in a game saved before there were any, and stay off once they’re off', () => {
+  it('are on in a game saved before there were any or a limit, with the usual number, and stay off once they’re off', () => {
     const g = solNewGame('freecell', 4, { ...solDefaultRules('freecell'), hint: false }, { seed: 1, swap: 0, id: 9, back: 1, n: 1 });
     const saved = packSolGame(g, 5);
     expect(unpackSolGame(saved, 'freecell')!.game.hint).toBe(false);
-    const older = JSON.parse(saved) as { hint?: boolean };
-    delete older.hint;
-    expect(unpackSolGame(JSON.stringify(older), 'freecell')!.game.hint).toBe(true);
+    const { hint: _, hinted: __, ...older } = JSON.parse(saved) as { hint: boolean; hinted: number };
+    for (const was of [older, { ...older, hint: true }]) expect(unpackSolGame(JSON.stringify(was), 'freecell')!.game).toMatchObject({ hint: 3, hinted: 0 });
+    expect(unpackSolGame(JSON.stringify({ ...older, hint: false }), 'freecell')!.game.hint).toBe(false);
+  });
+
+  it('with a limit, count down to none; what’s been given is saved, and junk isn’t', () => {
+    for (const hint of SOL_HINTS) {
+      const g = solNewGame('spider', 1, { ...solDefaultRules('spider'), hint }, { seed: 1, swap: 0, id: 9, back: 1, n: 1 });
+      const most = hint === true ? Infinity : Number(hint);
+      expect(solHintsLeft(g)).toBe(most);
+      g.hinted = 2;
+      const back = unpackSolGame(packSolGame(g, 5), 'spider')!.game;
+      expect(back).toMatchObject({ hint, hinted: 2 });
+      expect(solHintsLeft(back)).toBe(Math.max(0, most - 2));
+    }
+    const g = solNewGame('spider', 1, solDefaultRules('spider'), { seed: 1, swap: 0, id: 9, back: 1, n: 1 });
+    const junk = { ...(JSON.parse(packSolGame(g, 5)) as object), hint: 'lots', hinted: -4 };
+    expect(unpackSolGame(JSON.stringify(junk), 'spider')!.game).toMatchObject({ hint: 3, hinted: 0 });
   });
 });

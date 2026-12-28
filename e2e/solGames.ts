@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { packSolGame, SOL_COLUMNS, SOL_FOUNDATIONS, solDeck, solHasMove, solNewGame, solPlayDraw, type SolBoard, type SolCard, type SolGame, type SolRules, type SolVariant } from '../packages/shared/src';
+import { packSolGame, SOL_COLUMNS, SOL_FOUNDATIONS, solDeck, solHasMove, solNewGame, solPlayDraw, type SolBoard, type SolCard, type SolGame, type SolHint, type SolRules, type SolVariant } from '../packages/shared/src';
 import { expect } from './fixtures';
 import { at } from './helpers';
 
@@ -13,7 +13,7 @@ export const RULES: SolRules = { draw: 3, trips: 0, undo: true, hint: true };
 export const suit = (s: string, to = 13) => 'A23456789TJQK'.slice(0, to).split('').map((r) => `${r}${s}0`);
 
 /** A game that stands like this. Any cards not said go face down in the last column (FreeCell and Pyramid: `rest`'s place). */
-export function gameWith(variant: SolVariant, over: Partial<SolBoard>, o: { past?: SolBoard[]; undo?: boolean; hint?: boolean; rest?: (b: SolBoard, cards: SolCard[]) => void } = {}): SolGame {
+export function gameWith(variant: SolVariant, over: Partial<SolBoard>, o: { past?: SolBoard[]; undo?: boolean; hint?: SolHint; rest?: (b: SolBoard, cards: SolCard[]) => void } = {}): SolGame {
   const board: SolBoard = {
     variant,
     suits: 4,
@@ -85,7 +85,7 @@ export async function openGame(page: Page, g: SolGame) {
 }
 
 /** The game saved in this browser, or null. */
-export const saved = (page: Page, v: SolVariant) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { moves: number; board: string; undo: boolean; draw: number } | null, `gd.sol.${v}`);
+export const saved = (page: Page, v: SolVariant) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { moves: number; board: string; undo: boolean; draw: number; hint: SolHint; hinted: number } | null, `gd.sol.${v}`);
 
 export const faceUp = (page: Page) => page.locator('#solitaire-view .sol-card:not(.sol-down)').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.k ?? '').sort());
 export const pile = (page: Page) => page.locator('#solitaire-view .sol-card[data-pile="stock"]');

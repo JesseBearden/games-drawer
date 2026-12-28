@@ -8,6 +8,7 @@ import {
   unpackSolGame,
   type SolDrawResult,
   type SolGame,
+  type SolHint,
   type SolMove,
   type SolRules,
   type SolSuitCount,
@@ -104,10 +105,16 @@ export class SolPlayer {
     this.keep();
   }
 
-  /** The Hint button there or not. */
-  setHint(on: boolean) {
-    if (this.game.hint === on) return;
-    this.game.hint = on;
+  /** How many hints the game gives, or no Hint button. The ones it's given already count. */
+  setHint(hint: SolHint) {
+    if (this.game.hint === hint) return;
+    this.game.hint = hint;
+    this.keep();
+  }
+
+  /** It gave a hint: saved, so closing the page doesn't give it back. */
+  hinted() {
+    this.game.hinted++;
     this.keep();
   }
 

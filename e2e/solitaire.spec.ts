@@ -99,6 +99,19 @@ test('a friend at the table: tap their name to watch their game, and Back to my 
   await expect(tag.locator('.sol-plays')).toHaveText('FreeCell');
   await tag.click();
   await expect(friend.locator('#solitaire-view .sol-watching')).toHaveText(`Watching ${host}`);
+  // It isn't a button, so it lies flat; the way back is one, and stands up (user, 2026-12-28).
+  const shadow = (css: string) => friend.locator(css).evaluate((e) => getComputedStyle(e).boxShadow);
+  const as = (v: string) => friend.locator('#solitaire-view').evaluate((e, v) => {
+    const probe = e.appendChild(document.createElement('i'));
+    probe.style.boxShadow = `var(${v})`;
+    const s = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return s;
+  }, v);
+  // (Each colored by the felt it's on: only the shape of the shadow is compared.)
+  const shape = (s: string) => s.replace(/(rgba?|color|oklch|oklab)\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  expect(shape(await shadow('#solitaire-view .sol-watching'))).toBe(shape(await as('--laid')));
+  expect(shape(await shadow('#solitaire-view .sol-back-btn'))).not.toBe(shape(await as('--laid')));
   // What they see is the host's deal, card for card.
   const deal = (p: typeof page) => p.locator('#solitaire-view .sol-card:not(.sol-down)').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.k).sort());
   await expect.poll(() => deal(friend)).toEqual(await deal(page));
@@ -438,6 +451,69 @@ test('Hint: where it points shakes its head with its outline', async ({ page }) 
   await expect.poll(shook).toEqual(['2S0']);
 });
 
+test('Hints: 3 a game to start with, counted on the button, kept when the page closes; how many is under Additional Settings', async ({ page }) => {
+  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "Default it to 3 for now.")
+  const errors = watchErrors(page);
+  const table = ['QH0', '2S0', '5H0', '8D0', '2C0', '6C0', 'JS0 TH0'].map((c) => ({ down: [] as SolCard[], up: c.split(' ') }));
+  await openGame(page, gameWith('klondike', { tableau: table }, { hint: 3 }));
+  const hint = page.locator('#solitaire-view .sol-hint');
+  const undo = page.locator('#solitaire-view .sol-undo');
+  const hinted = async () => (await saved(page, 'klondike'))!.hinted;
+  await expect(hint).toHaveText('Hint (3)');
+  await hint.click();
+  await expect(hint).toHaveText('Hint (2)');
+  await expect(hint).toHaveAccessibleName('Hint, 2 left');
+  const { from } = bands(page);
+  await expect(from).toHaveCount(1);
+  // Made and taken back: the same hint there again isn't another.
+  await cardIn(page)('TH0').click();
+  await expect(from).toHaveCount(0);
+  await undo.click();
+  await expect(cardIn(page)('JS0')).toHaveAttribute('data-pile', 't6');
+  await settled(page);
+  await hint.click();
+  await expect(from).toHaveCount(1);
+  await expect(hint).toHaveText('Hint (2)');
+  expect(await hinted()).toBe(1);
+  // Closed and opened again, there are still 2.
+  await page.reload();
+  await expect(hint).toHaveText('Hint (2)');
+  // Used up: greyed, still in its place.
+  await openGame(page, gameWith('klondike', { tableau: table.map((c) => ({ ...c })) }, { hint: 1 }));
+  await hint.click();
+  await expect(from).toHaveCount(1);
+  await expect(hint).toHaveText('Hint (0)');
+  await expect(hint).toBeDisabled();
+  await expect(from).toHaveCount(1);
+
+  // On its page: under Additional Settings, closed to start, saying what's changed.
+  await page.locator('#btn-menu').click();
+  await page.locator('#menu-lobby').click();
+  const lobby = page.locator('#lobby-view');
+  await lobby.locator('.lobby-games [data-game="klondike"]').click();
+  const fold = lobby.getByRole('button', { name: 'Additional Settings' });
+  const pick = (group: string, name: string) => lobby.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true });
+  await expect(lobby.getByRole('radiogroup', { name: 'Undo' })).toHaveCount(0);
+  // (It starts as the game you're in: 1 hint. The usual 3 has nothing to say.)
+  await expect(lobby.locator('[data-key="changed"]')).toHaveText('Changed: 1 hint.');
+  await fold.click();
+  await expect(pick('Hints', '1')).toHaveAttribute('aria-checked', 'true');
+  await pick('Hints', '3').click();
+  await fold.click();
+  await expect(lobby.locator('[data-key="changed"]')).toHaveCount(0);
+  await fold.click();
+  await expect(lobby.getByRole('radiogroup', { name: 'Hints' }).getByRole('radio')).toHaveText(['Off', '1', '3', '5', 'No limit']);
+  await pick('Hints', '5').click();
+  await pick('Undo', 'Off').click();
+  await fold.click();
+  await expect(lobby.locator('[data-key="changed"]')).toHaveText('Changed: no Undo, 5 hints.');
+  // It goes for the game you go back to (one's been used).
+  await lobby.locator('.tb-go').getByRole('button', { name: /^(Rejoin your game|Back to Solitaire)$/ }).click();
+  await expect(hint).toHaveText('Hint (4)');
+  await expect(undo).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('Hint: the pile when nothing on the table is worth doing; and when nothing is at all, it says so', async ({ page }) => {
   const tops = (['KS0', 'KH0', 'KC0', 'KD0', '9H0', '9D0', '9S0'] as SolCard[]).map((c) => ({ down: [] as SolCard[], up: [c] }));
   // (The 8 the pile turns up goes on a 9: there is something in it, which a hint can't know.)
@@ -462,7 +538,8 @@ test('Hint: the pile when nothing on the table is worth doing; and when nothing 
 
 test('Undo and Hint never cover a card, however long the columns', async ({ page }) => {
   for (const v of ['klondike', 'spider', 'freecell', 'pyramid'] as const) {
-    await openGame(page, longColumns(v));
+    // (With a limit the button's a little wider: "Hint (3)".)
+    await openGame(page, Object.assign(longColumns(v), { hint: 3 }));
     for (const size of [{ width: 393, height: 711 }, { width: 711, height: 360 }, { width: 568, height: 320 }, { width: 1024, height: 700 }, { width: 820, height: 1100 }]) {
       await page.setViewportSize(size);
       await expect(page.locator('#solitaire-view .sol-hint')).toBeVisible();

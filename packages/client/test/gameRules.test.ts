@@ -4,7 +4,7 @@
  * Additional Settings have been changed.
  */
 import { describe, expect, it } from 'vitest';
-import { COMPUTER_LEVELS, GAMES, RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
+import { SOL_HINTS, COMPUTER_LEVELS, GAMES, RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
 import { rulesSheet, type Playing } from '../src/gameRules';
 
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/ ([.,:])/g, '$1').trim();
@@ -115,6 +115,12 @@ describe('the other games’ choices', () => {
       const off = headings(rulesSheet(game, { sol: { undo: false, hint: false } }));
       expect(off).not.toContain('Undo');
       expect(off).not.toContain('Hint');
+      // How many hints (user, 2026-12-28): each its own words, and nothing about a limit with none.
+      const hints = SOL_HINTS.map((hint) => says(game, { sol: { hint } }));
+      expect(new Set(hints).size).toBe(SOL_HINTS.length);
+      expect(says(game)).toContain('You get 3 each game, and the button says how many are left.');
+      expect(says(game, { sol: { hint: 1 } })).toContain('You get one each game.');
+      expect(says(game, { sol: { hint: true } })).not.toContain('each game');
     }
   });
 

@@ -23,6 +23,7 @@ import {
   solTurnsLeft,
   solWon,
   SOL_HIDDEN,
+  SOL_HINTS,
   type SolBoard,
   type SolCard,
   type SolVariant,
@@ -512,13 +513,16 @@ describe('what the page sees', () => {
 });
 
 describe('the games’ choices', () => {
-  it('each game starts with the rules it had before there was a choice, with Undo and Hint on', () => {
-    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
-    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true, hint: true });
-    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true, hint: true });
+  it('each game starts with the rules it had before there was a choice, with Undo on and 3 hints', () => {
+    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true, hint: 3 });
+    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true, hint: 3 });
+    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true, hint: 3 });
     // What a game doesn't offer is its own; nonsense is the default.
     expect(solRulesFor('freecell', { draw: 3, trips: 1, undo: false, hint: false })).toEqual({ draw: 1, trips: 0, undo: false, hint: false });
-    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
+    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never, hint: 2 as never })).toEqual({ draw: 3, trips: 0, undo: true, hint: 3 });
+    // (User, 2026-12-28: "1, 3, 5 or infinite", and off as before.)
+    for (const hint of SOL_HINTS) expect(solRulesFor('spider', { hint }).hint).toBe(hint);
+    expect(SOL_HINTS).toEqual([false, 1, 3, 5, true]);
   });
 
   it('are each person’s own: the server never reads them', () => {

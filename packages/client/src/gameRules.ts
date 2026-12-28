@@ -43,7 +43,7 @@ const TAP_TWICE = part('On a phone', p('Tap a card once to lift it, and again to
 function solitaireEnd(r: SolRules): string[] {
   return [
     ...(r.undo ? [part('Undo', p('<b>Undo</b> in the bottom corner takes back your last move, as many times as you like.'))] : []),
-    ...(r.hint ? [part('Hint', p('<b>Hint</b> in the bottom corner points out a good move, and leaves it to you to make.'))] : []),
+    ...(r.hint ? [part('Hint', p(`<b>Hint</b> in the bottom corner points out a good move, and leaves it to you to make.${r.hint === true ? '' : r.hint === 1 ? ' You get one each game.' : ` You get ${r.hint} each game, and the button says how many are left.`}`))] : []),
     part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
   ];
 }

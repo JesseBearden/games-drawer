@@ -322,7 +322,8 @@
   width: 100%;
   height: 100%;
 }
-/* Out of touch with them (the game goes on): crossed-out signal on a chip at the end, their tags faded. */
+/* Out of touch with them (the game goes on): crossed-out signal on a chip at the end, flat as it's
+   not a button, their tags faded. */
 #game .sol-lost {
   flex: none;
   margin: 0;
@@ -333,7 +334,7 @@
   border-radius: var(--corner-m);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
+  box-shadow: var(--laid);
   color: var(--ink);
   font: 400 var(--type-note) / 1.1 var(--font);
 }
@@ -353,7 +354,8 @@
   justify-content: space-between;
   align-items: center;
 }
-/* Watching on a line of its own, in Note, and the name under it with the chip's whole width. */
+/* Watching on a line of its own, in Note, and the name under it with the chip's whole width. It's
+   not a button, so it lies flat (user, 2026-12-28). */
 #game .sol-watching {
   min-width: 0;
   height: 100%;
@@ -365,7 +367,7 @@
   border-radius: var(--corner-m);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
-  box-shadow: var(--lift-1);
+  box-shadow: var(--laid);
   color: var(--ink);
   font: 400 var(--type-note) / 1.1 var(--font);
 }

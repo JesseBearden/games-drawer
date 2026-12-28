@@ -1,8 +1,8 @@
 /** Additional Settings (user, 2026-12-28): the fold's choices and the closed fold's line. (What the rules then say: gameRules.test.ts.) */
 import { describe, expect, it } from 'vitest';
-import { RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
+import { RULE_CHOICES, RULED_GAMES, rulesFor, SOL_HINTS, solDefaultRules, solRulesFor, type RuledGame, type RuleValue } from '@tank/shared';
 import { levelHtml } from '../src/levelChoice';
-import { changedLine, rulesChoiceHtml, ruleTapped } from '../src/rulesChoice';
+import { changedLine, rulesChoiceHtml, ruleTapped, solChangedLine, solMoreHtml, solMoreTapped } from '../src/rulesChoice';
 
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const headings = (html: string) => [...html.matchAll(/<h2 class="pc-h3">([^<]+)</g)].map((m) => m[1]);
@@ -75,5 +75,30 @@ describe('the computers’ line in Spades', () => {
       expect(line({ nil: false, bags: false })).not.toMatch(/\bbags\b|\bnil\b/);
       for (const rules of [{ nil: false }, { bags: false }, { nil: false, bags: false }]) expect(line(rules)).toMatch(/The computers will .+\.$/);
     }
+  });
+});
+
+describe('a solitaire game’s fold', () => {
+  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "Default it to 3 for now.")
+  const GAMES = ['klondike', 'spider', 'freecell', 'pyramid'] as const;
+  it('has Undo and Hints, on and 3 to start with', () => {
+    for (const g of GAMES) {
+      expect(headings(solMoreHtml(solDefaultRules(g)))).toEqual(['Undo', 'Hints']);
+      expect(buttons(solMoreHtml(solDefaultRules(g)))).toEqual(['[On]', 'Off', 'Off', '1', '[3]', '5', 'No limit']);
+      expect(solChangedLine(g, solDefaultRules(g))).toBe('');
+    }
+  });
+
+  it('has a line for each, says closed what isn’t the usual, and a tap is that choice', () => {
+    const lines = SOL_HINTS.map((hint) => words(solMoreHtml(solRulesFor('spider', { hint }))));
+    expect(new Set(lines).size).toBe(SOL_HINTS.length);
+    expect(lines.join()).not.toMatch(/undefined|true|false/);
+    expect(SOL_HINTS.map((hint) => solChangedLine('spider', solRulesFor('spider', { hint })))).toEqual(['Changed: no hints.', 'Changed: 1 hint.', '', 'Changed: 5 hints.', 'Changed: no limit on hints.']);
+    expect(solChangedLine('pyramid', solRulesFor('pyramid', { undo: false, hint: 5 }))).toBe('Changed: no Undo, 5 hints.');
+    const tap = (dataset: object) => solMoreTapped({ closest: () => ({ dataset }) } as never);
+    for (const hint of SOL_HINTS) expect(tap({ solHint: `${hint}` })).toEqual({ hint });
+    for (const undo of [true, false]) expect(tap({ solUndo: `${undo}` })).toEqual({ undo });
+    expect(tap({ solHint: '2' })).toBeNull();
+    expect(solMoreTapped({ closest: () => null } as never)).toBeNull();
   });
 });

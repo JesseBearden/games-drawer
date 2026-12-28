@@ -5,12 +5,14 @@ import {
   isSolSuitCount,
   PYRAMID_CARDS,
   pyramidFree,
+  packSolBoard,
   pyramidSpot,
   SOL_COLUMNS,
   solBestMove,
   solBoardOf,
   solCanMove,
   SolHinter,
+  solHintsLeft,
   solMove,
   solPicked,
   solRulesFor,
@@ -385,6 +387,8 @@ export class SolitaireTable implements View {
   /** Works out your game's hints (shared solHint.ts), and which game it's been doing it for. */
   private hinter = new SolHinter();
   private hinterFor = 0;
+  /** What it's pointed out in this deal, each with how the table stood: shown again there, it isn't another hint. */
+  private pointed = new Set<string>();
   /** What the Hint button is pointing out: a move, the pile, or that there's nothing good left ('none'). */
   private hint: SolStep | 'none' | null = null;
   /** A card let go of is sliding back to where it was (a timer). */
@@ -775,8 +779,9 @@ export class SolitaireTable implements View {
    */
   private measureTools() {
     const mine = !!this.view?.mine;
+    this.countHints();
     this.el.classList.toggle('sol-has-undo', mine && !!this.view?.undo);
-    this.el.classList.toggle('sol-has-hint', mine && this.player.game.hint);
+    this.el.classList.toggle('sol-has-hint', mine && !!this.player.game.hint);
     const scale = this.stage.scale || 1;
     const st = this.stageEl.getBoundingClientRect();
     this.toolZones = [...this.el.querySelectorAll('.sol-tools .pc-btn')]
@@ -792,13 +797,29 @@ export class SolitaireTable implements View {
     if (!undo) return;
     this.q('.sol-tools').classList.toggle('is-away', !v || v.won || v.finishing || v.stuck || this.hint === 'none' || !!this.play);
     undo.disabled = !v?.canUndo;
+    this.countHints();
+  }
+
+  /** The Hint button's words: with a limit, how many are left ("Hint (2)"), greyed once there are none. */
+  private countHints() {
+    const btn = this.q<HTMLButtonElement>('.sol-hint');
+    if (!btn) return;
+    const g = this.player.game;
+    const left = solHintsLeft(g);
+    const limited = typeof g.hint === 'number';
+    const words = limited ? `Hint (${left})` : 'Hint';
+    if (btn.textContent !== words) btn.textContent = words;
+    if (limited) btn.setAttribute('aria-label', `Hint, ${left} left`);
+    else btn.removeAttribute('aria-label');
+    btn.disabled = limited && !left;
   }
 
   // ------------------------------------------------------------------ hints
 
   /**
    * The Hint button (user, 2026-12-28): works out a good move from the cards you can see, and points
-   * it out. Pressed again with nothing moved, it shows the next best.
+   * it out. Pressed again with nothing moved, it shows the next best. With a limit (user,
+   * 2026-12-28) each new thing it points out is one of them, and at none left it's greyed.
    */
   private askHint() {
     this.endPlay();
@@ -806,12 +827,19 @@ export class SolitaireTable implements View {
     // (Played on in another tab: that's shown first.)
     if (this.player.look()) return this.changed();
     const g = this.player.game;
-    if (g.won || g.finishing || g.stuck) return;
+    if (g.won || g.finishing || g.stuck || !solHintsLeft(g)) return;
     if (this.hinterFor !== g.id) {
       this.hinter = new SolHinter();
       this.hinterFor = g.id;
+      this.pointed.clear();
     }
     this.hint = this.hinter.next(g.board) ?? 'none';
+    // (Finding nothing worth doing isn't a hint given; nor is one you've had with the table just as it is.)
+    const said = `${packSolBoard(g.board)} ${JSON.stringify(this.hint)}`;
+    if (this.hint !== 'none' && !this.pointed.has(said)) {
+      this.pointed.add(said);
+      this.player.hinted();
+    }
     this.q('.sol-cards').classList.remove('is-leaning');
     this.render(false);
     void this.stageEl.offsetWidth;

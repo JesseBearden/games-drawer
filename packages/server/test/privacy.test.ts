@@ -48,10 +48,10 @@ describe('the privacy page and house rules match the code', () => {
 
   it('says your solitaire games are saved in the browser, which ones, and for how long (solSaved.ts)', () => {
     const [last, ...rest] = GAMES.filter((g) => isSolVariant(g.id)).map((g) => g.name).reverse();
-    expect(privacy).toContain(`your unfinished games of ${rest.reverse().join(', ')} and ${last}, one of each, so you can carry on later (the cards, your moves and the rules you picked; each is there until you win it or deal again, with no time limit)`);
+    expect(privacy).toContain(`your unfinished games of ${rest.reverse().join(', ')} and ${last}, one of each, so you can carry on later (the cards, your moves, how many hints you’ve had and the rules you picked; each is there until you win it or deal again, with no time limit)`);
     // Everything that's saved is something the page names.
     const g = solNewGame('klondike', 4, { draw: 3, trips: 0, undo: true, hint: true }, { seed: 1, swap: 0, id: 1, back: 1, n: 1 });
-    expect(Object.keys(JSON.parse(packSolGame(g, 1)) as object).sort()).toEqual(['at', 'back', 'board', 'draw', 'game', 'hint', 'id', 'moves', 'n', 'past', 'suits', 'trips', 'undo', 'v']);
+    expect(Object.keys(JSON.parse(packSolGame(g, 1)) as object).sort()).toEqual(['at', 'back', 'board', 'draw', 'game', 'hint', 'hinted', 'id', 'moves', 'n', 'past', 'suits', 'trips', 'undo', 'v']);
     // And the table is only shown how it looks: face-down cards are counted, never named.
     expect(privacy).toContain('Face-down cards are never sent');
     const down = [...g.board.stock, ...g.board.tableau.flatMap((c) => c.down)];

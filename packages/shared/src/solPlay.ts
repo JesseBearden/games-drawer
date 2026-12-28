@@ -25,6 +25,7 @@ import {
   type SolSuitCount,
   type SolVariant,
 } from './solitaire';
+import { isSolHint, solDefaultRules, type SolHint } from './solChoices';
 
 /**
  * Someone's own solitaire game, as their page plays it (user, 2026-12-28: "Build it all"): the
@@ -44,8 +45,10 @@ export interface SolGame {
   moves: number;
   /** Undo is on. */
   undo: boolean;
-  /** Hint is on. */
-  hint: boolean;
+  /** How many hints this game gives: true is no limit, false no Hint button. */
+  hint: SolHint;
+  /** How many it's given (solHintsLeft). Taking a move back doesn't give one back. */
+  hinted: number;
   won: boolean;
   /** Finishing by itself (solCanFinish), a card at a time. */
   finishing: boolean;
@@ -63,7 +66,7 @@ export const SOL_UNDO_STEPS = 200;
 
 /** A new game. `seed` and `swap` are solDeal's; `id`, `back` and `n` as in SolGame. */
 export function solNewGame(variant: SolVariant, suits: SolSuitCount, rules: SolRules, o: { seed: number; swap: number; id: number; back: number; n: number }): SolGame {
-  const g: SolGame = { board: solDeal(variant, suits, o.seed, o.swap, rules), id: o.id, back: o.back, n: o.n, moves: 0, undo: rules.undo, hint: rules.hint, won: false, finishing: false, stuck: false, past: [] };
+  const g: SolGame = { board: solDeal(variant, suits, o.seed, o.swap, rules), id: o.id, back: o.back, n: o.n, moves: 0, undo: rules.undo, hint: rules.hint, hinted: 0, won: false, finishing: false, stuck: false, past: [] };
   solSettle(g);
   return g;
 }
@@ -114,6 +117,9 @@ export function solPlayUndo(g: SolGame): boolean {
   solSettle(g);
   return true;
 }
+
+/** How many more hints this game has to give. */
+export const solHintsLeft = (g: Pick<SolGame, 'hint' | 'hinted'>) => (g.hint === true ? Infinity : g.hint === false ? 0 : Math.max(0, g.hint - g.hinted));
 
 export const solCanUndo = (g: SolGame) => g.undo && g.past.length > 0 && !g.won && !g.finishing;
 
@@ -213,8 +219,10 @@ export interface SolSave {
   draw: number;
   trips: number;
   undo: boolean;
-  /** (Not in games saved before there were hints: those have them.) */
-  hint: boolean;
+  /** (Not in games saved before there were hints.) */
+  hint: SolHint;
+  /** (Not in games saved before there was a limit, when hints were just on or off: on, they have the usual number.) */
+  hinted: number;
   id: number;
   back: number;
   n: number;
@@ -225,7 +233,7 @@ export interface SolSave {
 /** A game as it's saved. */
 export function packSolGame(g: SolGame, at: number): string {
   const b = g.board;
-  const save: SolSave = { v: SOL_SAVE_VERSION, game: b.variant, at, moves: g.moves, suits: b.suits, draw: b.draw, trips: b.trips, undo: g.undo, hint: g.hint, id: g.id, back: g.back, n: g.n, board: packSolBoard(b), past: g.past };
+  const save: SolSave = { v: SOL_SAVE_VERSION, game: b.variant, at, moves: g.moves, suits: b.suits, draw: b.draw, trips: b.trips, undo: g.undo, hint: g.hint, hinted: g.hinted, id: g.id, back: g.back, n: g.n, board: packSolBoard(b), past: g.past };
   return JSON.stringify(save);
 }
 
@@ -257,7 +265,8 @@ export function unpackSolGame(raw: string | null, variant: SolVariant): { game: 
       n: whole(s.n, 1, 1e6) ? s.n : 1,
       moves: whole(s.moves, 0, 1e6) ? s.moves : 0,
       undo: s.undo !== false,
-      hint: s.hint !== false,
+      hint: isSolHint(s.hint) && (s.hinted !== undefined || !s.hint) ? s.hint : solDefaultRules(variant).hint,
+      hinted: whole(s.hinted, 0, 1e6) ? s.hinted : 0,
       won: false,
       finishing: false,
       stuck: false,

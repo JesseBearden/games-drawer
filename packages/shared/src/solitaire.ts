@@ -3,15 +3,18 @@ import type { SolDraw, SolRules, SolSuitCount, SolTrips, SolVariant } from './so
 
 // (The games' choices live in solChoices.ts, so the landing can have them without the rules.)
 export {
+  isSolHint,
   isSolSuitCount,
   isSolVariant,
   SOL_DRAWS,
+  SOL_HINTS,
   SOL_SUIT_COUNTS,
   SOL_TRIPS,
   solDefaultRules,
   solOffers,
   solRulesFor,
   type SolDraw,
+  type SolHint,
   type SolRules,
   type SolSuitCount,
   type SolTrips,

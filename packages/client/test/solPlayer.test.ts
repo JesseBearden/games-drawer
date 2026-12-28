@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_BACK_COUNT, packSolBoard, Rng, SOL_SAVE_VERSION, solCanMove, type SolBoard, type SolMove, type SolRules } from '@tank/shared';
+import { CARD_BACK_COUNT, packSolBoard, Rng, SOL_SAVE_VERSION, solCanMove, solHintsLeft, type SolBoard, type SolMove, type SolRules } from '@tank/shared';
 import { nextBack } from '../src/solArt';
 import { SolPlayer, type SolDealt } from '../src/solPlayer';
 import { clearSaved, newestSaved, noteTabGame, readSaved, SAVE_VERSION, savedGame, solSaveKey, tabGame } from '../src/solSaved';
@@ -69,6 +69,22 @@ describe('your game, saved as you play', () => {
     expect(again.undo()).toBe('done');
     expect(again.undo()).toBe('done');
     expect(again.undo()).toBe('no');
+  });
+
+  it('the hints it’s given are kept too: not given back by closing the page, undoing or changing how many; a new deal has them all', () => {
+    const p = new SolPlayer('klondike', null, { suits: 4, rules: { ...RULES, hint: 3 } });
+    p.draw();
+    p.hinted();
+    p.hinted();
+    p.undo();
+    const again = new SolPlayer('klondike', null, DEAL);
+    expect(again.game).toMatchObject({ hint: 3, hinted: 2 });
+    again.setHint(1);
+    expect(solHintsLeft(again.game)).toBe(0);
+    again.setHint(5);
+    expect(solHintsLeft(new SolPlayer('klondike', null, DEAL).game)).toBe(3);
+    again.deal(DEAL);
+    expect(again.game).toMatchObject({ hint: true, hinted: 0 });
   });
 
   it('each game keeps its own place', () => {

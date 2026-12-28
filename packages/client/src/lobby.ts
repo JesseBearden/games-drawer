@@ -7,7 +7,7 @@ import { rulesSheet } from './gameRules';
 import { AWAY_SVG, COMPUTER_SVG, escapeHtml } from './html';
 import type { JigsawPicker } from './jigsawPicker';
 import { levelHtml } from './levelChoice';
-import { changedLine, rulesChoiceHtml, ruleTapped } from './rulesChoice';
+import { changedLine, rulesChoiceHtml, ruleTapped, solChangedLine, solMoreHtml, solMoreTapped } from './rulesChoice';
 import type { RejoinButton } from './rejoin';
 import { savedGame } from './solSaved';
 import { onStaging } from './staging';
@@ -367,6 +367,10 @@ export function foldHtml(key: string, title: string, body: string, open: boolean
     ? `<section class="fold-open" data-key="fold-${key}"><button class="fold-head" type="button" data-fold="${key}" aria-expanded="true"><span>${title}</span>${CHEV_UP}</button><div class="fold-score"></div><div class="fold-body">${body}</div></section>`
     : `<button class="pc-btn pc-btn-plain pc-btn-wide fold-btn" type="button" data-key="fold-${key}" data-fold="${key}" aria-expanded="false"><span>${title}</span>${CHEV_DOWN}</button>`;
 }
+
+/** Additional Settings on a game's page: the fold, and closed, a line under it with what's `changed` from the usual. */
+const moreHtml = (body: string, changed: string, open: boolean) =>
+  `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Settings', body, open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
 
 /** What a game's page starts with, before you change anything: the table's own defaults. */
 export function defaultChoices(id: GameId): GameChoices {
@@ -1270,7 +1274,7 @@ export class LobbyView implements View {
     const players = this.playersIn(game, c, people);
     const open = this.open.has(`${game}:more`);
     const changed = open ? '' : changedLine(game, c.rules, players);
-    return `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Settings', rulesChoiceHtml(game, c.rules, players), open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
+    return moreHtml(rulesChoiceHtml(game, c.rules, players), changed, open);
   }
 
   /** How good the computers are (levelChoice.ts), when there are some past the `people` here. */
@@ -1341,16 +1345,17 @@ export class LobbyView implements View {
   /**
    * The solitaire games' optional rules (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through
    * the deck. Undo: On / Off"): Solitaire turns one card or three, Solitaire and Pyramid go through
-   * the pile as often as you like, 3 times or once, and every game has Undo and Hint (user,
-   * 2026-12-28), on or off. Each game starts with the rules it had before there was a choice
-   * (solDefaultRules), and with Undo and Hint on. They're your own, at a table too: everyone picks theirs (user, 2026-12-28).
+   * the pile as often as you like, 3 times or once; and in every game, Undo and how many hints are
+   * under Additional Settings (user, 2026-12-28). Each game starts with the rules it had before
+   * there was a choice (solDefaultRules), Undo on and 3 hints. They're your own, at a
+   * table too: everyone picks theirs (user, 2026-12-28).
    */
   private solHtml(game: SolVariant, c: Shown, first = '') {
     const r = solRulesFor(game, c.sol);
     const offers = solOffers(game);
     const choice = (attr: string, value: string | number, on: boolean, label: string) =>
       `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" ${attr}="${value}" role="radio" aria-checked="${on}" type="button">${label}</button>`;
-    let html = `<section class="tb-mj" data-key="sol-${game}">${first}`;
+    let html = first;
     if (offers.draw) {
       html += '<h2 class="pc-h3">How many cards to draw?</h2><div class="tb-count" role="radiogroup" aria-label="How many cards to draw">';
       for (const n of SOL_DRAWS) html += choice('data-sol-draw', n, r.draw === n, `Draw ${n}`);
@@ -1362,18 +1367,16 @@ export class LobbyView implements View {
       const about = { 0: 'Turn the pile back over as often as you like.', 3: 'When the pile runs out, you can turn it back over twice.', 1: 'One time through the pile, so make every card count.' }[r.trips];
       html += `</div><p class="tb-sub">${about}</p>`;
     }
-    html += '<h2 class="pc-h3">Undo</h2><div class="tb-count" role="radiogroup" aria-label="Undo">';
-    html += choice('data-sol-undo', 1, r.undo, 'On') + choice('data-sol-undo', 0, !r.undo, 'Off');
-    html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>`;
-    html += '<h2 class="pc-h3">Hint</h2><div class="tb-count" role="radiogroup" aria-label="Hint">';
-    html += choice('data-sol-hint', 1, r.hint, 'On') + choice('data-sol-hint', 0, !r.hint, 'Off');
-    html += `</div><p class="tb-sub">${r.hint ? '<b>Hint</b> points out a good move, and leaves it to you to make.' : 'No hints: every move is yours to find.'}</p>`;
     // (The game you have saved was dealt by its own: they're for the next.)
     const saved = this.table.pick === game ? null : savedGame(game);
     const other = saved?.begun && (saved.rules.draw !== r.draw || saved.rules.trips !== r.trips || (game === 'spider' && saved.suits !== c.spider));
     if (other) html += '<p class="tb-sub">The game you have saved keeps the rules it started with. These are for the next one.</p>';
-    if (this.here() > 1) html += '<p class="tb-sub">These are just for you. Everyone picks their own.</p>';
-    return html + '</section>';
+    // (FreeCell's choices are all in the fold, so its note goes there.)
+    const yours = this.here() > 1 ? 'These are just for you. Everyone picks their own.' : '';
+    if (html && yours) html += `<p class="tb-sub">${yours}</p>`;
+    const open = this.open.has(`${game}:more`);
+    const more = moreHtml(solMoreHtml(r, html ? '' : yours), open ? '' : solChangedLine(game, r), open);
+    return (html && `<section class="tb-mj tb-over-fold" data-key="sol-${game}">${html}</section>`) + more;
   }
 
   /**
@@ -1612,12 +1615,10 @@ export class LobbyView implements View {
       this.choose({ spider: Number(spSuits) });
       return;
     }
-    const sol = t.closest<HTMLElement>('[data-sol-draw], [data-sol-trips], [data-sol-undo], [data-sol-hint]')?.dataset;
+    const { solDraw, solTrips } = t.closest<HTMLElement>('[data-sol-draw], [data-sol-trips]')?.dataset ?? {};
+    const sol: Partial<SolRules> | null = solDraw !== undefined ? { draw: Number(solDraw) as SolRules['draw'] } : solTrips !== undefined ? { trips: Number(solTrips) as SolRules['trips'] } : solMoreTapped(t);
     if (sol && g && isSolVariant(g)) {
-      const was = solRulesFor(g, current.sol);
-      const n = Number(sol.solDraw ?? sol.solTrips ?? sol.solUndo ?? sol.solHint);
-      const rules: SolRules = sol.solDraw !== undefined ? { ...was, draw: n as SolRules['draw'] } : sol.solTrips !== undefined ? { ...was, trips: n as SolRules['trips'] } : sol.solUndo !== undefined ? { ...was, undo: n === 1 } : { ...was, hint: n === 1 };
-      this.choose({ sol: solRulesFor(g, rules) });
+      this.choose({ sol: solRulesFor(g, { ...solRulesFor(g, current.sol), ...sol }) });
       return;
     }
     const mjFull = t.closest<HTMLElement>('[data-mj-full]')?.dataset.mjFull;
