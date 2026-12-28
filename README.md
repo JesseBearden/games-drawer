@@ -77,6 +77,7 @@ certificate warning once (it's a self-signed development certificate).
 npm test            # rules, rooms, security, live server, deploy tool and AWS stack tests
 npm run typecheck   # everything
 npm run e2e         # build a release and play it in Chrome at computer and phone sizes
+npm run e2e:stress  # play browser tests over and over, slowly, before pushing them (e2e/README.md)
 npm run start       # build a release and run it in production mode on :8787
 npm run stats       # summarise logs/events-*.jsonl
 npm run -s admin-password   # make the admin page's password hash (see "Admin page" below)

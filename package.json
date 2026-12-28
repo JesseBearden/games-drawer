@@ -25,6 +25,7 @@
     "dev:https": "cross-env HTTPS=1 npm run dev",
     "release": "tsx scripts/release.ts",
     "e2e": "npm run release && playwright test",
+    "e2e:stress": "npm run release && tsx scripts/e2e-stress.ts",
     "infra": "npm run cdk -w infra --"
   },
   "devDependencies": {
