@@ -36,6 +36,17 @@ How the choice looks and works is in DESIGN.md (At the table).
   about 1 ms on average on a Mac laptop (4 or 5 times that on the server). `scripts/levels-sim.ts`
   prints it. The computers wait as long before moving at every level.
 
+  | ms a move, on average (99 moves in 100 are under) | Medium | Hard |
+  | --- | --- | --- |
+  | Hearts | 0.001 | 0.18 (1.2) |
+  | Spades | 0.001 | 0.1 (0.5) |
+  | Dominoes | 0.002 | 0.05 (0.2); Uncle Matt 0.75 (3.3) |
+  | Three Thirteen | 0.23 (1.6) | 0.42 (3.2) |
+  | Mahjong, points | 0.32 (1.2) | 0.48 (1.9) |
+  | Mahjong, no points | 0.23 (0.8) | 0.44 (1.9) |
+
+  Easy costs about what Medium does. River Game's and Tanks' levels only change a few numbers, so they cost the same.
+
 ## How often each level wins
 
 One of the first against a table of the second, whole games, from `npx tsx scripts/levels-sim.ts

@@ -66,7 +66,8 @@ test('a computer with room: the landing is 960 across, with the wide picture, an
 test('a game’s page on a computer: its name over two columns, the clip on the left, the table and Start in the right', async ({ page, isMobile }) => {
   test.skip(isMobile, 'computers');
   const errors = watchErrors(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // (Tall enough for the whole page: in a shorter window the strip is held over the end of it, below.)
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await openPage(page, 'hearts');
   const lobby = page.locator('#lobby-view');
   await expect(lobby).toHaveClass(/\bis-wide\b/);

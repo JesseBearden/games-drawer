@@ -206,6 +206,9 @@ export function moveFocus(scope: HTMLElement, dir: 'up' | 'down' | 'left' | 'rig
       best = el;
     }
   }
+  // A game's page longer than the window holds its Start strip at the bottom, over the page: it's
+  // the last thing on the page, but on screen it can be beside the button you're on, not under it.
+  if (!best && dir === 'down' && !current?.closest('.tb-go')) best = items.find((el) => el.closest('.tb-go')) ?? null;
   if (!best) return false;
   focusForPad(best);
   return true;
