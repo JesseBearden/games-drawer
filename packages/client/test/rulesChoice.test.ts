@@ -1,4 +1,4 @@
-/** Additional Rules (user, 2026-12-28): the fold's choices and the closed fold's line. (What the rules then say: gameRules.test.ts.) */
+/** Additional Settings (user, 2026-12-28): the fold's choices and the closed fold's line. (What the rules then say: gameRules.test.ts.) */
 import { describe, expect, it } from 'vitest';
 import { RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
 import { levelHtml } from '../src/levelChoice';
@@ -17,7 +17,7 @@ describe('what’s in the fold', () => {
     expect(headings(rulesChoiceHtml('spades', undefined, 4))).toEqual(['How long?', 'Bags', 'Nil']);
     expect(buttons(rulesChoiceHtml('spades', undefined, 4))).toEqual(['250 points', '[500 points]', '[10 cost 100]', 'No penalty', '[On]', 'Off']);
     expect(headings(rulesChoiceHtml('dominoes', undefined, 2))).toEqual(['How long?', 'When nothing fits', 'Passing your turn']);
-    expect(buttons(rulesChoiceHtml('dominoes', undefined, 2))).toEqual(['100 points', '150 points', '[250 points]', '[Draw a tile]', 'Pass', '[By itself]', 'Tap Pass']);
+    expect(buttons(rulesChoiceHtml('dominoes', undefined, 2))).toEqual(['100 points', '150 points', '[250 points]', '[Draw until you can play]', 'Draw 1', 'Pass', '[By itself]', 'Tap Pass']);
     expect(headings(rulesChoiceHtml('threethirteen', undefined, 4))).toEqual(['Jokers']);
     expect(buttons(rulesChoiceHtml('threethirteen', undefined, 4))).toEqual(['[With jokers]', 'No jokers']);
   });
@@ -54,12 +54,14 @@ describe('the closed fold’s line', () => {
   it('names what’s changed, in the order on the page', () => {
     expect(changedLine('hearts', { target: 50, passing: false, moon: 'self' }, 4)).toBe('Changed: 50 points, no passing, shooting the moon takes off 26.');
     expect(changedLine('spades', { nil: false, bags: false }, 4)).toBe('Changed: no penalty for bags, no Nil.');
-    expect(changedLine('dominoes', { target: 100, draw: false, tapPass: true }, 3)).toBe('Changed: 100 points, pass when nothing fits, tap Pass.');
+    expect(changedLine('dominoes', { target: 100, draw: 'none', tapPass: true }, 3)).toBe('Changed: 100 points, pass when nothing fits, tap Pass.');
     expect(changedLine('threethirteen', { jokers: false }, 2)).toBe('Changed: no jokers.');
   });
 
   it('leaves out drawing with 4 playing, where it changes nothing', () => {
-    expect(changedLine('dominoes', { draw: false }, 4)).toBe('');
+    expect(changedLine('dominoes', { draw: 'none' }, 4)).toBe('');
+    expect(changedLine('dominoes', { draw: 'one' }, 4)).toBe('');
+    expect(changedLine('dominoes', { draw: 'one' }, 2)).toBe('Changed: draw 1 when nothing fits.');
   });
 });
 

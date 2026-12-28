@@ -69,7 +69,7 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   white felt button the width of the page, standing up, with its name at the left and a ▾ at the
   right. Open, it lies down as one flat piece of white felt (laid, the large corner): its name and
   a ▴ on top, which you tap to close it, a score line cut in under them (`--cut-line`), then the
-  words. Folds start closed. A fold can hold choices too (Additional Rules, user, 2026-12-28): the
+  words. Folds start closed. A fold can hold choices too (Additional Settings, user, 2026-12-28): the
   page's usual buttons, standing on the flat felt, each under a heading the size How to play's are
   (Text, not the page's Subheading, so it doesn't outgrow the fold's own name: Claude's call).
 - **Pictures sit straight on the page, not in a box:** cut them out (a transparent image) rather
@@ -295,7 +295,7 @@ Use one word for each thing, everywhere.
 | End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14). In a solitaire game, which is saved: **Leave game**, "Leave your game?", "It’s saved on this device, so you can rejoin it any time." (Claude's call, 2026-12-28). "saved on this device" is how the save is named. | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
-| Additional Rules (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28) | House rules (the /rules page), Options, Settings, Advanced, More choices |
+| Additional Settings (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28; it was Additional Rules for its first morning) | Additional Rules, House rules (the /rules page), Options, Advanced, More choices |
 | "Changed: 50 points, no passing." (under that fold while it's closed, naming what isn't the usual; nothing when it all is: 2026-12-28, Claude's call) | Custom, Modified, a dot or a count |
 | At this table (the first part of How to play and Game Rules, only when a rule is changed, listing just what's different: "No Nil: the lowest bid is 1."; the rest of the text says the same; 2026-12-28) | Custom rules |
 | "Jesse chose Hearts to 50 points." / "…Spades without Nil." / "…Dominoes where you tap Pass yourself." (Messages, when one of those rules changes at a table; `ruleLines.ts`, 2026-12-28) | |
@@ -485,7 +485,7 @@ Solitaire on its card).
     hang there), its card (the clip, its one line and its players
     line; Tanks' card says Tank You for Being a Friend: user, 2026-12-06), **How to play** in a
     fold, the choices most people change (Spider's suits, Mahjong's type, River Game's length…),
-    **Additional Rules** in a fold of their own where a game has them (below), a cut, **Who's here**, and at the bottom a strip held up over the page with the game's name, a
+    **Additional Settings** in a fold of their own where a game has them (below), a cut, **Who's here**, and at the bottom a strip held up over the page with the game's name, a
     line, and the page's main button. On your own, the line says who'll play ("You and 3
     computers", "Just you") and the button is **Start Hearts**: the game starts with what you
     chose. With friends here, the page is yours alone while you look, and the strip has just the
@@ -582,12 +582,15 @@ Solitaire on its card).
     whoever presses Play, and Messages says so when it isn't Hard ("Jesse started Tanks with Easy
     computer players."). `levels.ts` has the rules, `levelChoice.ts` the words,
     `docs/design/computer-levels.md` how each level plays and how often it wins.
-  - **Additional Rules** (user, 2026-12-28, who chose the ten from `docs/design/optional-rules.md`
-    and the name): Hearts, Spades, Dominoes and Three Thirteen each have a few optional rules, in
+  - **Additional Settings** (user, 2026-12-28, who chose the ten from `docs/design/optional-rules.md`
+    and the name, first Additional Rules): Hearts, Spades, Dominoes and Three Thirteen each have a few optional rules, in
     one fold after the computers' level. How many play and how good the computers are stay in view
     outside it. Each is a heading, its buttons, and a line saying what the one picked means. One
     that makes no difference isn't asked (When nothing fits, in Dominoes with four playing: there's
-    nothing to draw). They're the table's, as the level is: anyone can change one once the game is
+    nothing to draw). When nothing fits has three answers: **Draw until you can play**, **Draw 1**
+    (one tile, and if that doesn't fit either, you pass: user, 2026-12-28) and **Pass**; on a phone
+    they take two rows, each with its words on one line. The fold sits as far under what's above it
+    as How to play does (user, 2026-12-28). They're the table's, as the level is: anyone can change one once the game is
     picked, that starts the countdown again, Messages says who did, and the table keeps each game's
     for the next time. **Nobody's game changes unless they choose:** every rule starts as it always
     was. **Closed, the fold says what's changed** in a line under it ("Changed: 50 points, no
@@ -598,7 +601,7 @@ Solitaire on its card).
   - **The rules text is always this game's own** (user, 2026-12-28: "update the game rules so they
     real time match what is in the game"): How to play changes as the choices on the page do, and
     Game Rules goes by the game being played (while you watch someone's solitaire, by theirs). In
-    every game with choices, not only Additional Rules: Mahjong's type, River Game's players,
+    every game with choices, not only Additional Settings: Mahjong's type, River Game's players,
     minutes and computers, Spider's suits, and a solitaire game's pile, Undo and Hint. So the text
     never says what another choice would have done, or "picked before you start". `gameRules.ts`.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
@@ -1077,7 +1080,7 @@ game's file, and so does anything where a game departs from these rules on purpo
     file](docs/design/three-thirteen.md).
   - **Dominoes** (2026-11-30): the middle is the board, which takes the spare height too (it's
     felt, so a taller table just gives the tiles more room); under it, only when there's news,
-    the line and Draw a tile, or Pass in the same place when the table taps it (Additional Rules).
+    the line and Draw a tile, or Pass in the same place when the table taps it (Additional Settings).
     A tag says the player's points and tiles ("120 pts · 7 tiles"),
     yours only your points. Ends add up to is a chip 136 px wide, with the boneyard on a second
     line when there is one to draw from: held upright, phone or tablet, at the foot of the middle over your

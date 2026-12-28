@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, isFlower, MahjongHand, mjComputerClaim, mjComputerTurn, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, DOMINOES_USUAL, HEARTS_USUAL, SPADES_USUAL, THREE_THIRTEEN_USUAL, type Card, type DominoesSkill, type MjClaim, type TrickCard, type TTCard } from '../src';
+import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, isFlower, MahjongHand, mjComputerClaim, mjComputerTurn, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, DOMINOES_USUAL, HEARTS_USUAL, SPADES_USUAL, THREE_THIRTEEN_USUAL, type Card, type DominoesRules, type DominoesSkill, type MjClaim, type TrickCard, type TTCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -132,7 +132,7 @@ describe('Spades’ computers choose from what their seat can see', () => {
 
 describe('Dominoes’ computers choose from what their seat can see, Uncle Matt too', () => {
   for (const skill of [...COMPUTER_LEVELS, 'uncle'] as DominoesSkill[]) {
-    for (const rules of [DOMINOES_USUAL, { target: 100, draw: false, tapPass: true }]) it(`${skill}${rules === DOMINOES_USUAL ? '' : OTHER}`, () => {
+    for (const rules of [DOMINOES_USUAL, { target: 100, draw: 'none', tapPass: true }, { ...DOMINOES_USUAL, draw: 'one' }] as DominoesRules[]) it(`${skill}${rules === DOMINOES_USUAL ? '' : rules.draw === 'one' ? ', drawing one' : OTHER}`, () => {
       let swapped = 0;
       for (let seed = 1; seed <= 24; seed++) {
         const rng = new Rng(seed);

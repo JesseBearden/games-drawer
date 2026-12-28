@@ -1,5 +1,5 @@
 /**
- * Additional Rules (user, 2026-12-28): the optional rules of Hearts, Spades, Dominoes and Three
+ * Additional Settings (user, 2026-12-28): the optional rules of Hearts, Spades, Dominoes and Three
  * Thirteen, in a fold on the game's page (DESIGN.md, At the table; docs/design/optional-rules.md).
  */
 import type { Page } from '@playwright/test';
@@ -7,7 +7,7 @@ import { expect, test } from './fixtures';
 import { createTable, joinByInvite, newPlayer, notNow, openChat, openPage, pickGame, ready, start, tapBar, watchErrors } from './helpers';
 
 const lobby = (page: Page) => page.locator('#lobby-view');
-const fold = (page: Page) => lobby(page).getByRole('button', { name: 'Additional Rules' });
+const fold = (page: Page) => lobby(page).getByRole('button', { name: 'Additional Settings' });
 /** One rule's buttons, once the fold is open. */
 const rule = (page: Page, name: string) => lobby(page).getByRole('radiogroup', { name, exact: true });
 /** The line under the closed fold: what's been changed. */
@@ -134,6 +134,46 @@ test('Dominoes: with nothing that fits, a Pass button waits for you, and nobody 
   expect(await page.locator('.ct-hand .dm-mine').count()).toBe(held);
 });
 
+test('Dominoes: Draw 1 gives you one tile, and if it doesn’t fit your turn is over', async ({ page }) => {
+  // (User, 2026-12-28.)
+  await openPage(page, 'dominoes');
+  await lobby(page).getByRole('radiogroup', { name: 'How many players' }).getByRole('radio', { name: '2' }).click();
+  await fold(page).click();
+  await expect(rule(page, 'When nothing fits').getByRole('radio')).toHaveText(['Draw until you can play', 'Draw 1', 'Pass']);
+  await pick(page, 'When nothing fits', 'Draw 1');
+  await pick(page, 'Passing your turn', 'Tap Pass');
+  await fold(page).click();
+  await expect(changed(page)).toHaveText('Changed: draw 1 when nothing fits, tap Pass.');
+  await start(page, 'dominoes');
+  await expect(page.locator('.dm-ends')).toContainText('Boneyard: 14');
+  const button = page.locator('.dm-draw:visible');
+  const legal = page.locator('.ct-hand.my-turn .dm-mine.legal');
+  const spot = page.locator('.dm-ghost').first();
+  const tiles = page.locator('.ct-hand .dm-mine');
+  const again = page.getByRole('button', { name: /^Ready for hand/ });
+  // Play what fits, and draw when nothing does, until a tile drawn doesn't fit either.
+  let drew = 0;
+  await expect(async () => {
+    if (await again.isVisible()) await again.click({ timeout: 1000 });
+    const says = (await button.isVisible()) ? await button.textContent() : '';
+    if (says?.startsWith('Draw a tile')) {
+      const had = await tiles.count();
+      await button.click({ timeout: 1000 });
+      await expect(tiles).toHaveCount(had + 1, { timeout: 2000 });
+      drew++;
+      // One is all you get: play it, or pass.
+      await expect(page.locator('.dm-draw:visible', { hasText: 'Draw a tile' })).toHaveCount(0, { timeout: 1000 });
+    } else if (!says && (await legal.count())) {
+      if (!(await spot.isVisible())) await legal.first().click({ timeout: 1000 });
+      await spot.click({ timeout: 1000 });
+    }
+    await expect(button).toHaveText('Pass', { timeout: 500 });
+    expect(drew).toBeGreaterThan(0);
+  }).toPass({ timeout: 80_000, intervals: [100] });
+  await button.click();
+  await expect(button).toBeHidden();
+});
+
 test('Three Thirteen: no jokers reaches the game', async ({ page }) => {
   await openPage(page, 'threethirteen');
   await fold(page).click();
@@ -148,6 +188,13 @@ test('the usual rules: nothing says anything is changed, and the open fold fits'
     await openPage(page, game);
     await expect(fold(page)).toBeVisible();
     await expect(changed(page)).toHaveCount(0);
+    // The fold is as far under what's over it as How to play is (user, 2026-12-28): the game's line,
+    // or on a phone the card that's in.
+    const over = await lobby(page).evaluate((el) => {
+      const gap = (key: string, above: Element) => el.querySelector(`[data-key="${key}"]`)!.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+      return { play: gap('folds', el.querySelector('[data-key="folds"]')!.previousElementSibling!), more: gap('more', el.querySelector('[data-key="players-sec"] > :last-child')!) };
+    });
+    expect(Math.abs(over.more - over.play), `${game}: ${JSON.stringify(over)}`).toBeLessThan(1.5);
     await fold(page).click();
     for (const b of await lobby(page).locator('[data-rule]').all()) {
       const box = (await b.boundingBox())!;

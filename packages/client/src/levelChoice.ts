@@ -45,7 +45,7 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
   },
 };
 
-/** Spades' line leaves out nil with Nil off, and bags when they cost nothing (Additional Rules). */
+/** Spades' line leaves out nil with Nil off, and bags when they cost nothing (Additional Settings). */
 function spadesAbout(level: ComputerLevel, rules: TableRules | undefined): string {
   const { nil, bags } = rulesFor('spades', rules);
   if (nil && bags) return ABOUT.spades![level];

@@ -738,7 +738,7 @@ interface Shown {
   players: number;
   /** How good the computers are (left out: the game's default). */
   level?: ComputerLevel;
-  /** The rules under Additional Rules, in a game that has some (rulesFor fills in the usual ones). */
+  /** The rules under Additional Settings, in a game that has some (rulesFor fills in the usual ones). */
   rules?: TableRules;
   mahjong: MjRules;
   river: number;
@@ -1247,7 +1247,8 @@ export class LobbyView implements View {
     if (isSolVariant(game)) return this.solHtml(game, c);
     const count = choosesPlayers(game) ? this.playersHtml(game, c, people) : '';
     const level = this.levelHtml(game, c, people);
-    return (count || level ? `<section class="tb-mj" data-key="players-sec">${count}${level}</section>` : '') + this.moreRulesHtml(game, c, people);
+    // (tb-over-fold: the fold sits as far under the last line as How to play's does under the game's.)
+    return (count || level ? `<section class="tb-mj${isRuledGame(game) ? ' tb-over-fold' : ''}" data-key="players-sec">${count}${level}</section>` : '') + this.moreRulesHtml(game, c, people);
   }
 
   /** How many will play: what the table picked, or everyone here if that's more. */
@@ -1263,13 +1264,13 @@ export class LobbyView implements View {
     return rulesSheet(game, { players, rules: c.rules, mahjong: c.mahjong, minutes: c.river, level, suits: c.spider, sol: c.sol });
   }
 
-  /** Additional Rules (rulesChoice.ts): a fold, and while it's closed, what's been changed from the usual. */
+  /** Additional Settings (rulesChoice.ts): a fold, and while it's closed, what's been changed from the usual. */
   private moreRulesHtml(game: GameId, c: Shown, people: number) {
     if (!isRuledGame(game)) return '';
     const players = this.playersIn(game, c, people);
     const open = this.open.has(`${game}:more`);
     const changed = open ? '' : changedLine(game, c.rules, players);
-    return `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Rules', rulesChoiceHtml(game, c.rules, players), open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
+    return `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Settings', rulesChoiceHtml(game, c.rules, players), open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
   }
 
   /** How good the computers are (levelChoice.ts), when there are some past the `people` here. */

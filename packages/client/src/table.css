@@ -1896,7 +1896,7 @@
   padding-left: 1.25em;
 }
 
-/* Additional Rules (user, 2026-12-28): each choice as the page's others are, its heading the size
+/* Additional Settings (user, 2026-12-28): each choice as the page's others are, its heading the size
    How to play's are, so it doesn't outgrow the fold's own name. */
 .lobby-paper .tb-more .pc-h3 {
   margin: 0;
@@ -1905,6 +1905,16 @@
 .lobby-paper .tb-more .tb-sub {
   text-wrap: pretty;
 }
+/* Long words among them (Dominoes' Draw until you can play): a second row rather than "Draw" over "1". */
+.lobby-paper .tb-rows {
+  flex-wrap: wrap;
+}
+.lobby-paper .tb-rows .pc-btn {
+  white-space: nowrap;
+}
+/* The last line over it, and the last one in it: no space of its own, so the fold is as far from
+   the words above as How to play is (user, 2026-12-28). */
+.lobby-paper .tb-over-fold > :last-child,
 .lobby-paper .tb-more .tb-mj > :last-child {
   margin-bottom: 0;
 }

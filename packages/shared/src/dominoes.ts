@@ -16,7 +16,7 @@
  * - Play your last tile and you score everyone else's leftover pips, rounded to the nearest 5.
  *   If nobody can play (blocked), the lowest hand scores the others' pips the same way.
  * - First to `target` wins, even in the middle of a hand.
- * The table can change how long it is, and pass instead of drawing (tableRules.ts).
+ * The table can change how long it is, and draw just one tile or none before passing (tableRules.ts).
  */
 import { DOMINOES_USUAL, type DominoesRules } from './tableRules';
 
@@ -266,7 +266,10 @@ export class DominoesRound {
   phase: 'playing' | 'done' = 'playing';
   /** The tile that must open the hand (first hand only). */
   mustLead: TileId | null;
+  /** Passes since anyone last played or drew: once it's everyone, nobody can. */
   passesInRow = 0;
+  /** Whoever's turn it is has drawn this turn (drawing one, that's all they get). */
+  private drew = false;
   lastPlay: { seat: number; tile: TileId; arm: string; points: number } | null = null;
   result: DominoesHandResult | null = null;
   /** Everything done this hand, in order (someone who draws or passes had nothing that fitted). */
@@ -313,9 +316,10 @@ export class DominoesRound {
     return this.mustLead ? all.filter((m) => m.tile === this.mustLead) : all;
   }
 
-  /** How many tiles are left to draw: none where the table passes instead. */
+  /** How many more tiles whoever's turn it is could draw: none where the table passes instead. */
   get drawable() {
-    return this.rules.draw ? this.boneyard.length : 0;
+    const { draw } = this.rules;
+    return draw === 'none' || (draw === 'one' && this.drew) ? 0 : draw === 'one' ? Math.min(1, this.boneyard.length) : this.boneyard.length;
   }
 
   /** Nothing fits, but there's something to draw. */
@@ -337,6 +341,7 @@ export class DominoesRound {
     this.hands[seat] = this.hands[seat].filter((t) => t !== tile);
     this.mustLead = null;
     this.passesInRow = 0;
+    this.drew = false;
     const points = pointsFor(endCount(this.layout));
     this.lastPlay = { seat, tile, arm, points };
     if (this.hands[seat].length === 0) this.finish(seat, false);
@@ -360,6 +365,10 @@ export class DominoesRound {
     const tile = this.boneyard.pop()!;
     this.seen.push({ seat, did: 'draw', ends: this.needed() });
     this.hands[seat].push(tile);
+    this.drew = true;
+    // (Drawing one, someone can pass with tiles still to come: the hand isn't stuck until a whole
+    // round goes by with nobody drawing either.)
+    this.passesInRow = 0;
     return tile;
   }
 
@@ -368,6 +377,7 @@ export class DominoesRound {
     if (!this.mustPass(seat)) return false;
     this.seen.push({ seat, did: 'pass', ends: this.needed() });
     this.passesInRow++;
+    this.drew = false;
     if (this.passesInRow >= this.players) {
       // (Only the players: a seat that isn't playing has no tiles, which isn't a low hand.)
       const pips = this.pipsLeft();

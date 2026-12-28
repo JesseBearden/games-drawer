@@ -74,7 +74,7 @@ export function seatLine(s: Pick<DominoesSeatView, 'score' | 'tiles'>, mine: boo
 }
 
 /** A game for fewer than four has a boneyard to draw from (all 28 tiles are dealt to four), unless the table passes instead. */
-export const hasBoneyard = (v: Pick<DominoesView, 'seats' | 'rules'>) => v.rules.draw && v.seats.filter((s) => s.playing).length < 4;
+export const hasBoneyard = (v: Pick<DominoesView, 'seats' | 'rules'>) => v.rules.draw !== 'none' && v.seats.filter((s) => s.playing).length < 4;
 
 /**
  * The Ends add up to chip (safe HTML): what the open ends add up to, and, in a game with a
@@ -90,7 +90,7 @@ export function endsChipHtml(v: Pick<DominoesView, 'phase' | 'count' | 'boneyard
 /** The Draw button, with how many are left to draw. */
 export const drawLabel = (boneyard: number) => `Draw a tile (${boneyard} left)`;
 
-/** Whether the table is waiting for you to tap Pass (Additional Rules: Tap Pass). */
+/** Whether the table is waiting for you to tap Pass (Additional Settings: Tap Pass). */
 const tapsPass = (v: DominoesView) => v.rules.tapPass && v.mustPass;
 
 /**

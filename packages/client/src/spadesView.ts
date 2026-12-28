@@ -73,7 +73,7 @@ export function handResultHtml(r: TeamHandResult, name: (seat: number) => string
 /** The bar's cells (cardTable.ts TableParts.bar): Us, then Them, each said aloud when it changes. */
 const BAR_CELLS = '<div class="ct-cell ct-us" aria-live="polite"></div><div class="ct-cell ct-them" aria-live="polite"></div>';
 
-/** The bid buttons: Nil, then 1 to 13. With Nil off (Additional Rules), just the 13. */
+/** The bid buttons: Nil, then 1 to 13. With Nil off (Additional Settings), just the 13. */
 export function bidButtonsHtml(disabled: boolean, nil = true): string {
   let html = '';
   for (let n = nil ? 0 : 1; n <= 13; n++) {

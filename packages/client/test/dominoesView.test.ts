@@ -57,7 +57,8 @@ describe('what Dominoes says on its table', () => {
   });
 
   it('has none when the table passes instead of drawing, and doesn’t count its tiles', () => {
-    const two = view({ seats: [seat('Dot'), seat('A', { playing: false }), seat('Sam'), seat('B', { playing: false })], boneyard: 14, rules: { ...DOMINOES_USUAL, draw: false } });
+    const two = view({ seats: [seat('Dot'), seat('A', { playing: false }), seat('Sam'), seat('B', { playing: false })], boneyard: 14, rules: { ...DOMINOES_USUAL, draw: 'none' } });
+    expect(hasBoneyard({ ...two, rules: { ...DOMINOES_USUAL, draw: 'one' } })).toBe(true);
     expect(hasBoneyard(two)).toBe(false);
     expect(words(endsChipHtml(two))).toBe('Ends add up to 15');
   });

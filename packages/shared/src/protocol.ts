@@ -85,7 +85,7 @@ export const isDeviceKind = (v: unknown): v is DeviceKind => (DEVICE_KINDS as re
 /**
  * A game page's choices, as they were when Start (or Play <game> with everyone) was pressed: how
  * many play (games in CHOOSE_PLAYERS), how good the computers are (`level`, games in LEVEL_GAMES),
- * the rules under Additional Rules (`rules`, tableRules.ts: the ones left out are the usual),
+ * the rules under Additional Settings (`rules`, tableRules.ts: the ones left out are the usual),
  * Mahjong's type, River Game's minutes, Spider's suits, the solitaire games' optional rules
  * (`sol`), Jigsaw's puzzle. Each is left out when the game doesn't have it.
  * (The solitaire games' are your own, even at a table: `spider` and `sol` stay on the page, and the
@@ -273,7 +273,7 @@ export type ClientMessage =
   | { t: 'players'; n: number }
   /** At the table: how good the computers are, for games that have them (levels.ts). */
   | { t: 'level'; level: ComputerLevel }
-  /** At the table: one of the picked game's rules under Additional Rules (tableRules.ts). */
+  /** At the table: one of the picked game's rules under Additional Settings (tableRules.ts). */
   | { t: 'rule'; game: RuledGame; rule: string; value: RuleValue }
   /** At the table, for Mahjong: play with points or not, and (with points) one round or all four. */
   | { t: 'mj-rules'; points: boolean; full: boolean; learning?: boolean }
@@ -559,7 +559,7 @@ export interface TableSetup {
   players: number;
   /** How good the computers are (only while a game that has them is picked: levels.ts). */
   level?: ComputerLevel;
-  /** Its rules under Additional Rules (only while a game that has some is picked: tableRules.ts). */
+  /** Its rules under Additional Settings (only while a game that has some is picked: tableRules.ts). */
   rules?: TableRules;
   /** Mahjong's choices: points or not, and with points, one round or a full game. */
   mahjong: MjRules;

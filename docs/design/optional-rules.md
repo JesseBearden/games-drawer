@@ -1,7 +1,7 @@
 # Optional rules
 
 Proposals from 2026-12-15, for the user to pick from. **On 2026-12-28 the user picked ten, and they're
-built**, in a fold called **Additional Rules** (the user's name for it) on each game's page:
+built**, in a fold called **Additional Settings** (the user's name for it, first Additional Rules) on each game's page:
 
 | Game | Rule | Choices (today's rule, the default, in bold) |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ built**, in a fold called **Additional Rules** (the user's name for it) on each 
 | Spades | Bags | **10 cost 100** / No penalty |
 | Spades | Nil | **On** / Off |
 | Dominoes | How long? | 100 points / 150 points / **250 points** |
-| Dominoes | When nothing fits (2 or 3 players) | **Draw a tile** / Pass |
+| Dominoes | When nothing fits (2 or 3 players) | **Draw until you can play** / Draw 1 / Pass (Draw 1 was added later that day: user) |
 | Dominoes | Passing your turn | **By itself** / Tap Pass |
 | Three Thirteen | Jokers | **With jokers** / No jokers |
 
@@ -32,7 +32,7 @@ Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are bein
   this way: it only shows with 2 or more players.
 - **A page with more than two choices gets long on a phone.** Suggestion: show the most-changed choice
   openly and put the rest in a closed fold, like How to play. **Decided** (user, 2026-12-28): all ten go in
-  one closed fold, **Additional Rules**. How many players and how good the computers are stay outside it. A
+  one closed fold, **Additional Settings**. How many players and how good the computers are stay outside it. A
   line under the closed fold says what's been changed (DESIGN.md, At the table).
 - **Never call them "House rules".** That is the name of the /rules page about behaving at the table.
 
@@ -271,11 +271,15 @@ Bigger sets were set aside by the user on 2026-12-06.
 
 ### When nothing fits
 - **Built** (user, 2026-12-28).
-- **Choices:** Draw a tile / Pass
+- **Choices:** Draw until you can play / Draw 1 / Pass (the user added Draw 1, and its words, later the same
+  day; the first was "Draw a tile")
 - **Line:**
-  - Draw a tile: "Draw from the boneyard until something fits."
+  - Draw until you can play: "Draw from the boneyard until something fits."
+  - Draw 1: "Draw one tile. If that doesn't fit either, you pass."
   - Pass: "Pass your turn. The tiles left over stay out of play."
-- **Default:** Draw a tile.
+- **Default:** Draw until you can play.
+- **Draw 1, when a hand is stuck:** only once a whole round goes by with nobody playing or drawing, so never
+  with tiles still in the boneyard.
 - **Shows:** only with 2 or 3 players. With 4, every tile is dealt.
 - **For:** the classic Draw vs Block argument. Hands go faster.
 - **Effort:** Small.
@@ -292,7 +296,7 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
   second (`PASS_MS`), with the knock on the table and "Nothing fits: you pass".
 - **Choices:** By itself / Tap Pass
 - **Line:**
-  - By itself: "When nothing fits and there's nothing to draw, your turn passes by itself."
+  - By itself: "When you can't play or draw, your turn passes by itself."
   - Tap Pass: "A Pass button shows where Draw a tile goes, and the table waits for you."
 - **Default:** By itself (today's rule).
 - **Shows:** always. With 4 players, passing comes up most, because every tile is dealt and there's no

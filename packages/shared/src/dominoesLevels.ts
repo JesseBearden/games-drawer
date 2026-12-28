@@ -143,7 +143,9 @@ function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active
   ends.set(from.ends);
   let spinner = from.spinner;
   let empty = from.empty;
-  let left = rules.draw ? pile.length : 0;
+  let left = rules.draw === 'none' ? 0 : pile.length;
+  const one = rules.draw === 'one';
+  let drew = false;
   let passes = 0;
   let turn = active.indexOf(seat);
   let t = tile;
@@ -165,10 +167,13 @@ function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active
         }
       }
       if (t < 0) {
-        if (left) {
+        if (left && !(one && drew)) {
           hands[p] |= 1 << pile[--left];
+          drew = true;
+          passes = 0;
           continue;
         }
+        drew = false;
         if (++passes >= active.length) break;
         turn = (turn + 1) % active.length;
         continue;
@@ -176,6 +181,7 @@ function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active
     }
     // Play it.
     passes = 0;
+    drew = false;
     if (empty) {
       empty = false;
       if (DOUBLE[t]) spinner = LOW[t];

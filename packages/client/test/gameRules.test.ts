@@ -1,7 +1,7 @@
 /**
  * How to play and Game Rules say what's true of the game as it's set up (user, 2026-12-28: "update
  * the game rules so they real time match what is in the game"), with "At this table" first where
- * Additional Rules have been changed.
+ * Additional Settings have been changed.
  */
 import { describe, expect, it } from 'vitest';
 import { COMPUTER_LEVELS, GAMES, RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
@@ -32,7 +32,7 @@ describe('At this table', () => {
   });
 
   it('leaves out drawing with 4 playing Dominoes, where it changes nothing', () => {
-    expect(rulesSheet('dominoes', { rules: { draw: false }, players: 4 })).toBe(rulesSheet('dominoes', { players: 4 }));
+    expect(rulesSheet('dominoes', { rules: { draw: 'none' }, players: 4 })).toBe(rulesSheet('dominoes', { players: 4 }));
   });
 });
 
@@ -66,10 +66,14 @@ describe('the rest agrees with it', () => {
     expect(says('dominoes', { players: 2 })).toContain('Draw from the boneyard until something does. If it’s empty, your turn passes by itself.');
     expect(says('dominoes', { players: 4 })).toContain('Your turn passes by itself. With four players every tile is dealt');
     expect(says('dominoes', { players: 4 })).not.toContain('boneyard');
-    const { rest } = split(rulesSheet('dominoes', { rules: { target: 100, draw: false, tapPass: true }, players: 3 }));
+    const { rest } = split(rulesSheet('dominoes', { rules: { target: 100, draw: 'none', tapPass: true }, players: 3 }));
     expect(words(rest)).toContain('First to 100 wins.');
     expect(words(rest)).toContain('Nothing fits? Tap Pass. Nobody draws');
     expect(rest).not.toMatch(/250|boneyard|by itself/);
+    const one = split(rulesSheet('dominoes', { rules: { draw: 'one' }, players: 2 }));
+    expect(words(one.table)).toContain('When nothing fits, you draw just 1 tile. If that doesn’t fit either, you pass.');
+    expect(words(one.rest)).toContain('Draw one tile from the boneyard. If that doesn’t fit either, or the boneyard’s empty, your turn passes by itself.');
+    expect(words(one.rest)).not.toContain('until something does');
   });
 
   it('Three Thirteen', () => {

@@ -121,7 +121,7 @@ describe('the default level plays as the computers did before there was a choice
 });
 
 /**
- * The same for the rules under Additional Rules (user, 2026-12-28): the usual ones, which every
+ * The same for the rules under Additional Settings (user, 2026-12-28): the usual ones, which every
  * table starts with, are how each game played before there was a choice, at every level. These
  * prints were taken at 979ce83, the last commit before the rules.
  */

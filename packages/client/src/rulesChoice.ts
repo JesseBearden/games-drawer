@@ -1,7 +1,7 @@
 import { changedRules, RULE_CHOICES, ruleMatters, rulesFor, type RuledGame, type RuleValue, type TableRules } from '@tank/shared';
 
 /**
- * Additional Rules on a game's page (user, 2026-12-28): the optional rules of Hearts, Spades,
+ * Additional Settings on a game's page (user, 2026-12-28): the optional rules of Hearts, Spades,
  * Dominoes and Three Thirteen (shared tableRules.ts), each a heading, its buttons and a line saying
  * what the one picked means, all in one fold that starts closed. Anyone can change them. Closed, a
  * line under it names what's been changed from the usual, so a friend who didn't change it sees it too.
@@ -11,6 +11,8 @@ interface Ask {
   ask: string;
   /** A button's words. */
   label: (v: RuleValue) => string;
+  /** Its buttons go onto a second row where they don't fit (a phone), each with its words on one line. */
+  rows?: true;
   /** The line under the buttons. */
   about: (v: RuleValue) => string;
   /** How the closed fold's line names it, once it isn't the usual ("Changed: 50 points, no passing."). */
@@ -54,14 +56,15 @@ const ASKS: Record<RuledGame, Record<string, Ask>> = {
     target: { ask: 'How long?', label: points, about: (v) => `First to ${v} wins, even in the middle of a hand.`, short: points },
     draw: {
       ask: 'When nothing fits',
-      label: (v) => (v ? 'Draw a tile' : 'Pass'),
-      about: (v) => (v ? 'Draw from the boneyard until something fits.' : 'Pass your turn. The tiles left over stay out of play.'),
-      short: () => 'pass when nothing fits',
+      rows: true,
+      label: (v) => (v === 'until' ? 'Draw until you can play' : v === 'one' ? 'Draw 1' : 'Pass'),
+      about: (v) => (v === 'until' ? 'Draw from the boneyard until something fits.' : v === 'one' ? 'Draw one tile. If that doesn’t fit either, you pass.' : 'Pass your turn. The tiles left over stay out of play.'),
+      short: (v) => (v === 'one' ? 'draw 1 when nothing fits' : 'pass when nothing fits'),
     },
     tapPass: {
       ask: 'Passing your turn',
       label: (v) => (v ? 'Tap Pass' : 'By itself'),
-      about: (v) => (v ? 'A Pass button shows when you can’t play, and the table waits for you to tap it.' : 'When nothing fits and there’s nothing to draw, your turn passes by itself.'),
+      about: (v) => (v ? 'A Pass button shows when you can’t play, and the table waits for you to tap it.' : 'When you can’t play or draw, your turn passes by itself.'),
       short: () => 'tap Pass',
     },
   },
@@ -88,8 +91,8 @@ export function rulesChoiceHtml(game: RuledGame, picked: TableRules | undefined,
   let body = '';
   for (const [rule, values] of Object.entries(RULE_CHOICES[game]) as [string, readonly RuleValue[]][]) {
     if (!ruleMatters(game, rule, players)) continue;
-    const { ask, label, about } = ASKS[game][rule];
-    body += `<h2 class="pc-h3">${ask}</h2><div class="tb-count" role="radiogroup" aria-label="${ask}">`;
+    const { ask, label, about, rows } = ASKS[game][rule];
+    body += `<h2 class="pc-h3">${ask}</h2><div class="tb-count${rows ? ' tb-rows' : ''}" role="radiogroup" aria-label="${ask}">`;
     for (const v of values) {
       const on = v === rules[rule];
       body += `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" data-rule="${rule}" data-value="${v}" role="radio" aria-checked="${on}" type="button">${label(v)}</button>`;

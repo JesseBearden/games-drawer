@@ -35,13 +35,14 @@ import {
   ttDeck,
   ttNotSeen,
   type Card,
+  type DominoesRules,
   type DominoesSkill,
   type HeartsRules,
   type SpadesRules,
 } from '../src';
 import { dominoesGame, heartsGame, heartsHand, spadesGame, spadesHand, ttRound } from './levelGames';
 
-/** The optional rules under Additional Rules (user, 2026-12-28): each does what it says, and the computers play by it. */
+/** The optional rules under Additional Settings (user, 2026-12-28): each does what it says, and the computers play by it. */
 const SLOW = 60_000;
 const NO_NIL: SpadesRules = { ...SPADES_USUAL, nil: false };
 const FREE_BAGS: SpadesRules = { ...SPADES_USUAL, bags: false };
@@ -50,7 +51,7 @@ describe('the choices', () => {
   it('start as the rules each game had before there was a choice', () => {
     expect(rulesFor('hearts')).toEqual({ target: 100, passing: true, moon: 'others' });
     expect(rulesFor('spades')).toEqual({ target: 500, bags: true, nil: true });
-    expect(rulesFor('dominoes')).toEqual({ target: 250, draw: true, tapPass: false });
+    expect(rulesFor('dominoes')).toEqual({ target: 250, draw: 'until', tapPass: false });
     expect(rulesFor('threethirteen')).toEqual({ jokers: true });
     for (const g of RULED_GAMES) expect(changedRules(g, rulesFor(g), 2)).toEqual([]);
   });
@@ -79,9 +80,12 @@ describe('the choices', () => {
 
   it('say which aren’t the usual ones; drawing makes no difference with four playing Dominoes', () => {
     expect(changedRules('hearts', { moon: 'self', target: 50 }, 4)).toEqual(['target', 'moon']);
-    const pass = { draw: false, tapPass: true };
+    const pass = { draw: 'none', tapPass: true };
     expect(changedRules('dominoes', pass, 3)).toEqual(['draw', 'tapPass']);
     expect(changedRules('dominoes', pass, 4)).toEqual(['tapPass']);
+    expect(changedRules('dominoes', { draw: 'one' }, 2)).toEqual(['draw']);
+    // (What it was before there were three: not one of them, so it's the usual.)
+    expect(rulesFor('dominoes', { draw: true }).draw).toBe('until');
   });
 
   it('come with a game’s other choices, or one at a time, and only as what they can be', () => {
@@ -208,7 +212,77 @@ describe('Spades', () => {
 });
 
 describe('Dominoes', () => {
-  const PASS = { ...DOMINOES_USUAL, draw: false };
+  const PASS: DominoesRules = { ...DOMINOES_USUAL, draw: 'none' };
+  const ONE: DominoesRules = { ...DOMINOES_USUAL, draw: 'one' };
+
+  it('Draw 1: one tile a turn, and if that doesn’t fit either, you pass', () => {
+    // (Tiles come off the end of the boneyard.)
+    const dealt = { hands: [['6-6', '0-1'], ['2-3', '4-4'], [], []], boneyard: ['5-5', '1-3'] };
+    const r = new DominoesRound(dealt, { rules: ONE });
+    r.play(0, '6-6', 'e');
+    expect(r.mustDraw(1)).toBe(true);
+    expect(r.pass(1)).toBe(false);
+    expect(r.draw(1)).toBe('1-3');
+    // The boneyard isn't empty, but that was their one.
+    expect(r.boneyard).toEqual(['5-5']);
+    expect(r.mustDraw(1)).toBe(false);
+    expect(r.draw(1)).toBeNull();
+    expect(r.mustPass(1)).toBe(true);
+    expect(r.pass(1)).toBe(true);
+    // The next player gets one of their own, and the hand goes on while anyone still draws.
+    expect(r.draw(0)).toBe('5-5');
+    expect(r.pass(0)).toBe(true);
+    expect(r.phase).toBe('playing');
+    // Nothing left to draw, and nobody can play: the lowest hand takes the other's pips.
+    expect(r.mustDraw(1)).toBe(false);
+    expect(r.pass(1)).toBe(true);
+    expect(r.result).toEqual({ winner: 0, blocked: true, points: roundToFive(17), pips: [11, 17, 0, 0] });
+  });
+
+  it('Draw 1: a tile that fits is played, and the next turn can draw again', () => {
+    const r = new DominoesRound({ hands: [['6-6', '0-1'], ['2-3', '4-4'], [], []], boneyard: ['5-5', '2-5', '2-6'] }, { rules: ONE });
+    r.play(0, '6-6', 'e');
+    expect(r.draw(1)).toBe('2-6');
+    expect(r.mustPass(1)).toBe(false);
+    expect(r.moves(1).every((m) => m.tile === '2-6')).toBe(true);
+    expect(r.play(1, '2-6', r.moves(1)[0].arm)).not.toBeNull();
+    expect(r.draw(0)).toBe('2-5');
+    expect(r.play(0, '2-5', r.moves(0).find((m) => m.tile === '2-5')!.arm)).not.toBeNull();
+    expect(r.turn).toBe(1);
+  });
+
+  it('Draw 1: whole hands never draw twice in a turn or stop with tiles still to draw, and what Hard works out is so', () => {
+    let blocked = 0;
+    for (const players of [2, 3]) {
+      const rng = new Rng(players);
+      let drewAndPassed = 0;
+      for (let g = 0; g < 60; g++) {
+        const r = new DominoesRound(dealDominoes((n) => rng.int(0, n - 1), players), { rules: ONE });
+        while (r.phase === 'playing') {
+          const s = r.turn;
+          const last = r.seen.at(-1);
+          if (last?.did !== 'draw') dominoesCantHave(r).forEach((none, seat) => none.forEach((yes, pip) => yes && expect(r.hands[seat].some((t) => t.includes(String(pip)))).toBe(false)));
+          if (r.mustDraw(s)) {
+            expect(last?.did === 'draw' && last.seat === s).toBe(false);
+            r.draw(s);
+          } else if (r.mustPass(s)) {
+            if (last?.did === 'draw') drewAndPassed++;
+            r.pass(s);
+          } else {
+            const m = dominoesComputerMove(r, s, g % 2 ? 'hard' : 'medium', [0, 0, 0, 0], () => rng.next())!;
+            expect(r.play(s, m.tile, m.arm)).not.toBeNull();
+          }
+        }
+        if (r.result!.blocked) {
+          blocked++;
+          expect(r.boneyard).toEqual([]);
+        }
+      }
+      expect(drewAndPassed).toBeGreaterThan(30);
+    }
+    // (Rare with two: between them they hold nearly everything by then.)
+    expect(blocked).toBeGreaterThan(0);
+  });
 
   it('Pass: nothing fits, so you pass, and the tiles left over stay out of play', () => {
     const dealt = { hands: [['6-6', '0-1'], ['2-3', '4-4'], [], []], boneyard: ['5-6', '1-3'] };
@@ -263,11 +337,11 @@ describe('Dominoes', () => {
     }
   });
 
-  it('the better ones still win more, passing instead of drawing', () => {
+  it.each([['passing instead of drawing', PASS], ['drawing one', ONE]])('the better ones still win more, %s', (_, rules) => {
     const wins = (one: DominoesSkill, others: DominoesSkill, games: number) => {
       const rng = new Rng(77);
       let won = 0;
-      for (let i = 0; i < games; i++) won += dominoesGame(i % 2 ? [others, one] : [one, others], rng, undefined, { ...PASS, target: 100 }).won[i % 2];
+      for (let i = 0; i < games; i++) won += dominoesGame(i % 2 ? [others, one] : [one, others], rng, undefined, { ...rules, target: 100 }).won[i % 2];
       return won / games;
     };
     expect(wins('medium', 'easy', 300)).toBeGreaterThan(0.65);

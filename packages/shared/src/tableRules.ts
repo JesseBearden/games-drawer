@@ -1,5 +1,5 @@
 /**
- * The optional rules of Hearts, Spades, Dominoes and Three Thirteen, chosen under Additional Rules
+ * The optional rules of Hearts, Spades, Dominoes and Three Thirteen, chosen under Additional Settings
  * on each game's page (user, 2026-12-28: ten of the ideas in docs/design/optional-rules.md). They
  * belong to the table: anyone can change them before a game starts. The usual rules are the ones
  * each game had before there was a choice, so nobody's game changes unless someone chooses.
@@ -30,8 +30,11 @@ export interface SpadesRules {
 export interface DominoesRules {
   /** First here wins. */
   target: number;
-  /** When nothing fits, draw until something does; false: pass, and what isn't dealt stays out of play. */
-  draw: boolean;
+  /**
+   * When nothing fits: draw until something does; draw one, and pass if that doesn't fit either
+   * (user, 2026-12-28); or pass, and what isn't dealt stays out of play.
+   */
+  draw: 'until' | 'one' | 'none';
   /** With nothing to play or draw, you tap Pass yourself; false: your turn passes by itself. */
   tapPass: boolean;
 }
@@ -43,7 +46,7 @@ export interface ThreeThirteenRules {
 
 export const HEARTS_USUAL: Readonly<HeartsRules> = { target: 100, passing: true, moon: 'others' };
 export const SPADES_USUAL: Readonly<SpadesRules> = { target: 500, bags: true, nil: true };
-export const DOMINOES_USUAL: Readonly<DominoesRules> = { target: 250, draw: true, tapPass: false };
+export const DOMINOES_USUAL: Readonly<DominoesRules> = { target: 250, draw: 'until', tapPass: false };
 export const THREE_THIRTEEN_USUAL: Readonly<ThreeThirteenRules> = { jokers: true };
 
 export interface RulesOf {
@@ -69,7 +72,7 @@ const USUAL: { readonly [G in RuledGame]: Readonly<RulesOf[G]> } = {
 export const RULE_CHOICES: { readonly [G in RuledGame]: { readonly [R in keyof RulesOf[G]]: readonly RulesOf[G][R][] } } = {
   hearts: { target: [50, 100], passing: [true, false], moon: ['others', 'self'] },
   spades: { target: [250, 500], bags: [true, false], nil: [true, false] },
-  dominoes: { target: [100, 150, 250], draw: [true, false], tapPass: [false, true] },
+  dominoes: { target: [100, 150, 250], draw: ['until', 'one', 'none'], tapPass: [false, true] },
   threethirteen: { jokers: [true, false] },
 };
 

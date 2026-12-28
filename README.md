@@ -121,7 +121,7 @@ itself down, so a deploy doesn't cut anyone off (a table still going after 3 hou
    `levelChoice.ts`: how good they are is the table's choice
    ([docs/design/computer-levels.md](docs/design/computer-levels.md)), and
    `npx tsx scripts/levels-sim.ts <game>` plays the levels against each other.
-   Optional rules for the table to choose (Additional Rules on its page) go in `tableRules.ts`, with
+   Optional rules for the table to choose (Additional Settings on its page) go in `tableRules.ts`, with
    their words in `rulesChoice.ts` ([docs/design/optional-rules.md](docs/design/optional-rules.md)).
 3. The screen goes in `packages/client/src/` (a `View`), with its
    container in `index.html`, listed in `FETCH` in `gameViews.ts`.

@@ -6,7 +6,7 @@ import { type DominoesGame, PASS_MS } from '../src/games/dominoes';
 import { RoomManager } from '../src/manager';
 import type { Conn } from '../src/room';
 
-/** The rules under Additional Rules (user, 2026-12-28), from the table to the game. */
+/** The rules under Additional Settings (user, 2026-12-28), from the table to the game. */
 class FakeConn implements Conn {
   sent: ServerMessage[] = [];
   onStaging = true;
@@ -103,7 +103,7 @@ describe('the rules at the table', () => {
         }
       }
     }
-    expect(said.size).toBe(21);
+    expect(said.size).toBe(22);
     for (const line of said) expect(line).toMatch(/^mom chose (Hearts|Spades|Dominoes|Three Thirteen) .+[a-z0-9]\.$/i);
     for (const line of said) expect(line).not.toMatch(/undefined|bots?\b|house rule/i);
   });
@@ -178,20 +178,20 @@ describe('in the game', () => {
 
   it('Play again deals by the same rules', () => {
     const t = table('jesse');
-    start(t, 'jesse', 'dominoes', { players: 2, rules: { target: 100, draw: false } });
+    start(t, 'jesse', 'dominoes', { players: 2, rules: { target: 100, draw: 'none' } });
     const game = t.room.game as DominoesGame;
     game.phase = 'gameOver';
     t.room.handle('jesse', { t: 'g', m: { t: 'again' } });
     expect(game.phase).toBe('playing');
-    expect(game.round.rules).toMatchObject({ target: 100, draw: false });
+    expect(game.round.rules).toMatchObject({ target: 100, draw: 'none' });
   });
 });
 
 describe('Dominoes: passing your turn', () => {
   /** Two or more at the table, with `who` to play and nothing they can do but pass. */
-  function stuck(tapPass: boolean, people = ['jesse', 'mom'], who = people[0]) {
+  function stuck(tapPass: boolean, people = ['jesse', 'mom'], who = people[0], draw = 'until') {
     const t = table(...people);
-    t.room.handle(people[0], { t: 'pick', game: 'dominoes', choices: { players: 2, rules: { tapPass } } });
+    t.room.handle(people[0], { t: 'pick', game: 'dominoes', choices: { players: 2, rules: { tapPass, draw } } });
     for (const p of people) t.room.handle(p, { t: 'ready', ready: true });
     const game = t.room.game as DominoesGame;
     const seat = game.seatOf(who)!;
@@ -237,6 +237,30 @@ describe('Dominoes: passing your turn', () => {
     t.room.handle('jesse', { t: 'g', m: { t: 'dm-pass' } });
     expect(passed()).toBe(true);
     expect(sees('jesse').mustPass).toBe(false);
+  });
+
+  it('Draw 1: you tap to draw, and with nothing still fitting your turn passes by itself, or waits for your tap', () => {
+    for (const tapPass of [false, true]) {
+      const { t, game, r, seat, passed, passesAfter } = stuck(tapPass, undefined, undefined, 'one');
+      r.boneyard = ['0-1', '4-5'];
+      const sees = () => game.viewFor('jesse') as DominoesView;
+      expect(sees()).toMatchObject({ mustDraw: true, mustPass: false });
+      t.room.handle('jesse', { t: 'g', m: { t: 'draw' } });
+      expect(sees()).toMatchObject({ mustDraw: false, mustPass: true, turn: seat, boneyard: 1 });
+      // (One is all they get.)
+      t.room.handle('jesse', { t: 'g', m: { t: 'draw' } });
+      expect(r.hands[seat]).toHaveLength(4);
+      if (tapPass) {
+        expect(passesAfter()).toBeNull();
+        t.room.handle('jesse', { t: 'g', m: { t: 'dm-pass' } });
+        expect(passed()).toBe(true);
+      } else {
+        // Long enough to see what they drew.
+        const ms = passesAfter();
+        expect(ms).toBeGreaterThanOrEqual(PASS_MS);
+        expect(ms).toBeLessThanOrEqual(LONGEST);
+      }
+    }
   });
 
   it('Tap Pass is only for passing: not with something to play or draw', () => {

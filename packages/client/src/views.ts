@@ -84,7 +84,7 @@ export interface ShellApi {
   setPlayers(n: number): void;
   /** How good the computers are at the table (Easy, Medium or Hard), for games that have them. */
   setLevel(level: ComputerLevel): void;
-  /** One of the picked game's rules at the table, under Additional Rules (shared tableRules.ts). */
+  /** One of the picked game's rules at the table, under Additional Settings (shared tableRules.ts). */
   setRule(game: RuledGame, rule: string, value: RuleValue): void;
   /** Mahjong at the table: with points or not, and with points, one round or a full game. */
   setMahjongRules(rules: MjRules): void;

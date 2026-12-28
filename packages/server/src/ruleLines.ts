@@ -14,7 +14,7 @@ const LINES: Record<RuledGame, Record<string, (value: RuleValue) => string>> = {
   },
   dominoes: {
     target: (v) => `Dominoes to ${v} points`,
-    draw: (v) => (v ? 'Dominoes where you draw when nothing fits' : 'Dominoes where you pass when nothing fits'),
+    draw: (v) => (v === 'until' ? 'Dominoes where you draw until you can play' : v === 'one' ? 'Dominoes where you draw 1 when nothing fits' : 'Dominoes where you pass when nothing fits'),
     tapPass: (v) => (v ? 'Dominoes where you tap Pass yourself' : 'Dominoes where your turn passes by itself'),
   },
   threethirteen: {

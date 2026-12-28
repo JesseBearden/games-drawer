@@ -12,9 +12,9 @@ East and west mirror each other (never a pinwheel).
   Three Thirteen (two sit across from each other; the empty seats don't show, and aren't on the
   score sheet). Everyone always gets 7, so two leave 14 in the boneyard and three leave 7; four
   take all 28. Nothing fits: "Nothing fits: draw a tile" and a Draw a tile (13 left) button, one
-  tile a tap, until something fits; with nothing left to draw, you pass. The boneyard shows
-  only as its count, on the Ends add up to chip's second line ("Boneyard: 13"): no pile, the
-  phone has no room for one.
+  tile a tap, until something fits; with nothing left to draw, you pass. (The table can choose
+  Draw 1, or Pass: [optional-rules.md](optional-rules.md).) The boneyard shows only as its count,
+  on the Ends add up to chip's second line ("Boneyard: 13"): no pile, the phone has no room for one.
 - **Playing** (user, 2026-12-06: "I think draggable. Also, if there's only one spot it can go,
   double clicking should work"): tap a tile, then tap its dashed spot; or drag it onto its spot.
   Dragged, it follows the finger or mouse, its spots show, and the one it would land on turns

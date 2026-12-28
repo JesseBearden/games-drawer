@@ -24,7 +24,7 @@ const sheet = (...parts: string[]) => parts.join('');
 export interface Playing {
   /** How many are playing, computers too. */
   players?: number;
-  /** The rules under Additional Rules. */
+  /** The rules under Additional Settings. */
   rules?: TableRules | RulesOf[RuledGame];
   mahjong?: MjRules;
   /** River Game: how long a timed round is. */
@@ -108,9 +108,11 @@ const SHEETS: Record<GameId, (g: Playing) => string> = {
     const nothingFits =
       (g.players ?? 4) >= 4
         ? `Nothing fits? ${Pass}. With four players every tile is dealt, so there’s nothing to draw.`
-        : r.draw
+        : r.draw === 'until'
           ? `Nothing fits? Draw from the boneyard until something does. If it’s empty, ${pass}.`
-          : `Nothing fits? ${Pass}. Nobody draws: the tiles left over stay out of play.`;
+          : r.draw === 'one'
+            ? `Nothing fits? Draw one tile from the boneyard. If that doesn’t fit either, or the boneyard’s empty, ${pass}.`
+            : `Nothing fits? ${Pass}. Nobody draws: the tiles left over stay out of play.`;
     return sheet(
       part(null, p(`All Fives: everyone starts with 7 tiles. Score when the open ends add up to a multiple of 5. First to ${r.target} wins.`)),
       part(
@@ -304,7 +306,7 @@ const AT_THIS_TABLE: Record<RuledGame, Record<string, (value: RuleValue) => stri
   },
   dominoes: {
     target: (v) => `First to ${v} wins, not ${DOMINOES_USUAL.target}.`,
-    draw: () => 'When nothing fits, you pass. Nobody draws: the tiles left over stay out of play.',
+    draw: (v) => (v === 'one' ? 'When nothing fits, you draw just 1 tile. If that doesn’t fit either, you pass.' : 'When nothing fits, you pass. Nobody draws: the tiles left over stay out of play.'),
     tapPass: () => 'When you can’t play, tap <b>Pass</b>. The table waits for you.',
   },
   threethirteen: {
@@ -314,7 +316,7 @@ const AT_THIS_TABLE: Record<RuledGame, Record<string, (value: RuleValue) => stri
 
 /**
  * A game's rules as it's set up: how it's played by every choice made for it, and first, where
- * rules under Additional Rules have been changed, a short part, "At this table", naming only those
+ * rules under Additional Settings have been changed, a short part, "At this table", naming only those
  * (user, 2026-12-28). The rest says the same, so that part is for spotting what's different.
  */
 export function rulesSheet(game: GameId, g: Playing = {}): string {

@@ -375,7 +375,7 @@ export class Room {
   private riverMinutes: number = RIVER.defaultRoundMinutes;
   /** How good the computers are, each game's own (its default until someone chooses). Kept between games. */
   private levels: Partial<Record<GameId, ComputerLevel>> = {};
-  /** The rules under Additional Rules, each game's own (the usual ones until someone chooses). Kept between games. */
+  /** The rules under Additional Settings, each game's own (the usual ones until someone chooses). Kept between games. */
   private rules: Partial<RulesOf> = {};
   /** When the first person sat down here: how long the table lasted is from then (room_closed's usedMs). */
   private firstJoinAt: number | null = null;
@@ -1325,7 +1325,7 @@ export class Room {
     (this.rules as Record<RuledGame, RulesOf[RuledGame]>)[id] = rules;
   }
 
-  /** One of the rules under Additional Rules (tableRules.ts), for the game picked. */
+  /** One of the rules under Additional Settings (tableRules.ts), for the game picked. */
   private setRule(p: Player, id: RuledGame, rule: string, value: RuleValue) {
     if (this.game || this.setup.pick !== id) return;
     const was = this.rulesOf(id) as unknown as Record<string, RuleValue>;
