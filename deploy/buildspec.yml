@@ -17,7 +17,7 @@ phases:
       nodejs: 24
     commands:
       - npm ci
-      - npx playwright install --with-deps chromium
+      - bash deploy/install-browser.sh
   pre_build:
     commands:
       - npm run typecheck

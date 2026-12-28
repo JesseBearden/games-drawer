@@ -81,7 +81,7 @@ fleet launch "$rel" ${refresh:+refresh} | tee "$launch_log"
 slot="$(sed -n 's/^CANARY_SLOT=//p' "$launch_log" | tail -1)"
 test -n "$slot"
 
-if [ -z "${SKIP_BROWSER_INSTALL:-}" ]; then npx playwright install --with-deps chromium; fi
+if [ -z "${SKIP_BROWSER_INSTALL:-}" ]; then bash deploy/install-browser.sh; fi
 
 echo "== Smoke tests against staging (box $slot)"
 E2E_BASE_URL="https://staging.$SITE_DOMAIN" npx playwright test --grep @smoke

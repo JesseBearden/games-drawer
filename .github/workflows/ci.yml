@@ -36,7 +36,7 @@ jobs:
       - run: npm test
       - name: Build the release bundle
         run: npm run release -- --tar
-      - run: npx playwright install --with-deps chromium
+      - run: bash deploy/install-browser.sh
       - name: Browser tests (desktop and phone sizes)
         run: npx playwright test
       - name: Keep the test report

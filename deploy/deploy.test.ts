@@ -147,3 +147,33 @@ describe('deploy.sh', { timeout: 120_000 }, () => {
     }
   });
 });
+
+describe('install-browser.sh', { timeout: 60_000 }, () => {
+  /** Runs it with an npx that fails the first `failures` times. */
+  function install(failures: number) {
+    const fakes = fs.mkdtempSync(path.join(dir, 'browser-'));
+    const calls = path.join(fakes, 'calls').replaceAll('\\', '/');
+    fs.writeFileSync(calls, '');
+    fs.writeFileSync(path.join(fakes, 'npx'), `#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n[ "$(wc -l < "$CALLS")" -gt ${failures} ]\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(fakes, 'sleep'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    const res = spawnSync(bash, ['-c', 'export PATH="$(cd "$FAKES" && pwd):$PATH"; exec bash "$0"', script.replace('deploy.sh', 'install-browser.sh')], {
+      encoding: 'utf8',
+      env: { ...process.env, FAKES: fakes.replaceAll('\\', '/'), CALLS: calls },
+    });
+    return { code: res.status, tries: fs.readFileSync(calls, 'utf8').trim().split('\n') };
+  }
+
+  it('tries again when a package server is mid-update (it stopped a push, 2026-12-07), and gives up in the end', () => {
+    expect(install(0)).toEqual({ code: 0, tries: ['playwright install --with-deps chromium'] });
+    expect(install(2)).toMatchObject({ code: 0, tries: { length: 3 } });
+    expect(install(99)).toMatchObject({ code: 1, tries: { length: 4 } });
+  });
+
+  it('is how every place that runs the browser tests gets its browser', () => {
+    for (const file of ['deploy.sh', 'buildspec.yml', '../.github/workflows/ci.yml']) {
+      const text = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(text, file).toContain('bash deploy/install-browser.sh');
+      expect(text, file).not.toContain('playwright install');
+    }
+  });
+});
