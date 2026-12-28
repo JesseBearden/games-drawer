@@ -82,7 +82,10 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   until then: no white between them and no fading one into the other (section 5). Once any
   picture is up there (the game's still or its clip), white never follows it: the still shows only
   when the clip won't play or is slow to start, and a clip that starts after it cuts in the same
-  way. (The user saw the old white dip as "a subtle flash" on a computer, 2026-12-05.)
+  way. (The user saw the old white dip as "a subtle flash" on a computer, 2026-12-05.) A clip
+  keeps going (user, 2026-12-28: they sometimes stopped): one the browser pauses goes on by itself
+  while the page is in view, or once it's back. One the browser won't play (an iPhone in Low Power
+  Mode) keeps its still, tried once more only when the page comes back into view.
 - **Game icons come in two sizes** (user, 2026-12-05): 44 px on a game tile, and 88 px in the
   middle of a clip's place until that game's clip exists. A game's name heading its page and Game
   Setup is words only (user, 2026-12-14: "It blends too much into the felt. Just have it say

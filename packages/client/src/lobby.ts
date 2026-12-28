@@ -423,6 +423,19 @@ const askedForLessMotion = () => typeof matchMedia === 'function' && matchMedia(
 export const CLIP_LEAD = 0.8;
 /** The longest a clip is waited for before its still is shown. */
 const CLIP_WAIT_MS = 2000;
+/**
+ * How long after the browser pauses a clip it's started again: a moment, so what paused it is over
+ * (leaving for another app, a mic coming on). Paused again straight away, it waits longer, then
+ * it's left as it is until the page comes back into view: no fighting over it.
+ */
+const CLIP_RESUME_MS = [250, 1000, 4000];
+/** A clip that has played on this long after being started again is fine again. */
+const CLIP_SETTLED_MS = 6000;
+/**
+ * Whether play() was turned down for good (an iPhone in Low Power Mode, a clip that won't load),
+ * not just cut short by a pause as it was starting (AbortError).
+ */
+const wontPlay = (err: unknown) => (err as { name?: string } | null)?.name !== 'AbortError';
 
 /** The game a clip element (clipHtml) is for. */
 const clipGame = (el: Element) => el.getAttribute('data-key')?.replace(/^clip-/, '') as GameId | undefined;
@@ -472,8 +485,20 @@ function startPastOpening(v: HTMLVideoElement, still: () => boolean) {
  *   isn't playing within CLIP_WAIT_MS, its still goes up over the old picture (which goes once the
  *   still is drawn), and a clip that comes after that is swapped in the same way.
  * - Tap on before a clip has come and it's dropped, so nothing keeps loading or playing out of sight.
+ * - A clip the browser pauses (another tab or app, a locked phone, a mic coming on) goes on again
+ *   by itself, once the page is in view (user, 2026-12-28: they sometimes stopped). One the browser
+ *   won't play keeps its still, and is tried once more only when the page comes back into view.
  */
 class ClipSwitch {
+  /** The card's place for its clip, as last drawn. */
+  private box: HTMLElement | null = null;
+  /** The game whose still is up because its clip wouldn't play. */
+  private refused: GameId | null = null;
+  /** Starting a clip the browser paused again (CLIP_RESUME_MS): how many times just now, and when. */
+  private resumes = 0;
+  private resumedAt = 0;
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  private watching = false;
   /** A new card's clip, showing, until it's playing (or its still goes up). */
   private arriving: HTMLVideoElement | null = null;
   /** A clip on its way in, out of sight under the picture showing (the last clip, or its still). */
@@ -488,6 +513,9 @@ class ClipSwitch {
   /** After each redraw: `box` is the card's .gc-clips (null when the card isn't on the page). */
   settle(box: HTMLElement | null) {
     const want = box?.dataset.clip as GameId | undefined;
+    this.box = box;
+    if (box) this.watch();
+    if (this.refused !== want) this.refused = null;
     const stale = (v: HTMLVideoElement | null) => !!v && (!box || v.parentElement !== box || clipGame(v) !== want);
     if (stale(this.arriving)) this.stopWaiting(); // (it stays up until the next one is in)
     if (stale(this.coming)) this.drop();
@@ -506,6 +534,11 @@ class ClipSwitch {
       return;
     }
     if (this.coming || (this.pending && clipGame(this.pending) === want)) return; // (on its way)
+    this.bring(box, want);
+  }
+
+  /** The game's clip, brought in under the picture showing (a game without one, or a still: at once). */
+  private bring(box: HTMLElement, want: GameId) {
     this.stopWaiting();
     this.pending = null;
     const el = this.make(want);
@@ -514,25 +547,95 @@ class ClipSwitch {
       this.cut(box, el);
       return;
     }
-    this.seen.add(el);
-    el.muted = true;
+    this.meet(el);
     startPastOpening(el, () => this.coming === el);
-    box.insertBefore(el, shown);
+    box.insertBefore(el, box.lastElementChild);
     this.comeIn(box, el);
-    el.play().catch(() => this.coming === el && this.showStill(box, want, null));
+    el.play().catch((err) => this.coming === el && wontPlay(err) && this.refuse(box, want));
     this.timer = setTimeout(() => this.coming === el && this.showStill(box, want, el), CLIP_WAIT_MS);
+  }
+
+  /** A clip not seen here before: muted, and watched for the browser pausing it. */
+  private meet(v: HTMLVideoElement) {
+    this.seen.add(v);
+    v.muted = true;
+    v.addEventListener('pause', () => this.paused(v));
+  }
+
+  /** The browser won't play the game's clip: its still, and the clip isn't asked for again (onView). */
+  private refuse(box: HTMLElement, id: GameId) {
+    this.stopWaiting();
+    this.refused = id;
+    this.showStill(box, id, null);
+  }
+
+  /** The clip that should be playing: the one on its way in, or the one showing. */
+  private playing(): HTMLVideoElement | null {
+    const v = this.coming ?? this.box?.lastElementChild;
+    return v instanceof HTMLVideoElement && v.isConnected && clipGame(v) === this.box?.dataset.clip ? v : null;
+  }
+
+  /** A clip paused, and not by us (dropClip takes it off the page first): it goes on in a moment. */
+  private paused(v: HTMLVideoElement) {
+    if (v !== this.playing()) return;
+    if (performance.now() - this.resumedAt > CLIP_SETTLED_MS) this.resumes = 0;
+    const wait = CLIP_RESUME_MS[this.resumes];
+    if (wait === undefined) return;
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => {
+      // (Out of view, it waits for the page to be back: onView.)
+      if (document.visibilityState === 'hidden' || !this.playing()?.paused) return;
+      this.resumes++;
+      this.resumedAt = performance.now();
+      this.resume();
+    }, wait);
+  }
+
+  /** The clip that should be playing, started again if it's paused. */
+  private resume() {
+    const v = this.playing();
+    const box = this.box;
+    if (!v?.paused || !box) return;
+    v.muted = true;
+    v.play().catch((err) => v === this.playing() && wontPlay(err) && this.refuse(box, clipGame(v)!));
+  }
+
+  /** The page is back in view: a paused clip goes on, and one that wouldn't play is tried once more. */
+  private onView = () => {
+    if (document.visibilityState === 'hidden') return;
+    this.resumes = 0;
+    const box = this.box;
+    const id = this.refused;
+    if (box?.isConnected && id && box.dataset.clip === id && !this.coming && !this.pending) {
+      this.refused = null;
+      this.bring(box, id);
+    } else this.resume();
+  };
+
+  private watch() {
+    if (this.watching) return;
+    this.watching = true;
+    document.addEventListener('visibilitychange', this.onView);
+  }
+
+  /** The page has gone. */
+  stop() {
+    clearTimeout(this.resumeTimer);
+    if (this.watching) document.removeEventListener('visibilitychange', this.onView);
+    this.watching = false;
+    this.box = null;
+    this.drop();
   }
 
   /** A new card's clip, on its first show: from its start, unless it won't play or is slow to. */
   private arrive(box: HTMLElement, v: HTMLVideoElement) {
-    this.seen.add(v);
-    v.muted = true;
+    this.meet(v);
     if (!v.paused && v.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return; // (playing already)
     this.arriving = v;
     const id = clipGame(v)!;
     v.addEventListener('playing', () => this.arriving === v && this.stopWaiting(), { once: true });
-    // Refused: its still, for good.
-    v.play().catch(() => this.arriving === v && (this.stopWaiting(), this.showStill(box, id, null)));
+    // Refused: its still. (Cut short by a pause, it's started again: paused, onView.)
+    v.play().catch((err) => this.arriving === v && wontPlay(err) && this.refuse(box, id));
     // Slow: its still, and the clip comes in after it the way a switch does.
     this.timer = setTimeout(() => {
       if (this.arriving !== v) return;
@@ -1506,7 +1609,7 @@ export class LobbyView implements View {
     this.feltWatch?.disconnect();
     clearTimeout(this.heroTimer);
     this.gone = true;
-    this.clips.drop();
+    this.clips.stop();
     this.picker?.dispose();
     this.el.removeEventListener('click', this.onClick);
     this.el.removeEventListener('change', this.onChange);
