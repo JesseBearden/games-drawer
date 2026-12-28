@@ -131,8 +131,8 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 
 - **Linen is the pages** (user, 2026-12-15, from pictures of paper, white and one between: "lets
   try the in between"; "It probably needs a name and needs to be added to design if we stick
-  with it"): the landing, a game's page, Join a friend, Privacy, House rules and the FAQ, the
-  felt under their strips, the browser's bar and the colour before the page loads. Messages and
+  with it"): the landing, a game's page, Join a friend, Privacy, House rules and the FAQ,
+  the browser's bar and the colour before the page loads. Messages and
   the bar's tabs stay paper; sheets became linen under paper (Sheets are paper over linen). The user wasn't sure paper was right: "I don't think
   it's the right color, but I'm not sure that I know how to fix it yet." From pictures of steps
   from halfway on to white (25%, 50%, 75%) and a less-yellow cream as light as 25%, the user
@@ -477,10 +477,11 @@ Solitaire on its card).
     chose. With friends here, the page is yours alone while you look, and the strip has just the
     game's name and **Play Hearts with everyone** (user, 2026-12-14). With more here than a game takes, the strip says
     so and has no button. On a phone held sideways, the strip is a slim band 56 tall flush with the
-    bottom edge, with a 44 button (user, 2026-12-06). Nothing on the page shows beneath the strip,
-    on every page that has one: the page's own felt lies under it down to the screen's bottom
-    edge, so what's further down comes out from behind the strip as you scroll (2026-12-14, after
-    Switch game peeked out under I'm ready on a phone). Your choices on a game's page are kept while
+    bottom edge, with a 44 button (user, 2026-12-06). Everywhere else the page scrolls behind the
+    strip, and shows round its round corners and below it, down to the screen's bottom edge, on
+    every page that has one (user, 2026-12-28: a patch of the page's felt lay under the strip from
+    2026-12-14, so nothing showed beneath it, but it cut the pictures off in a straight line at the
+    strip's top). At its end the page scrolls clear of the strip. Your choices on a game's page are kept while
     the page is open, never on the device. A choice's heading (How many suits?) has the page's
     usual 10 px before its buttons.
   - **Solitaire, Spider, FreeCell and Pyramid go straight in from their own addresses** (user,
@@ -615,8 +616,9 @@ Solitaire on its card).
       the paper slid under it and looked odd). On the **right**, the game's line and who plays it (the same
       words as the card has in the one column), How to play, the choices (Spider's suits,
       Mahjong's type…), for a game with seats the table (Who's here, on the right: user,
-      2026-12-14), Jigsaw's puzzle picker, and the strip **last**: held at the bottom of the window with the page's
-      felt under it while the column runs past it, under the choices when it's short. No cut over
+      2026-12-14), Jigsaw's puzzle picker, and the strip **last**: held at the bottom of the window
+      while the column runs past it (the page showing round it and below it, as on every page),
+      under the choices when it's short. No cut over
       Who's here: it has its own column. Every strip fits there (Start, Play … with everyone,
       Back to Hearts beside Propose Spades, the line after a vote above it), and a note that pops
       up sits over the strip.

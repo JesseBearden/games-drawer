@@ -418,6 +418,49 @@ test('finding a picture: the search, Show more pictures and All pictures; the pi
   await friend.context().close();
 });
 
+test('the page scrolls behind the strip, showing round its corners and below it, and clear of it at its end (user, 2026-12-28)', async ({ page, isMobile }) => {
+  // One column on a phone; two on a computer, the strip in the right-hand one.
+  if (!isMobile) await page.setViewportSize({ width: 1440, height: 800 });
+  await openPage(page, 'jigsaw');
+  const lobby = page.locator('#lobby-view');
+  const strip = lobby.locator('.tb-go');
+  await expect(lobby.locator('.pz-image img')).not.toHaveCount(0);
+  // Something in one colour on the page, behind all of the strip and down to the screen's edge.
+  await lobby.evaluate((el) => {
+    const go = el.querySelector<HTMLElement>('.tb-go')!;
+    const s = go.getBoundingClientRect();
+    const mark = document.createElement('div');
+    const from = go.parentElement!.getBoundingClientRect();
+    go.parentElement!.style.position = 'relative';
+    Object.assign(mark.style, { position: 'absolute', zIndex: '1', background: 'rgb(255, 0, 255)', left: `${s.left - from.left}px`, top: `${s.top - from.top - 40}px`, width: `${s.width}px`, height: `${s.height + 80}px` });
+    go.before(mark);
+    // (Its shadow falls on what's round it.)
+    go.style.boxShadow = 'none';
+  });
+  const box = (await strip.boundingBox())!;
+  const { data, info } = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const at = (x: number, y: number) => [...data.subarray((Math.round(y) * info.width + Math.round(x)) * 3, (Math.round(y) * info.width + Math.round(x)) * 3 + 3)];
+  // (Near enough: the button's soft shadow reaches the corner by it.)
+  const isPage = ([r, g, b]: number[]) => r > 215 && g < 40 && b > 215;
+  const shows = (x: number, y: number) => expect(isPage(at(x, y)), `the page shows at ${Math.round(x)}, ${Math.round(y)} (${at(x, y)})`).toBe(true);
+  // Above it, round its four corners, and below it.
+  shows(box.x + box.width / 2, box.y - 4);
+  for (const x of [box.x + 2, box.x + box.width - 3]) for (const y of [box.y + 2, box.y + box.height - 3]) shows(x, y);
+  shows(box.x + box.width / 2, box.y + box.height + 4);
+  expect(isPage(at(box.x + box.width / 2, box.y + 5))).toBe(false);
+
+  // At the end of every page with a strip, what comes before it is clear of it.
+  for (const game of ['jigsaw', 'hearts', 'river'] as const) {
+    await openPage(page, game);
+    const [end, top] = await lobby.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      const go = el.querySelector<HTMLElement>('.tb-go')!;
+      return [go.previousElementSibling!.getBoundingClientRect().bottom, go.getBoundingClientRect().top];
+    });
+    expect(end, game).toBeLessThanOrEqual(top);
+  }
+});
+
 test('holding a piece at the edge of the screen scrolls the table', async ({ page }, info) => {
   const seen = watchPuzzle(page);
   await puzzleTable(page, 'Edge', 'dog', 100);

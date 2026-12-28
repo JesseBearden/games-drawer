@@ -1415,7 +1415,8 @@
 
 /* The strip held up at the bottom of the screen while you look around: the game's name and the
    page's button (Start or Play, then I'm ready once the game is picked), one line (user,
-   2026-12-05). While the countdown runs, a second line under the name says so. */
+   2026-12-05). While the countdown runs, a second line under the name says so. The page scrolls
+   behind it, and shows round its corners and below it (user, 2026-12-28). */
 .tb-go {
   position: sticky;
   bottom: calc(10px + var(--safe-b));
@@ -1427,52 +1428,8 @@
   padding: 12px 12px 12px 18px;
   border-radius: var(--corner-l);
   --fc: var(--white);
-}
-/* Its felt and shadow, a layer of their own so the page's felt can lie beneath them. */
-.tb-go::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
   background: var(--white) var(--white-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-3);
-  pointer-events: none;
-}
-/* The page's own felt under the strip, from below its top corners down to the bottom of the
-   screen, the page's padding wide each side (2026-12-14): what scrolls past under the strip no
-   longer shows beneath it (what was above it peeked out under I'm ready). It lines up with the page's
-   felt (holdStripFelt in lobby.ts sets where, and marks the strip), so it can't be seen. */
-.tb-go.felt-under::before {
-  content: '';
-  position: absolute;
-  z-index: -2;
-  left: -16px;
-  right: -16px;
-  /* (From its very top: under the strip's round top corners too, so what scrolls by doesn't show
-     in them; review 2026-12-15.) */
-  top: 0;
-  bottom: calc(-1 * var(--under-h));
-  /* Set on the strip, and not passed on to what's in it (the @property rules below): only this. */
-  --under-x: inherit;
-  --under-y: inherit;
-  --under-h: inherit;
-  background: var(--linen) var(--linen-img) var(--under-x) var(--under-y) / var(--paper-size);
-  pointer-events: none;
-}
-/* Where the felt under the strip lines up, set as the page scrolls (holdStripFelt). Not inherited,
-   so each scroll restyles the strip alone, not everything in it (review 2026-12-15). */
-@property --under-x {
-  syntax: '*';
-  inherits: false;
-}
-@property --under-y {
-  syntax: '*';
-  inherits: false;
-}
-@property --under-h {
-  syntax: '*';
-  inherits: false;
 }
 .tb-go p {
   display: grid;
@@ -1637,10 +1594,6 @@
     bottom: 0;
     padding: 6px 8px calc(6px + var(--safe-b)) 16px;
     border-radius: var(--corner-l) var(--corner-l) 0 0;
-  }
-  /* (Flush with the bottom edge: nothing beneath it.) */
-  #game:is(.phone, .compact) .tb-go.felt-under::before {
-    display: none;
   }
   #game:is(.phone, .compact) .tb-go .pc-btn {
     min-height: 44px;
@@ -1824,8 +1777,8 @@
 }
 /* On the right: the game's line and who plays it, How to play, its choices, the seats for a game
    played in seats (Jigsaw: its puzzle picker; user, 2026-12-14), then the strip, last (held at
-   the bottom of the window while the column runs past it, its felt under it as on every page:
-   holdStripFelt; under the rest when the column is short). */
+   the bottom of the window while the column runs past it; under the rest when the column is
+   short). */
 .gp-right {
   display: grid;
   gap: 16px;

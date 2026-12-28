@@ -277,45 +277,6 @@ export function proposeStripHtml(running: GameId, game: GameId, off: boolean, wa
   return `${wait}<div class="tb-go tb-go-two" data-key="go"><button class="pc-btn pc-btn-plain pc-btn-big" data-act="back-in" type="button">Back to ${ending}</button><button class="pc-btn pc-btn-main pc-btn-big" data-act="propose" type="button"${off ? ' disabled' : ''}>Propose ${escapeHtml(gameInfo(game).name)}</button></div>`;
 }
 
-/**
- * The page's own felt under a page's strip, down to the bottom of the screen (2026-12-14): the
- * strip is held up over the page, and what scrolls past under it no longer shows in the gap
- * beneath it. The felt lines up with the page's, which scrolls with the page, so it can't be
- * seen. `view` is the page that scrolls; place() again after drawing it; stop() when it goes.
- */
-export function holdStripFelt(view: HTMLElement): { place(): void; stop(): void } {
-  const place = () => {
-    const strip = [...view.querySelectorAll<HTMLElement>('.tb-go')].find((s) => s.getClientRects().length > 0);
-    if (!strip) return;
-    const paper = strip.closest<HTMLElement>('.lobby-paper');
-    if (paper) sizes.observe(paper);
-    const v = view.getBoundingClientRect();
-    const s = strip.getBoundingClientRect();
-    // Where the felt under it starts (16 px out to each side, from its top), in the page's own
-    // scrolling terms: the page's felt starts over there.
-    const left = s.left - v.left - view.clientLeft + view.scrollLeft - 16;
-    const top = s.top - v.top - view.clientTop + view.scrollTop;
-    // (Only what changed: as the page scrolls, that's just where it starts down the page.)
-    const set = (name: string, value: string) => {
-      if (strip.style.getPropertyValue(name) !== value) strip.style.setProperty(name, value);
-    };
-    set('--under-x', `${-left}px`);
-    set('--under-y', `${-top}px`);
-    set('--under-h', `${Math.max(0, v.bottom - s.bottom)}px`);
-    strip.classList.add('felt-under');
-  };
-  const sizes = new ResizeObserver(place);
-  sizes.observe(view);
-  view.addEventListener('scroll', place, { passive: true });
-  return {
-    place,
-    stop: () => {
-      sizes.disconnect();
-      view.removeEventListener('scroll', place);
-    },
-  };
-}
-
 /** The page whose scroll bar the tabs are kept clear of now (tabsClearOfScrollbar). */
 let gutterOf: HTMLElement | null = null;
 
@@ -704,8 +665,6 @@ export class LobbyView implements View {
   private picker: JigsawPicker | null = null;
   private pickerComing = false;
   private gone = false;
-  /** The page's felt under its strip. */
-  private under = holdStripFelt(this.el);
   /** The tabs clear of its scroll bar. */
   private gutter = tabsClearOfScrollbar(this.el);
   /** A game's page: the tabs down in it at its top, rising as tabs as it scrolls (dockTabs.ts). */
@@ -839,7 +798,6 @@ export class LobbyView implements View {
     if (!line) return this.render();
     line.innerHTML = this.readyStatus(this.countElsewhere);
     changedByHand(this.el);
-    this.under.place();
   }
 
   /**
@@ -937,7 +895,6 @@ export class LobbyView implements View {
       if (under > 0) this.el.scrollTop += under;
     }
     this.waitDrawn = wait !== null;
-    this.under.place();
     this.gutter.place();
     this.dock.place();
   }
@@ -1543,7 +1500,6 @@ export class LobbyView implements View {
     clearTimeout(this.sayTimer);
     const said = document.getElementById('lobby-said');
     if (said) said.textContent = '';
-    this.under.stop();
     this.gutter.stop();
     this.dock.stop();
     this.roomWatch.disconnect();

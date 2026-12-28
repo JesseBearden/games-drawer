@@ -94,8 +94,8 @@ test('a game’s page on a computer: its name over two columns, the clip on the 
   expect(strip.y).toBeGreaterThan(who.bottom);
   await expect(page.locator('#lobby-view .gp-right .tb-go [data-act="start"]')).toHaveText('Start Hearts');
 
-  // How to play open on a short window: the strip is held at the bottom of the window, with the
-  // page's felt under it, and the whole page scrolls together, the clip too (user, 2026-12-15:
+  // How to play open on a short window: the strip is held at the bottom of the window, over the
+  // page, and the whole page scrolls together, the clip too (user, 2026-12-15:
   // with the clip held in view, the paper slid under it).
   await page.setViewportSize({ width: 1440, height: 700 });
   await page.locator('#lobby-view [data-fold="rules"]').click();
@@ -103,7 +103,6 @@ test('a game’s page on a computer: its name over two columns, the clip on the 
   const held = await rect(page, '#lobby-view .tb-go');
   expect(held.bottom).toBeLessThanOrEqual(700);
   expect(held.bottom).toBeGreaterThan(650);
-  await expect(page.locator('#lobby-view .tb-go')).toHaveClass(/\bfelt-under\b/);
   const clipBefore = await rect(page, '#lobby-view .gc-card');
   const scrolled = await lobby.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
