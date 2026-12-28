@@ -523,8 +523,12 @@ export type PuzzleServerMessage =
   | { t: 'pz-moved'; pieces: [number, number, number, number][]; locked: number[]; by: string | null; snapped: boolean }
   /** Someone is dragging a group: where the piece they grabbed is now. */
   | { t: 'pz-drag'; g: number; piece: number; x: number; y: number; by: string }
-  /** A group was picked up (by someone's alias) or let go (null). */
-  | { t: 'pz-held'; g: number; by: string | null }
+  /**
+   * A group was picked up (by someone's alias) or let go (null). With `savedAs` (since 2026-12-28)
+   * it's about no group (-1): another table saved this puzzle too, so this table's is kept under
+   * that id from now on, for your Continue list. (It can come after the puzzle's been put away.)
+   */
+  | { t: 'pz-held'; g: number; by: string | null; savedAs?: string }
   | { t: 'pz-cursor'; by: string; x: number; y: number };
 
 /** Messages from River Game. */

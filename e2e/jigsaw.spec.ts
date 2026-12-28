@@ -75,6 +75,7 @@ async function heldUnder(page: Page, x: number, y: number, maxX: number, r = 6) 
 }
 
 interface Puzzle {
+  id: string;
   width: number;
   height: number;
   cols: number;
@@ -1017,5 +1018,90 @@ test('Surprise me: a tile after Your photo, picked when the page opens; the puzz
   const status = (await game.locator('.pz-status').textContent()) ?? '';
   expect(status).not.toContain('Surprise me');
   expect(PUZZLE_IMAGES.some((p) => status.includes(p.title))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('one saved puzzle open at two tables: each keeps its own, and the one whose save changes sees nothing move', async ({ page, browser }) => {
+  const errors = watchErrors(page);
+  const savedIds = (p: Page) => p.evaluate(() => (JSON.parse(localStorage.getItem('gd.puzzles') ?? '[]') as { id: string }[]).map((s) => s.id));
+  /** Drop piece i in its place in the frame. */
+  const home = async (p: Page, s: Puzzle, i: number) => {
+    const [w, h] = [s.width / s.cols, s.height / s.rows];
+    const at = s.pieces[i];
+    await drag(p, await onScreen(p, at.x + w / 2, at.y + h / 2), await onScreen(p, ((i % s.cols) + 0.5) * w, (Math.floor(i / s.cols) + 0.5) * h));
+    await expect.poll(() => [at.x, at.y]).toEqual([expect.closeTo((i % s.cols) * w, 0), expect.closeTo(Math.floor(i / s.cols) * h, 0)]);
+  };
+  const putAway = async (p: Page) => {
+    p.once('dialog', (d) => d.accept());
+    await tapBar(p, '#btn-menu');
+    await p.locator('#menu [data-menu-item="new-puzzle"]').click();
+    await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+  };
+  const goOn = async (p: Page) => {
+    await p.locator('#lobby-view [data-resume]').click();
+    await expect(p.locator('#jigsaw-view .pz-canvas')).toBeVisible();
+    await expect(p.locator('#jigsaw-view .pz-loading')).toBeHidden();
+    await expect.poll(async () => (await pieceSpots(p)).length).toBeGreaterThan(20);
+  };
+
+  // A puzzle begun, and put away: it's on both their lists, as if they'd done it together.
+  const seen = watchPuzzle(page);
+  await puzzleTable(page, 'Mia', 'dog', 20);
+  await expect(page.locator('#jigsaw-view .pz-loading')).toBeHidden();
+  await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(20);
+  await home(page, seen.state!, 0);
+  const [id] = await savedIds(page);
+  await putAway(page);
+  const friend = await newPlayer(browser, page);
+  const fseen = watchPuzzle(friend);
+  await friend.addInitScript((id) => localStorage.getItem('gd.puzzles') ?? localStorage.setItem('gd.puzzles', JSON.stringify([{ id, at: 1 }])), id);
+  await createTable(friend, 'Robin', 'jigsaw');
+
+  // Each carries on at a table of their own. Mia moves first, so hers is saved first.
+  await goOn(page);
+  await goOn(friend);
+  expect(fseen.state!.id).toBe(id);
+  await home(page, seen.state!, 1);
+  await home(friend, fseen.state!, 2);
+  await home(friend, fseen.state!, 3);
+  // Robin is looking close up, with a piece in hand, as the save turns out to be Mia's now.
+  const box = (await friend.locator('#jigsaw-view .pz-canvas').boundingBox())!;
+  const piece = fseen.state!.pieces[7];
+  const [w, h] = [fseen.state!.width / fseen.state!.cols, fseen.state!.height / fseen.state!.rows];
+  let spot = await onScreen(friend, piece.x + w / 2, piece.y + h / 2);
+  await friend.mouse.move(spot.x, spot.y);
+  await friend.mouse.wheel(0, -200);
+  await drawn(friend);
+  // (Zoomed in at the table's edge, the piece isn't quite where it was.)
+  spot = await onScreen(friend, piece.x + w / 2, piece.y + h / 2);
+  await friend.mouse.move(spot.x, spot.y);
+  await friend.mouse.down();
+  await friend.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await expect.poll(() => fseen.grabs.at(-1)).toBe(7);
+  await drawn(friend);
+  const cam = await camera(friend);
+  const drops = fseen.drops.length;
+  let cutAgain = false;
+  await friend.exposeFunction('sawCutting', () => void (cutAgain = true));
+  await friend.locator('#jigsaw-view .pz-loading').evaluate((el) => {
+    new MutationObserver(() => (window as unknown as { sawCutting(): void }).sawCutting()).observe(el, { attributes: true, childList: true });
+  });
+  await expect.poll(() => savedIds(friend), { timeout: 20_000 }).toHaveLength(2);
+  expect(await savedIds(friend)).toContain(id);
+  await drawn(friend);
+  expect(await camera(friend)).toEqual(cam);
+  expect(cutAgain).toBe(false);
+  expect(await opaqueNear(friend, box.width / 2, box.height / 2)).toBe(true);
+  expect(fseen.drops).toHaveLength(drops);
+  await friend.mouse.up();
+  await expect.poll(() => fseen.drops.length).toBe(drops + 1);
+
+  // Put away, both are on Robin's list; Mia still has just hers.
+  await putAway(friend);
+  const rows = friend.locator('#lobby-view .pz-saves li');
+  await expect(rows).toHaveCount(2);
+  const done = (await rows.locator('small').allTextContents()).map((t) => /(\d+)% done/.exec(t)?.[1]);
+  expect(new Set(done).size).toBe(2);
+  expect(await savedIds(page)).toEqual([id]);
   expect(errors).toEqual([]);
 });

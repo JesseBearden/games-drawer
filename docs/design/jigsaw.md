@@ -87,6 +87,11 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   continued later; any other is saved. One that isn't a photo, with no piece moved yet, just goes
   (user, 2026-12-06: "Just put it away. Them not losing anything makes this fine."). Pieces moved
   but not joined count as started: it asks, and it's saved (2026-12-07).
+- **One saved puzzle can be open at two tables** (friends who did it together each carry on at
+  home), and nobody's work is lost: when a table is about to save and finds the other has saved
+  since, it keeps its own as a separate save and goes on with that one (Claude's call, 2026-12-28;
+  the last to save used to wipe out the other's). Nobody is refused or told. The two are then two
+  puzzles: the new one goes on the Continue list of everyone at that table, beside the first.
 - **Smaller pictures offer fewer pieces**: every piece keeps at least 60 of the picture's pixels
   across (`MIN_PIECE_PX`). Bigger sizes are greyed out. The server holds to it too.
 - **Your own photos**: a "Your photo" tile first in the grid opens a note (only this table sees

@@ -132,7 +132,7 @@ function make() {
 }
 
 /** A 3 x 2 puzzle being played, its pieces in a row below the frame. */
-function puzzle(id = 'abcdefgh01234567'): PuzzleState {
+function puzzle(id = 'abcdefgh01234567', seed = 7): PuzzleState {
   return {
     id,
     image: 'dog',
@@ -142,7 +142,7 @@ function puzzle(id = 'abcdefgh01234567'): PuzzleState {
     height: 400,
     cols: 3,
     rows: 2,
-    seed: 7,
+    seed,
     pieces: Array.from({ length: 6 }, (_, i) => ({ x: -380 + i * 230, y: 500, g: i })),
     locked: [],
     createdAt: 0,
@@ -212,8 +212,45 @@ describe('the Jigsaw table', () => {
     // Another puzzle starts at the whole table.
     again.dispose();
     const other = make();
-    await cut(other, puzzle('zzzzzzzzzzzzzzzz'));
+    await cut(other, puzzle('zzzzzzzzzzzzzzzz', 8));
     expect(other.cam.s).toBeCloseTo(other.lastFit);
+  });
+
+  it('told its puzzle is saved under a new id (another table saved it too), stays just as it is, now and later', async () => {
+    const t = make();
+    await cut(t);
+    t.zoomAt(120, 500, 2.5);
+    t.onDown(finger(1, pieceAt(t, 0)));
+    const [cam, state, art, canvases] = [{ ...t.cam }, structuredClone(t.state), [...t.art], made.length];
+    expect(t.dragging).not.toBeNull();
+    t.onGameMessage({ t: 'pz-held', g: -1, by: null, savedAs: 'zzzzzzzzzzzzzzzz' });
+    // Nothing moves: the piece in your hand, the view, the pieces, and not a sound.
+    expect(t.dragging).not.toBeNull();
+    expect(t.cam).toEqual(cam);
+    expect(t.state).toEqual(state);
+    expect(t.art).toEqual(art);
+    expect(made).toHaveLength(canvases);
+    expect(shell.play).not.toHaveBeenCalled();
+    expect(shell.toast).not.toHaveBeenCalled();
+    // The whole puzzle, under its new id, is the same puzzle: its pieces aren't cut again, and
+    // finishing it sounds like it.
+    const done = { ...puzzle('zzzzzzzzzzzzzzzz'), doneAt: 5 };
+    t.onGameMessage({ t: 'pz-state', phase: 'done', state: done, held: [] });
+    expect(t.art).toEqual(art);
+    expect(made).toHaveLength(canvases);
+    expect(shell.play).toHaveBeenCalledWith('win');
+  });
+
+  it('back after a reconnect that missed the new id, still goes back to where you were looking', async () => {
+    const first = make();
+    await cut(first);
+    first.zoomAt(120, 500, 2.5);
+    const was = { ...first.cam };
+    first.dispose();
+    const again = make();
+    await cut(again, puzzle('zzzzzzzzzzzzzzzz'));
+    expect(again.cam.s).toBeCloseTo(was.s);
+    expect(again.cam.x).toBeCloseTo(was.x);
   });
 
   it('a piece touched again just after it went into the frame on its own goes back to its spot', async () => {
@@ -318,7 +355,7 @@ describe('the Jigsaw table', () => {
     const t = make();
     await cut(t);
     const old = [...t.art];
-    await cut(t, puzzle('zzzzzzzzzzzzzzzz'));
+    await cut(t, puzzle('zzzzzzzzzzzzzzzz', 8));
     for (const a of old) expect([a.canvas.width, a.canvas.height, a.shadow.width, a.shadow.height]).toEqual([0, 0, 0, 0]);
     const pieces = [...t.art];
     t.dispose();

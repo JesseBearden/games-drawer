@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isPuzzleId, puzzleProgress, type PuzzleState, type PuzzleSummary } from '@tank/shared';
 
@@ -21,26 +21,51 @@ export class StoreBusy extends Error {
   }
 }
 
+const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+/** A new save's id: unguessable, as knowing one is all it takes to carry the puzzle on. */
+export function newPuzzleId(int: (n: number) => number = randomInt): string {
+  let id = '';
+  for (let i = 0; i < 16; i++) id += ID_CHARS[int(ID_CHARS.length)];
+  return id;
+}
+
+/** What a table wants its puzzle's file to become. */
+interface Waiting {
+  /** The table's own copy of the puzzle, which it goes on changing: this is what tells tables apart. */
+  table: PuzzleState;
+  /** The file's JSON, or null to delete it. */
+  data: string | null;
+  /** A table only automated tests or the staging site have been at. */
+  test: boolean;
+  savedAs?: (id: string) => void;
+}
+
 /**
  * Jigsaw saves: one small JSON file per puzzle (about 20-60 KB even at 1,000 pieces), named by
- * its unguessable id. With no folder (tests) they live in memory only.
+ * its unguessable id. With no folder (tests) they live in memory only, and the last save wins.
  *
  * On AWS the folder is on the shared disk (EFS), over the network: a slow moment there, or a
  * stall, mustn't stop the games. So nothing here waits on the disk on the game thread: save and
- * remove return at once (the newest version of a puzzle wins, written one write at a time per
- * puzzle), and reads see what's still waiting to be written.
+ * remove return at once (the newest version of a table's puzzle wins, written one write at a time
+ * per puzzle), and reads see what's still waiting to be written.
+ *
+ * One save can be open at two tables (friends who did it together each carry on at home), even on
+ * two servers: an old box finishing its games after an update, and the new one. Each has the whole
+ * puzzle, so writing over the other's would lose their work. So a table only writes over (or
+ * deletes) the file it last read or wrote; when another table has saved since, it keeps its own
+ * work as a new save and goes on with that one (Claude's call, 2026-12-28).
  */
 export class PuzzleStore {
   private memory = new Map<string, PuzzleState>();
-  /** What each puzzle's file should become: its JSON, or null to delete it. */
-  private waiting = new Map<string, string | null>();
+  /** What each puzzle's file should become, in turn: the newest from each table that has it open. */
+  private waiting = new Map<string, Waiting[]>();
+  /** The file as each table last read or wrote it. Something else there now is another table's. */
+  private seen = new WeakMap<PuzzleState, string>();
   private writing = new Map<string, Promise<void>>();
   /** Summaries by id, good while the file's `stamp` (time and size) stays the same. */
   private summaries = new Map<string, { stamp: string; summary: PuzzleSummary }>();
   /** Reads of the disk out right now (see READS_AT_ONCE). */
   private reads = 0;
-  /** Puzzles whose latest save came from a table only automated tests or the staging site were at. */
-  private tests = new Set<string>();
 
   constructor(
     private dir: string | null,
@@ -54,65 +79,96 @@ export class PuzzleStore {
     return path.join(this.dir!, `${id}.json`);
   }
 
-  /** `test`: from a table only automated tests or the staging site have been at. */
-  save(state: PuzzleState, o: { test?: boolean } = {}) {
+  /**
+   * Save a table's puzzle: always the same object from one table, as load gave it or as it was
+   * dealt. If another table has saved it since, `state` gets a new id, and `savedAs` hears it (a
+   * moment later, when the disk has been looked at). `test`: from a table only automated tests or
+   * the staging site have been at.
+   */
+  save(state: PuzzleState, o: { test?: boolean; savedAs?: (id: string) => void } = {}) {
     if (!isPuzzleId(state.id)) return;
     if (!this.dir) this.memory.set(state.id, structuredClone(state));
-    else {
-      if (o.test) this.tests.add(state.id);
-      else this.tests.delete(state.id);
-      this.queue(state.id, JSON.stringify(state)); // JSON now: the game carries on changing it
-    }
+    else this.queue({ table: state, data: JSON.stringify(state), test: !!o.test, savedAs: o.savedAs }); // JSON now: the game carries on changing it
   }
 
-  /** Forget a puzzle (fine if it was never saved). */
-  remove(id: string) {
-    if (!isPuzzleId(id)) return;
-    if (!this.dir) this.memory.delete(id);
-    else this.queue(id, null);
+  /** Delete a table's puzzle (fine if it was never saved), unless another table has saved it since. */
+  remove(state: PuzzleState) {
+    if (!isPuzzleId(state.id)) return;
+    if (!this.dir) this.memory.delete(state.id);
+    else this.queue({ table: state, data: null, test: false });
   }
 
-  private queue(id: string, data: string | null) {
-    this.waiting.set(id, data);
+  private queue(w: Waiting) {
+    const id = w.table.id;
+    const line = this.waiting.get(id) ?? [];
+    const i = line.findIndex((x) => x.table === w.table);
+    if (i < 0) line.push(w);
+    else line[i] = w;
+    this.waiting.set(id, line);
     this.summaries.delete(id);
-    if (!this.writing.has(id)) this.writing.set(id, this.writeNewest(id));
+    if (!this.writing.has(id)) this.writing.set(id, this.writeAll(id, line));
   }
 
-  private async writeNewest(id: string) {
-    for (;;) {
-      const data = this.waiting.get(id)!;
-      await this.write(id, data);
-      if (this.waiting.get(id) !== data) continue; // changed meanwhile: write that too
-      // (No await from here to the return, so nothing can queue in between.)
-      this.waiting.delete(id);
-      this.writing.delete(id);
-      this.summaries.delete(id);
-      this.tests.delete(id);
-      return;
+  private async writeAll(id: string, line: Waiting[]) {
+    while (line.length) {
+      const w = line[0];
+      await this.write(id, w, line);
+      if (line[0] === w) line.shift(); // (if not, it changed meanwhile: write that too)
     }
+    // (No await from here on, so nothing can queue in between.)
+    this.waiting.delete(id);
+    this.writing.delete(id);
+    this.summaries.delete(id);
   }
 
-  private async write(id: string, data: string | null) {
+  /** Write (or delete) the file for the first in `line`, `w`, if it's still as that table last saw it. */
+  private async write(id: string, w: Waiting, line: Waiting[]) {
+    const { table, data } = w;
+    if (data === null && !this.seen.has(table)) return; // never saved
     const file = this.file(id);
-    if (data === null) {
-      await fs.promises.unlink(file).catch(() => {}); // (never saved)
-      return;
-    }
-    // Write then rename, so a crash mid-write never leaves half a file. If the disk can't be
-    // written, the puzzle plays on and the next save tries again.
     const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
     try {
+      // What's in the file says whether another table has saved, wherever that table is. (Two
+      // servers that both look, then both write, in the same few milliseconds still cross, and the
+      // last one wins: too rare to be worth locks on a shared disk. On one server they take turns.)
+      const there = await fs.promises.readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null; // finished at another table, or never saved: free to use
+        throw err;
+      });
+      if (there !== null && there !== this.seen.get(table)) {
+        // Another table's. (Nothing to keep if this one has finished the puzzle, maybe just now.)
+        if (line[0].data !== null) this.saveApart(line.shift()!);
+        return;
+      }
+      if (data === null) {
+        await fs.promises.unlink(file).catch(() => {}); // (already gone)
+        this.seen.delete(table);
+        return;
+      }
+      // Write then rename, so a crash mid-write never leaves half a file. If the disk can't be
+      // written, the puzzle plays on and the next save tries again.
       await fs.promises.writeFile(tmp, data);
       await fs.promises.rename(tmp, file);
+      this.seen.set(table, data);
     } catch (err) {
+      if (data === null) return;
       console.error(`Couldn't save puzzle ${id}:`, err);
       try {
-        this.saveFailed?.(err, { test: this.tests.has(id) });
+        this.saveFailed?.(err, { test: w.test });
       } catch {
         /* never the save's problem */
       }
       await fs.promises.unlink(tmp).catch(() => {});
     }
+  }
+
+  /** Another table has this puzzle's file now: this table's work goes in a new one, from here on. */
+  private saveApart(w: Waiting) {
+    const { table } = w;
+    table.id = newPuzzleId();
+    this.seen.delete(table);
+    this.queue({ ...w, data: JSON.stringify(table) });
+    w.savedAs?.(table.id);
   }
 
   /** Resolves once everything saved or removed so far is on disk. */
@@ -138,12 +194,14 @@ export class PuzzleStore {
       const s = this.memory.get(id);
       return s ? structuredClone(s) : null;
     }
-    let text = this.waiting.get(id);
-    if (text === null) return null;
+    // (One waiting to be deleted is still read: it may turn out to be another table's, and stay.)
+    let text = this.waiting.get(id)?.find((w) => w.data !== null)?.data;
     try {
       text ??= await this.read(() => fs.promises.readFile(this.file(id), 'utf8'));
       const s = JSON.parse(text) as PuzzleState;
-      return valid(s) ? s : null;
+      if (!valid(s)) return null;
+      this.seen.set(s, text);
+      return s;
     } catch (err) {
       if (err instanceof StoreBusy) throw err;
       return null;

@@ -261,7 +261,8 @@ describe('puzzle saves on a slow disk', () => {
         id: 'abcdefghijklmnop', image: 'dog', imageFile: '/puzzles/dog.jpg', title: 'Dog', width: 600, height: 400, cols: 3, rows: 2, seed: 1,
         pieces: Array.from({ length: 6 }, (_, i) => ({ x, y: 0, g: i < 2 ? 0 : i })), locked: [], createdAt: 1, updatedAt: x, doneAt: null,
       });
-      for (const x of [1, 2, 3, 4, 5]) store.save(state(x)); // returns although the disk is stuck
+      const table = state(0); // (one table's puzzle, changing as it's played)
+      for (const x of [1, 2, 3, 4, 5]) store.save(Object.assign(table, state(x))); // returns although the disk is stuck
       expect((await store.load('abcdefghijklmnop'))!.updatedAt).toBe(5);
       expect((await store.summary('abcdefghijklmnop'))!.updatedAt).toBe(5);
       release();

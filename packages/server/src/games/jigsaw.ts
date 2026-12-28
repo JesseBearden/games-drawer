@@ -22,7 +22,7 @@ import {
   type PuzzleState,
   type PuzzlePick,
 } from '@tank/shared';
-import { StoreBusy, type PuzzleStore } from '../puzzleStore';
+import { newPuzzleId, StoreBusy, type PuzzleStore } from '../puzzleStore';
 import type { GameHost, Member, Outgoing, ServerGame } from './types';
 
 /** 15 times a second: as often as a browser sends a drag, so batching costs no smoothness. */
@@ -36,7 +36,6 @@ const LIVE_GAP_MS = 60;
 const SAVE_DELAY_MS = 4000;
 /** How close (as a fraction of a piece's short side) two pieces must be to snap together. */
 const SNAP = 0.22;
-const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 /** A save that hasn't come back from the disk in this long isn't waited for. */
 const LOAD_MAX_MS = 10_000;
 /**
@@ -531,14 +530,17 @@ export class JigsawGame implements ServerGame {
     if (photoIdOf(s.image)) return;
     // A puzzle nobody has moved a piece of isn't kept (so trying one out leaves no clutter),
     // and a finished one has nothing left to continue.
-    if (puzzleUntouched(s) || s.doneAt !== null) this.store.remove(s.id);
-    else this.store.save(s, { test: this.host.testOnly });
+    if (puzzleUntouched(s) || s.doneAt !== null) this.store.remove(s);
+    // Another table had saved this one too, so ours has a new id now (PuzzleStore): the pages put it
+    // on their Continue lists. Told by a pz-held about no group at all, which changes nothing on
+    // screen: a pz-state would drop the piece in your hand and zoom out.
+    else this.store.save(s, { test: this.host.testOnly, savedAs: (id) => this.host.broadcast({ t: 'pz-held', g: -1, by: null, savedAs: id }) });
   }
 
   /**
    * Save now, but only if something changed here since the last save (or it's finished, which
-   * removes it). The same puzzle can be open at another table: a table that's done nothing for a
-   * while, closing, mustn't write its old copy over what was done there since.
+   * removes it). The same puzzle can be open at another table: a table that's done nothing since
+   * that one saved, closing, has nothing of its own to keep a copy of.
    */
   private saveIfChanged() {
     const s = this.state;
@@ -616,11 +618,9 @@ export class JigsawGame implements ServerGame {
     // A small picture offers fewer pieces (each keeps MIN_PIECE_PX of it across): asking for
     // more gets its most. (The picker greys out the sizes it can't do.)
     const { cols, rows } = gridFor(image.width, image.height, Math.min(count, maxPieces(image.width, image.height)));
-    let id = '';
-    for (let i = 0; i < 16; i++) id += ID_CHARS[this.host.randomInt(ID_CHARS.length)];
     const now = this.host.now();
     this.state = {
-      id,
+      id: newPuzzleId((n) => this.host.randomInt(n)),
       image: image.id,
       imageFile: image.file,
       title: image.title,

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { cutPuzzle, maxPieces, pieceRoom, PIECE_COUNTS, PUZZLE_IMAGES, puzzleImage, Rng, SURPRISE_IMAGE, surprisePictures, TAB_REACH, tableBounds, type Box, type PuzzlePick, type ServerMessage } from '@tank/shared';
+import { cutPuzzle, maxPieces, pieceRoom, PIECE_COUNTS, PUZZLE_IMAGES, puzzleImage, Rng, SURPRISE_IMAGE, surprisePictures, TAB_REACH, tableBounds, type Box, type PuzzlePick, type PuzzleState, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { JigsawGame } from '../src/games/jigsaw';
@@ -856,6 +856,184 @@ describe('jigsaw in a room', () => {
       expect(lastChat(a.conn)).toContain("it's saved");
       expect((await puzzleSummaries(store, [s.id])).saves.map((x) => x.id)).toEqual([s.id]);
     }));
+
+  describe.each([
+    ['on one server', false],
+    ['on two servers sharing the folder (an old one finishing its games after an update, and the new one)', true],
+  ])('one saved puzzle open at two tables, %s', (_, apart) => {
+    type Table = ReturnType<typeof jigsawRoom>;
+    /** Drop piece `i` in its place in the frame. */
+    const home = (t: Table, i: number, who: 'a' | 'b' = 'a') => {
+      const s = t.game.state!;
+      t.send(who, { t: 'pz-grab', piece: i });
+      t.send(who, { t: 'pz-drop', x: (i % s.cols) * (s.width / s.cols) + 2, y: Math.floor(i / s.cols) * (s.height / s.rows) + 2 });
+    };
+    /** Pieces in the frame, in a save or on a table. */
+    const inFrame = (s: { pieces: { g: number }[]; locked: number[] }) => s.pieces.flatMap((p, i) => (s.locked.includes(p.g) ? [i] : []));
+    const told = (c: FakeConn) => pz(c, 'pz-held').flatMap((m) => (m.savedAs ? [m.savedAs] : []));
+
+    /** A puzzle saved with piece 0 in the frame, carried on at two tables. */
+    async function twice(fn: (x: { id: string; one: Table; two: Table; saves(): string[]; read(id: string): PuzzleState; save(...t: Table[]): Promise<void>; flush(): Promise<void> }) => Promise<void>) {
+      await withDir(async (dir) => {
+        const first = new PuzzleStore(dir);
+        const began = started({ puzzles: first });
+        home(began, 0);
+        began.send('a', { t: 'pz-setup' });
+        await first.flush();
+        const id = began.s.id;
+        const stores = apart ? [new PuzzleStore(dir), new PuzzleStore(dir)] : [first, first];
+        const [one, two] = stores.map((puzzles) => jigsawRoom({ puzzles }, null));
+        for (const t of [one, two]) {
+          t.game = t.start(saved(id))!;
+          await vi.waitFor(() => expect(t.game.phase).toBe('playing'));
+        }
+        const flush = async () => {
+          for (const s of stores) await s.flush();
+        };
+        await fn({
+          id,
+          one,
+          two,
+          flush,
+          saves: () => fs.readdirSync(dir).map((f) => f.replace('.json', '')).sort(),
+          read: (x) => JSON.parse(fs.readFileSync(path.join(dir, `${x}.json`), 'utf8')),
+          save: async (...tables) => {
+            for (const t of tables) run(t.mgr, t.clock, 5000);
+            await flush();
+          },
+        });
+      });
+    }
+
+    it('keeps both tables’ work: the second to save goes on with a save of its own', () =>
+      twice(async ({ id, one, two, saves, read, save }) => {
+        home(one, 1);
+        await save(one);
+        home(two, 2);
+        await save(two);
+        const copy = two.game.state!.id;
+        expect(copy).toMatch(/^[a-z0-9]{16}$/);
+        expect(copy).not.toBe(id);
+        expect(saves()).toEqual([id, copy].sort());
+        expect(inFrame(read(id))).toEqual([0, 1]);
+        expect(inFrame(read(copy))).toEqual([0, 2]);
+        // Both carry on, each with its own, and there are never more than the two.
+        for (const [i, j] of [[3, 4], [5, 6]]) {
+          home(one, i);
+          home(two, j);
+          await save(two, one);
+        }
+        expect(one.game.state!.id).toBe(id);
+        expect(two.game.state!.id).toBe(copy);
+        expect(saves()).toEqual([id, copy].sort());
+        expect(inFrame(read(id))).toEqual([0, 1, 3, 5]);
+        expect(inFrame(read(copy))).toEqual([0, 2, 4, 6]);
+        // The copy is a save like any other: nothing in it a server from before this wouldn't know.
+        expect(Object.keys(read(copy)).sort()).toEqual(Object.keys(read(id)).sort());
+      }));
+
+    // (Two servers writing in the same instant can still cross: see PuzzleStore.write.)
+    it.skipIf(apart)('both saving at the same moment keeps both', () =>
+      twice(async ({ id, one, two, saves, read, save }) => {
+        home(one, 1);
+        home(two, 2);
+        home(two, 3);
+        await save(one, two);
+        const ids = [one.game.state!.id, two.game.state!.id];
+        expect(new Set(ids).size).toBe(2);
+        expect(saves()).toEqual([...ids].sort());
+        expect(saves()).toContain(id);
+        expect(inFrame(read(ids[0]))).toEqual([0, 1]);
+        expect(inFrame(read(ids[1]))).toEqual([0, 2, 3]);
+      }));
+
+    it('the table’s pages hear the new id, and nothing else happens to them: the piece in your hand stays there', () =>
+      twice(async ({ one, two, save }) => {
+        home(one, 1);
+        await save(one);
+        home(two, 2);
+        two.send('a', { t: 'pz-grab', piece: 9 });
+        const holder = aliasOf(two.a.conn);
+        two.a.conn.sent.length = two.b.conn.sent.length = 0;
+        await save(two);
+        const copy = two.game.state!.id;
+        for (const c of [two.a.conn, two.b.conn]) {
+          expect(told(c)).toEqual([copy]);
+          expect(c.sent).toEqual([{ t: 'g', m: { t: 'pz-held', g: -1, by: null, savedAs: copy } }]);
+        }
+        // Still held: nobody else can take it, and it drops where it's put.
+        two.send('b', { t: 'pz-grab', piece: 9 });
+        expect(pz(two.b.conn, 'pz-held').at(-1)).toMatchObject({ by: holder });
+        two.send('a', { t: 'pz-drop', x: -500, y: -400 });
+        expect(two.game.state!.pieces[9].x).toBeCloseTo(-500);
+        // The other table hears nothing.
+        expect([...told(one.a.conn), ...told(one.b.conn)]).toEqual([]);
+        // Someone who comes in later gets it with the puzzle.
+        const c = joinPrivate(two.mgr, 'session-cccc', two.room.code);
+        expect(pz(c.conn, 'pz-state').at(-1)!.state!.id).toBe(copy);
+      }));
+
+    it('put away straight after a move, it’s kept as a copy too, and the pages hear', () =>
+      twice(async ({ id, one, two, saves, read, save, flush }) => {
+        home(one, 1);
+        await save(one);
+        home(two, 2);
+        two.send('a', { t: 'pz-setup' });
+        expect(two.room.game).toBeNull();
+        await flush();
+        const [copy] = told(two.a.conn);
+        expect(saves()).toEqual([id, copy].sort());
+        expect(inFrame(read(id))).toEqual([0, 1]);
+        expect(inFrame(read(copy))).toEqual([0, 2]);
+      }));
+
+    it('a table that has done nothing writes nothing, when it closes or puts it away', () =>
+      twice(async ({ id, one, two, saves, read, save, flush }) => {
+        home(one, 1);
+        await save(one);
+        const before = JSON.stringify(read(id));
+        run(two.mgr, two.clock, 10_000);
+        two.send('a', { t: 'pz-setup' });
+        two.room.close('empty');
+        await flush();
+        expect(saves()).toEqual([id]);
+        expect(JSON.stringify(read(id))).toBe(before);
+        expect(told(two.a.conn)).toEqual([]);
+      }));
+
+    it('finishing it deletes the save, but never one the other table has made since', () =>
+      twice(async ({ id, one, two, saves, read, save, flush }) => {
+        home(one, 1);
+        await save(one);
+        for (let i = 1; i < two.game.state!.pieces.length; i++) home(two, i);
+        expect(two.game.phase).toBe('done');
+        await flush();
+        two.send('a', { t: 'pz-setup' });
+        await flush();
+        expect(saves()).toEqual([id]);
+        expect(inFrame(read(id))).toEqual([0, 1]);
+        // And when the other finishes, it goes.
+        for (let i = 2; i < one.game.state!.pieces.length; i++) home(one, i);
+        expect(one.game.phase).toBe('done');
+        await flush();
+        expect(saves()).toEqual([]);
+      }));
+
+    it('one finished and deleted is saved again by the table still doing it', () =>
+      twice(async ({ id, one, two, saves, read, save, flush }) => {
+        for (let i = 1; i < one.game.state!.pieces.length; i++) home(one, i);
+        await flush();
+        expect(saves()).toEqual([]);
+        home(two, 2);
+        await save(two);
+        expect(saves()).toEqual([id]);
+        expect(inFrame(read(id))).toEqual([0, 2]);
+        // The finished table, closing, leaves it.
+        one.room.close('empty');
+        await flush();
+        expect(saves()).toEqual([id]);
+      }));
+  });
 
   it('will not load a save that has been tampered with', () =>
     withDir(async (dir) => {

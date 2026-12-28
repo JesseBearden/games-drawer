@@ -77,7 +77,13 @@ const NO_CANVAS = new Error('no canvas');
  * kept when the table goes. A reconnect (a phone does one at every unlock) builds the table again,
  * and you carry on where you were rather than being zoomed out to the whole table.
  */
-let lastLook: { id: string; x: number; y: number; s: number } | null = null;
+let lastLook: { puzzle: string; x: number; y: number; s: number } | null = null;
+
+/**
+ * Which puzzle this is, whatever id it's saved under: the picture and how it's cut. (Its id changes
+ * partway through when another table saves the same one: see pz-held's `savedAs`.)
+ */
+const puzzleKey = (s: PuzzleState) => `${s.image}:${s.pieces.length}:${s.seed}`;
 
 interface PieceArt {
   canvas: HTMLCanvasElement;
@@ -281,7 +287,7 @@ export class JigsawTable implements View {
   onGameMessage(m: GameServerMessage) {
     switch (m.t) {
       case 'pz-state': {
-        const fresh = m.state?.id !== this.state?.id;
+        const fresh = (m.state && puzzleKey(m.state)) !== (this.state && puzzleKey(this.state));
         this.phase = m.phase;
         this.state = m.state;
         this.held = new Map(m.held.map((h) => [h.g, h.by]));
@@ -445,7 +451,7 @@ export class JigsawTable implements View {
   private async prepareArt() {
     const s = this.state;
     if (!s) return;
-    const key = `${s.id}:${s.seed}`;
+    const key = puzzleKey(s);
     if (this.artFor === key) {
       this.fit();
       return;
@@ -469,7 +475,7 @@ export class JigsawTable implements View {
       const wait = Math.min(ART_RETRY_MOST_MS, ART_RETRY_MS * 2 ** this.artMisses.n++);
       this.artRetry = window.setTimeout(() => {
         const now = this.state;
-        if (!this.artFor && now && this.phase !== 'setup' && `${now.id}:${now.seed}` === key) void this.prepareArt();
+        if (!this.artFor && now && this.phase !== 'setup' && puzzleKey(now) === key) void this.prepareArt();
       }, wait);
       return;
     }
@@ -502,7 +508,7 @@ export class JigsawTable implements View {
     loading.hidden = true;
     loading.textContent = 'Cutting pieces…';
     this.fit();
-    this.lookAgain(s.id);
+    this.lookAgain(key);
   }
 
   /** The pieces' canvases, emptied (not just dropped: Safari is slow to give canvas memory back). */
@@ -512,12 +518,12 @@ export class JigsawTable implements View {
   }
 
   /** Back to where you were looking at this puzzle before the table was built again (lastLook). */
-  private lookAgain(id: string) {
+  private lookAgain(puzzle: string) {
     const was = lastLook;
     lastLook = null;
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
-    if (was?.id !== id || !w || !h) return;
+    if (was?.puzzle !== puzzle || !w || !h) return;
     const { min, max } = this.zoomRange();
     this.cam.s = Math.min(max, Math.max(min, was.s));
     this.cam.x = was.x - w / 2 / this.cam.s;
@@ -1595,7 +1601,7 @@ export class JigsawTable implements View {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     if (s && this.phase !== 'setup' && this.art.length === s.pieces.length && w && h) {
-      lastLook = this.cam.s > this.lastFit * 1.03 ? { id: s.id, x: this.cam.x + w / 2 / this.cam.s, y: this.cam.y + h / 2 / this.cam.s, s: this.cam.s } : null;
+      lastLook = this.cam.s > this.lastFit * 1.03 ? { puzzle: puzzleKey(s), x: this.cam.x + w / 2 / this.cam.s, y: this.cam.y + h / 2 / this.cam.s, s: this.cam.s } : null;
     }
     this.freeHeldShadows();
     // Stop cutting pieces (prepareArt checks artFor between pieces), and give the canvases back
