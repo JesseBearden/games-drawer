@@ -104,6 +104,13 @@ export class SolPlayer {
     this.keep();
   }
 
+  /** The Hint button there or not. */
+  setHint(on: boolean) {
+    if (this.game.hint === on) return;
+    this.game.hint = on;
+    this.keep();
+  }
+
   /** Looks at what's saved: true if another tab has played on (or dealt again), and that's the game here now. */
   look(): boolean {
     const raw = readSaved(this.variant);

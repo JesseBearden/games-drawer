@@ -117,7 +117,7 @@ exactly one thing, so nobody has to guess.
 | Signal | It means |
 | --- | --- |
 | Cobalt | The main button (one per screen), the words on other buttons, links, something picked |
-| Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass) |
+| Sunflower | Whose turn it is (while Hearts passes cards: everyone who still has to pass). In the solitaire games, which have no turns: what a hint points to (Claude's call, 2026-12-28) |
 | Tomato | Something is off: a mic the table can't hear (not on yet, turned off, muted, or not working: blocked, or none found), unread messages, leaving, and what's wrong (a wrong code, a name that's missing: a strip of tomato felt laid flat on the page, white words; user, 2026-12-15, from pictures: kept over ink words beside a small tomato mark, "The current looks better"). The mic tab is cobalt only while the table hears you (user, 2026-12-15; a mic off because you chose was white, 2026-12-14) |
 
 The rest: linen (the pages, and every sheet's body), paper (cream: a sheet's header or title band, Messages, the bar's tabs), white, mat (grey), the green card table (`--baize`), dove
@@ -280,8 +280,9 @@ Use one word for each thing, everywhere.
 | First name, like Penny or Penny B (the hint in the join page's name box, with the site's own example names: user, 2026-12-15, agreed from Claude's recommendation) | like Mike or Mike B |
 | Surprise me (Jigsaw's tile for a picture picked when the puzzle starts; user, 2026-12-15) | Random, Shuffle, I'm feeling lucky |
 | Show more pictures (under Jigsaw's pictures), opening **All pictures**, closed with **Done** (user, 2026-12-15, from the pictures) | See all, Load more, Browse, Next page |
-| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
+| Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** and **Hint** (user, 2026-12-28), each with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
 | Undo (the button in a solitaire game, and its line: "**Undo** takes back your last move, as many times as you like."; off: "Every move stands: no taking it back."). At a table it takes back only your own last move, in your own deal. | Take back, Go back, an arrow on its own |
+| Hint (the button beside Undo in a solitaire game: user, 2026-12-28; its lines are Claude's: "**Hint** points out a good move, and leaves it to you to make."; off: "No hints: every move is yours to find."). With nothing worth doing: "No good moves left." | Help, Tip, Show me, a light bulb on its own |
 | "These are just for you. Everyone picks their own." (under a solitaire game's choices, with friends at the table: Claude's words, 2026-12-28) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |

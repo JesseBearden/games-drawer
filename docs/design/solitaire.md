@@ -32,7 +32,7 @@ their own deal; the table is for talking. All four are under construction.
     that's behind shows the newer game first, and your next tap plays on from there.
   - On its page, a saved game gives the strip **New game** and **Rejoin your game** (the main
     one). Choices made there are for the next deal, and the page says so when they differ. Undo
-    is the exception: On or Off applies to the game you go back to.
+    and Hint are the exceptions: On or Off applies to the game you go back to.
   - It's only in that browser on that device. On an iPhone, Safari and the home screen icon are
     separate, Safari can clear it after about 7 days of use without a visit, and private browsing
     doesn't keep it (the user knew all this before saying yes).
@@ -49,17 +49,17 @@ their own deal; the table is for talking. All four are under construction.
   limit share the first bank, as turning one can do all that turning three can), Pyramid one for
   once through (only 3.9% can be won) (`winnableSeeds`). 1000 deals in each new bank.
 - **Rules agreed:** Solitaire turns three at a time with no limit on trips through the pile. No
-  hint for now. No scores: a win goes in Messages ("Penny won Spider (2 suits)!").
+  scores: a win goes in Messages ("Penny won Spider (2 suits)!").
 - **Optional rules** (user, 2026-12-15: "Can you add some optional rules to solitaire? Draw 1 vs.
   Draw 3. Total trips through the deck. Undo: On / Off."), on each game's page under How to play,
   the way Spider's suits are (`solHtml` in lobby.ts, `solChoices.ts` in shared):
   - Solitaire: **How many cards to draw?** Draw 1 or Draw 3. **How many times through the pile?**
-    No limit, 3 times or Once. **Undo** On or Off.
-  - Pyramid: How many times through the pile? (3 times to start, as before) and Undo.
-  - Spider (after its suits) and FreeCell: Undo.
+    No limit, 3 times or Once. **Undo** On or Off. **Hint** On or Off (user, 2026-12-28).
+  - Pyramid: How many times through the pile? (3 times to start, as before), Undo and Hint.
+  - Spider (after its suits) and FreeCell: Undo and Hint.
   - Each starts as it was before there was a choice (Draw 3, no limit; Pyramid 3 times), with
     Undo **on** (Claude's call, for the user's review: the old "no undo" was for now, and most
-    people expect it). From a game's address, those first rules.
+    people expect it) and Hint **on** (user, 2026-12-28). From a game's address, those first rules.
   - A line under each says what it means ("Tap the pile to turn over one card at a time: the
     easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
     back your last move, as many times as you like." / "Every move stands: no taking it back.").
@@ -75,10 +75,53 @@ their own deal; the table is for talking. All four are under construction.
   Everyone plays their own deal, so it only ever takes back your own move, in your own game,
   whoever else is at the table; someone watching you sees it go back. Greyed (felt.css's disabled
   look) until there's something to take back. A column under it closes up to end above it
-  (`measureUndo`), so no card hides behind it (on a phone on its side, Spider's first column).
+  (`measureTools`), so no card hides behind it (on a phone on its side, Spider's first columns).
   At a win, while the game finishes itself, and with no moves left it steps out of sight but
   keeps its place, so nothing moves; the no-moves strip then has its own Undo beside Deal again.
   Not while watching someone. Nothing past a win or once it's finishing by itself.
+- **Hint** (user, 2026-12-28; it replaces "no hint for now"), with it on: a second white felt button
+  beside Undo. A tap points out a good move, the card and where it goes, and never makes it. With
+  nothing on the table worth doing it points to the pile. Tapped again with nothing moved, it shows
+  the next best, and in the end the first again (FreeCell has just the one). It goes once you move. While it shows, tapping a card it has lifted
+  sends it where the hint points (Claude's call: a tap alone would send it where it goes best, which
+  can be somewhere else).
+  - *How it looks* (Claude's call): the card to move, and what's on it, lifts on a band of
+    sunflower and leans twice towards where it goes; that place, a card or an empty spot, lies on
+    a band too. No turns here, so sunflower isn't whose turn it is; it's "this one", as on the
+    card that would go out in Three Thirteen. With less motion asked for, it doesn't lean. A
+    screen reader hears it said ("Hint: the Jack of spades onto the Queen of hearts.").
+  - *Where it is:* side by side with Undo in the bottom-left corner. On a phone on its side the
+    two stand one over the other, clear of the cards; Spider's ten columns reach that corner, so
+    there they stay side by side, and the columns under them end above them. No card is ever
+    under either (a browser test looks at all four designs). Never while watching someone.
+  - *Nothing left:* the usual strip, "No moves left.", and no Hint button. When cards can still be
+    moved about but none of it helps, a tap says so on the same strip: "No good moves left."
+    (Claude's words).
+  - *It only knows what you know* (`solSeen`): face-down cards, and the pile until it's been through
+    once, are blanked out before anything looks at the table. So it can't promise a win, and the
+    same table always gets the same hint, whatever's under it (a test turns the hidden cards round).
+  - *How it thinks* (`solHint.ts` in shared): Solitaire and Pyramid list everything worth aiming for
+    (a card turned over, one from the pile played, one home, the next card of the pile), try each in
+    24 made-up deals that fit what's in view, and pick the one that can still be won in the most.
+    Once everything's been seen they look for the way to win and keep to it, as FreeCell does from
+    the start. Spider looks for the tidiest table it can reach (`solver/spiderPlans.ts`), and deals
+    a row when nothing's tidier. The solvers are the deal finder's, moved to shared. On a Mac most
+    hints are instant and the slowest took a third of a second; on a slow phone it stops at half a
+    second and goes by what it has.
+  - *No going round in circles:* a hint begins a plan and keeps to it while you follow it, and every
+    plan ends in something that's never undone (a card turned over, gone from the pile or home, a row
+    dealt) or, in Spider and FreeCell, a tidier table.
+  - *How often it wins*, taking every hint from the deal on, on the site's winnable deals it wasn't
+    tuned on (`scripts/solitaire-hints.ts`, 2026-12-28; 30 to 100 deals each, so give or take 10 or
+    so; no game went on for ever):
+
+    | Game | Won |
+    | --- | --- |
+    | FreeCell | 100% |
+    | Pyramid: no limit, 3 times, once through | 97%, 93%, 27% |
+    | Spider: one suit, two, four | 92%, 57%, 10% |
+    | Solitaire, Draw 1: no limit, 3 times, once through | 70%, 67%, 13% |
+    | Solitaire, Draw 3: no limit, 3 times, once through | 53%, 17%, 13% |
 - **Words** (2026-12-15, for DESIGN.md's word list): **Draw 1** and **Draw 3** for the choice
   (not "Turn 1"); tapping the pile still turns cards over. **the pile**, and **times through the
   pile**: No limit, 3 times, Once (not trips, passes, rounds, recycles or the deck). **Undo**, with
@@ -111,7 +154,7 @@ their own deal; the table is for talking. All four are under construction.
   lifts), then the one that makes 13 with it; tap it again to put it down, or another to pick that
   instead. Or drag one onto the other. A King comes off with one tap. "No moves left" once no card
   free in the pyramid can ever meet one that makes 13 with it (`pyramidHasMove`). Its deals come
-  from the bank too, proved by `scripts/solitaire/pyramid.ts` (3,000 at first; about 63% of deals
+  from the bank too, proved by `packages/shared/src/solver/pyramid.ts` (3,000 at first; about 63% of deals
   could be won).
 - **Pyramid's and FreeCell's icons** (user's picks, 2026-12-15) were drawn by Codex in the felt
   icons' style, three options each. Pyramid's is six cards stacked as the game deals them (one,

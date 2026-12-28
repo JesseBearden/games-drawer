@@ -60,7 +60,7 @@ function table(game: SolVariant = 'klondike') {
 }
 
 const send = (room: Room, session: string, m: object) => room.handle(session, { t: 'g', m } as never);
-const RULES: SolRules = { draw: 3, trips: 0, undo: true };
+const RULES: SolRules = { draw: 3, trips: 0, undo: true, hint: true };
 let ids = 0;
 const deal = (variant: SolVariant = 'klondike', suits: 1 | 2 | 4 = 4): SolGame => solNewGame(variant, suits, RULES, { seed: 11, swap: 0, id: ++ids, back: 3, n: 1 });
 const show = (room: Room, session: string, g: SolGame) => send(room, session, { t: 'sol-show', view: solShownOf(g) });

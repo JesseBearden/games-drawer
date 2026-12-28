@@ -44,6 +44,8 @@ export interface SolGame {
   moves: number;
   /** Undo is on. */
   undo: boolean;
+  /** Hint is on. */
+  hint: boolean;
   won: boolean;
   /** Finishing by itself (solCanFinish), a card at a time. */
   finishing: boolean;
@@ -61,7 +63,7 @@ export const SOL_UNDO_STEPS = 200;
 
 /** A new game. `seed` and `swap` are solDeal's; `id`, `back` and `n` as in SolGame. */
 export function solNewGame(variant: SolVariant, suits: SolSuitCount, rules: SolRules, o: { seed: number; swap: number; id: number; back: number; n: number }): SolGame {
-  const g: SolGame = { board: solDeal(variant, suits, o.seed, o.swap, rules), id: o.id, back: o.back, n: o.n, moves: 0, undo: rules.undo, won: false, finishing: false, stuck: false, past: [] };
+  const g: SolGame = { board: solDeal(variant, suits, o.seed, o.swap, rules), id: o.id, back: o.back, n: o.n, moves: 0, undo: rules.undo, hint: rules.hint, won: false, finishing: false, stuck: false, past: [] };
   solSettle(g);
   return g;
 }
@@ -211,6 +213,8 @@ export interface SolSave {
   draw: number;
   trips: number;
   undo: boolean;
+  /** (Not in games saved before there were hints: those have them.) */
+  hint: boolean;
   id: number;
   back: number;
   n: number;
@@ -221,7 +225,7 @@ export interface SolSave {
 /** A game as it's saved. */
 export function packSolGame(g: SolGame, at: number): string {
   const b = g.board;
-  const save: SolSave = { v: SOL_SAVE_VERSION, game: b.variant, at, moves: g.moves, suits: b.suits, draw: b.draw, trips: b.trips, undo: g.undo, id: g.id, back: g.back, n: g.n, board: packSolBoard(b), past: g.past };
+  const save: SolSave = { v: SOL_SAVE_VERSION, game: b.variant, at, moves: g.moves, suits: b.suits, draw: b.draw, trips: b.trips, undo: g.undo, hint: g.hint, id: g.id, back: g.back, n: g.n, board: packSolBoard(b), past: g.past };
   return JSON.stringify(save);
 }
 
@@ -253,6 +257,7 @@ export function unpackSolGame(raw: string | null, variant: SolVariant): { game: 
       n: whole(s.n, 1, 1e6) ? s.n : 1,
       moves: whole(s.moves, 0, 1e6) ? s.moves : 0,
       undo: s.undo !== false,
+      hint: s.hint !== false,
       won: false,
       finishing: false,
       stuck: false,

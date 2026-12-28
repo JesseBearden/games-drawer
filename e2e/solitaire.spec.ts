@@ -1,8 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { SolCard } from '../packages/shared/src/solitaire';
 import { expect, newPlayer, test } from './fixtures';
 import { at, joinByInvite, notNow, openPage, start, tableCode, tapBar, watchErrors } from './helpers';
-import { faceUp, gameWith, nearlyWon, losable, noMovesLeft, openGame, pile, saved } from './solGames';
+import { faceUp, gameWith, longColumns, nearlyWon, losable, noMovesLeft, nothingGoodLeft, openGame, pile, saved } from './solGames';
 
 test('a first visit to /solitaire deals you straight in, with nothing asked', async ({ page }) => {
   const errors = watchErrors(page);
@@ -201,8 +201,9 @@ test('friends play different solitaire games at one table: going to another move
 test('the last card home: the cards hop, then You won! with Deal again; a win isn’t kept', async ({ page }) => {
   const errors = watchErrors(page);
   await openGame(page, nearlyWon());
-  await expect(page.locator('#solitaire-view .sol-card')).toHaveCount(9);
-  // (One card left, and it goes by itself.)
+  // (One card left, and it goes by itself, a tenth of a second after the page opens: the top two of each suit are what's left to see.)
+  await expect(page.locator('#solitaire-view .sol-card')).toHaveCount(8);
+  await expect(page.locator('#solitaire-view .sol-card[data-k="KC0"]')).toHaveClass(/sol-home/);
   const sheet = page.locator('#solitaire-view .sol-sheet');
   await expect(sheet.locator('h2')).toHaveText('You won!');
   expect(await saved(page, 'klondike')).toBeNull();
@@ -247,6 +248,84 @@ test('Undo: in the bottom-left corner, greyed until there’s a move to take bac
   await expect(undo).toBeDisabled();
   await openGame(page, gameWith('klondike', { tableau: nearlyWon().board.tableau.map((c, i) => (i ? { down: [], up: [(['2S0', '5H0', '8D0', 'JS0', '9C0', '3H0'] as SolCard[])[i - 1]] } : c)) }, { undo: false }));
   await expect(undo).toBeHidden();
+});
+
+/** The bands a hint draws: the cards to move, and where they go. */
+const bands = (page: Page) => ({ from: page.locator('#solitaire-view .sol-band-from'), to: page.locator('#solitaire-view .sol-band-to') });
+/** How far apart two things' top left corners are. */
+const apart = async (a: Locator, b: Locator) => {
+  const [p, q] = [(await a.boundingBox())!, (await b.boundingBox())!];
+  return Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
+};
+
+test('Hint: beside Undo, points out a move and where it goes without making it; gone with Hint off', async ({ page }) => {
+  // (User, 2026-12-28.) The Jack and the 10 on it go on the Queen, which turns over what's under them.
+  const table = ['QH0', '2S0', '5H0', '8D0', '2C0', '6C0', 'JS0 TH0'].map((c) => ({ down: [] as SolCard[], up: c.split(' ') }));
+  await openGame(page, gameWith('klondike', { tableau: table }));
+  const hint = page.locator('#solitaire-view .sol-hint');
+  const undo = (await page.locator('#solitaire-view .sol-undo').boundingBox())!;
+  const box = (await hint.boundingBox())!;
+  // Side by side, or on a phone on its side one over the other: never on each other.
+  expect(box.x >= undo.x + undo.width || box.y >= undo.y + undo.height).toBe(true);
+  const before = (await saved(page, 'klondike'))!;
+  await hint.click();
+  const { from, to } = bands(page);
+  await expect(from).toHaveCount(1);
+  await settled(page);
+  expect(await page.locator('#solitaire-view .sol-card.sol-hinted').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.k).sort())).toEqual(['JS0', 'TH0']);
+  expect(await apart(to, cardIn(page)('QH0'))).toBeLessThan(2);
+  await expect(page.locator('#solitaire-view .said-aloud')).toHaveText('Hint: the Jack of spades onto the Queen of hearts.');
+  // It's only pointed out.
+  expect((await saved(page, 'klondike'))!.board).toBe(before.board);
+  // Tap either of them and they go where it points; and the move made, the hint goes.
+  await cardIn(page)('TH0').click();
+  await expect(cardIn(page)('JS0')).toHaveAttribute('data-pile', 't0');
+  await expect(cardIn(page)('TH0')).toHaveAttribute('data-pile', 't0');
+  await expect(from).toHaveCount(0);
+  await expect(to).toHaveCount(0);
+  await openGame(page, gameWith('klondike', { tableau: table.map((c) => ({ ...c })) }, { hint: false }));
+  await expect(page.locator('#solitaire-view .sol-undo')).toBeVisible();
+  await expect(hint).toBeHidden();
+});
+
+test('Hint: the pile when nothing on the table is worth doing; and when nothing is at all, it says so', async ({ page }) => {
+  const tops = (['KS0', 'KH0', 'KC0', 'KD0', '9H0', '9D0', '9S0'] as SolCard[]).map((c) => ({ down: [] as SolCard[], up: [c] }));
+  // (The 8 the pile turns up goes on a 9: there is something in it, which a hint can't know.)
+  await openGame(page, gameWith('klondike', { stock: ['8C0', '6C0', '7C0'], tableau: tops }));
+  const hint = page.locator('#solitaire-view .sol-hint');
+  await hint.click();
+  const { from, to } = bands(page);
+  await expect(to).toHaveCount(1);
+  await expect(from).toHaveCount(0);
+  await settled(page);
+  expect(await apart(to, pile(page))).toBeLessThan(2);
+  await pile(page).click();
+  await expect(to).toHaveCount(0);
+  await openGame(page, nothingGoodLeft());
+  const strip = page.locator('#solitaire-view .sol-strip-note');
+  await expect(strip).toBeHidden();
+  await hint.click();
+  await expect(strip).toContainText('No good moves left.');
+  await expect(strip.getByRole('button', { name: 'Deal again' })).toBeVisible();
+  await expect(hint).toBeHidden();
+});
+
+test('Undo and Hint never cover a card, however long the columns', async ({ page }) => {
+  for (const v of ['klondike', 'spider', 'freecell', 'pyramid'] as const) {
+    await openGame(page, longColumns(v));
+    for (const size of [{ width: 393, height: 711 }, { width: 711, height: 360 }, { width: 568, height: 320 }, { width: 1024, height: 700 }, { width: 820, height: 1100 }]) {
+      await page.setViewportSize(size);
+      await expect(page.locator('#solitaire-view .sol-hint')).toBeVisible();
+      await settled(page);
+      const over = () => page.evaluate(() => {
+        const boxes = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s), (e) => ({ k: e.dataset.k ?? e.textContent, r: e.getBoundingClientRect() }));
+        const cards = boxes('#solitaire-view .sol-card');
+        return boxes('#solitaire-view .sol-tools button').flatMap((b) => cards.filter((c) => c.r.left < b.r.right && c.r.right > b.r.left && c.r.top < b.r.bottom && c.r.bottom > b.r.top).map((c) => `${b.k} over ${c.k}`));
+      });
+      // (The table's laid out again just after the screen changes size.)
+      await expect.poll(over, { message: `${v} at ${size.width} x ${size.height}`, timeout: 3000 }).toEqual([]);
+    }
+  }
 });
 
 /** FreeCell with a run of three (9, 8, 7) on the first column that goes on the 10 of spades. The other columns have the rest under their last card. */

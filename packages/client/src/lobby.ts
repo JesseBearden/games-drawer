@@ -1241,9 +1241,9 @@ export class LobbyView implements View {
   /**
    * The solitaire games' optional rules (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through
    * the deck. Undo: On / Off"): Solitaire turns one card or three, Solitaire and Pyramid go through
-   * the pile as often as you like, 3 times or once, and every game has Undo on or off. Each game
-   * starts with the rules it had before there was a choice (solDefaultRules), and Undo on. They're
-   * your own, at a table too: everyone picks theirs (user, 2026-12-28).
+   * the pile as often as you like, 3 times or once, and every game has Undo and Hint (user,
+   * 2026-12-28), on or off. Each game starts with the rules it had before there was a choice
+   * (solDefaultRules), and with Undo and Hint on. They're your own, at a table too: everyone picks theirs (user, 2026-12-28).
    */
   private solHtml(game: SolVariant, c: Shown, first = '') {
     const r = solRulesFor(game, c.sol);
@@ -1264,10 +1264,14 @@ export class LobbyView implements View {
     }
     html += '<h2 class="pc-h3">Undo</h2><div class="tb-count" role="radiogroup" aria-label="Undo">';
     html += choice('data-sol-undo', 1, r.undo, 'On') + choice('data-sol-undo', 0, !r.undo, 'Off');
+    html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>`;
+    html += '<h2 class="pc-h3">Hint</h2><div class="tb-count" role="radiogroup" aria-label="Hint">';
+    html += choice('data-sol-hint', 1, r.hint, 'On') + choice('data-sol-hint', 0, !r.hint, 'Off');
+    html += `</div><p class="tb-sub">${r.hint ? '<b>Hint</b> points out a good move, and leaves it to you to make.' : 'No hints: every move is yours to find.'}</p>`;
     // (The game you have saved was dealt by its own: they're for the next.)
     const saved = this.table.pick === game ? null : savedGame(game);
     const other = saved?.begun && (saved.rules.draw !== r.draw || saved.rules.trips !== r.trips || (game === 'spider' && saved.suits !== c.spider));
-    html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>${other ? '<p class="tb-sub">The game you have saved keeps the rules it started with. These are for the next one.</p>' : ''}`;
+    if (other) html += '<p class="tb-sub">The game you have saved keeps the rules it started with. These are for the next one.</p>';
     if (this.here() > 1) html += '<p class="tb-sub">These are just for you. Everyone picks their own.</p>';
     return html + '</section>';
   }
@@ -1506,11 +1510,11 @@ export class LobbyView implements View {
       this.choose({ spider: Number(spSuits) });
       return;
     }
-    const sol = t.closest<HTMLElement>('[data-sol-draw], [data-sol-trips], [data-sol-undo]')?.dataset;
+    const sol = t.closest<HTMLElement>('[data-sol-draw], [data-sol-trips], [data-sol-undo], [data-sol-hint]')?.dataset;
     if (sol && g && isSolVariant(g)) {
       const was = solRulesFor(g, current.sol);
-      const n = Number(sol.solDraw ?? sol.solTrips ?? sol.solUndo);
-      const rules: SolRules = sol.solDraw !== undefined ? { ...was, draw: n as SolRules['draw'] } : sol.solTrips !== undefined ? { ...was, trips: n as SolRules['trips'] } : { ...was, undo: n === 1 };
+      const n = Number(sol.solDraw ?? sol.solTrips ?? sol.solUndo ?? sol.solHint);
+      const rules: SolRules = sol.solDraw !== undefined ? { ...was, draw: n as SolRules['draw'] } : sol.solTrips !== undefined ? { ...was, trips: n as SolRules['trips'] } : sol.solUndo !== undefined ? { ...was, undo: n === 1 } : { ...was, hint: n === 1 };
       this.choose({ sol: solRulesFor(g, rules) });
       return;
     }

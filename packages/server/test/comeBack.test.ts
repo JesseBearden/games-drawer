@@ -103,7 +103,7 @@ const now = (x: unknown) => JSON.stringify(x);
 function showDeal(room: Room, session: string, seed = 3) {
   const game = room.game!.id;
   if (!isSolVariant(game)) return;
-  const g = solNewGame(game, 4, { draw: 1, trips: 0, undo: true }, { seed, swap: 0, id: seed, back: 1, n: 1 });
+  const g = solNewGame(game, 4, { draw: 1, trips: 0, undo: true, hint: true }, { seed, swap: 0, id: seed, back: 1, n: 1 });
   room.handle(session, { t: 'g', m: { t: 'sol-show', view: solShownOf(g) } });
 }
 

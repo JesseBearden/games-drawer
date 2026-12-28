@@ -26,7 +26,7 @@ import {
 
 /** Someone's own solitaire game: played on their page and saved there (user, 2026-12-28). */
 
-const RULES: SolRules = { draw: 3, trips: 0, undo: true };
+const RULES: SolRules = { draw: 3, trips: 0, undo: true, hint: true };
 const deal = (variant: SolVariant = 'klondike', o: { suits?: SolSuitCount; rules?: Partial<SolRules>; seed?: number } = {}): SolGame =>
   solNewGame(variant, o.suits ?? (variant === 'spider' ? 2 : 4), { ...RULES, ...(variant === 'pyramid' ? { draw: 1, trips: 3 } : variant === 'klondike' ? {} : { draw: 1 }), ...o.rules }, { seed: o.seed ?? 11, swap: 3, id: 77, back: 5, n: 2 });
 const suitUpTo = (s: string, to: number) => 'A23456789TJQK'.slice(0, to).split('').map((r) => `${r}${s}0`);

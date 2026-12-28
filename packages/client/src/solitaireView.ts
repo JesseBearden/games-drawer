@@ -10,7 +10,9 @@ import {
   solBestMove,
   solBoardOf,
   solCanMove,
+  SolHinter,
   solMove,
+  solPicked,
   solRulesFor,
   solShownOf,
   solTurnsLeft,
@@ -22,6 +24,7 @@ import {
   type SolCard,
   type SolitaireView,
   type SolMove,
+  type SolStep,
   type SolVariant,
 } from '@tank/shared';
 import { CARD_DESIGNS, CardStage, markSpeaking, type CardDesign, type CardDesignName } from './cardTable';
@@ -316,6 +319,9 @@ const sameOwner = (a: SolitaireView, b: SolitaireView) => (a.mine || b.mine ? a.
 
 const rankOf = (c: SolCard) => (c[0] === 'T' ? '10' : c[0]) as Rank;
 const suitOf = (c: SolCard) => c[1] as Suit;
+const RANK_WORDS: Partial<Record<Rank, string>> = { A: 'Ace', J: 'Jack', Q: 'Queen', K: 'King' };
+const SUIT_WORDS: Record<Suit, string> = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' };
+const cardWords = (c: SolCard) => `the ${RANK_WORDS[rankOf(c)] ?? rankOf(c)} of ${SUIT_WORDS[suitOf(c)]}`;
 
 /**
  * Solitaire, Spider and FreeCell (user, 2026-12-13): everyone at the table plays their own deal, on
@@ -371,10 +377,16 @@ export class SolitaireTable implements View {
   private fits = new Map<string, string>();
   private fitsFor = '';
   /**
-   * Where the Undo button sits over the stage, in the design's px, while your game has Undo on: a
-   * column under it closes up to end above it (placeAll), so no card is ever hidden behind it.
+   * Where the Undo and Hint buttons sit over the stage, in the design's px, while your game has
+   * them: a column under one closes up to end above it (placeAll), so no card is ever hidden
+   * behind it.
    */
-  private undoZone: { x0: number; x1: number; y: number } | null = null;
+  private toolZones: { x0: number; x1: number; y: number }[] = [];
+  /** Works out your game's hints (shared solHint.ts), and which game it's been doing it for. */
+  private hinter = new SolHinter();
+  private hinterFor = 0;
+  /** What the Hint button is pointing out: a move, the pile, or that there's nothing good left ('none'). */
+  private hint: SolStep | 'none' | null = null;
   private disposed = false;
 
   constructor(private shell: ShellApi) {
@@ -388,7 +400,11 @@ export class SolitaireTable implements View {
         <div class="sol-cards"></div>
       </div>
       <div class="sol-note" hidden></div>
-      <button class="pc-btn pc-btn-plain sol-undo" data-act="undo" type="button">Undo</button>
+      <div class="sol-tools">
+        <button class="pc-btn pc-btn-plain sol-undo" data-act="undo" type="button">Undo</button>
+        <button class="pc-btn pc-btn-plain sol-hint" data-act="hint" type="button">Hint</button>
+      </div>
+      <p class="said-aloud" role="status"></p>
       <div class="sol-safe" aria-hidden="true"></div>
       <div class="sol-probe" aria-hidden="true"></div>`;
     this.stageEl = this.q('.sol-stage');
@@ -410,7 +426,11 @@ export class SolitaireTable implements View {
     const deal = shell.solo.takeDeal();
     const had = shell.solo.chosen(v);
     this.player = new SolPlayer(v, deal && this.dealt(deal), this.dealt(had));
-    if (had?.sol) this.player.setUndo(solRulesFor(v, had.sol).undo);
+    if (had?.sol) {
+      const { undo, hint } = solRulesFor(v, had.sol);
+      this.player.setUndo(undo);
+      this.player.setHint(hint);
+    }
     this.layout();
     // A game you're coming back to is just there; a new one is dealt out.
     const kept = this.player.game.moves > 0;
@@ -478,7 +498,7 @@ export class SolitaireTable implements View {
   private dealt(c: GameChoices | null): SolDealt {
     const v = this.variant();
     const last = this.player?.game;
-    const rules = last && { draw: last.board.draw, trips: last.board.trips, undo: last.undo };
+    const rules = last && { draw: last.board.draw, trips: last.board.trips, undo: last.undo, hint: last.hint };
     return { suits: v !== 'spider' ? 4 : isSolSuitCount(c?.spider) ? c.spider : (last?.board.suits ?? 1), rules: solRulesFor(v, c?.sol ?? rules) };
   }
 
@@ -588,6 +608,7 @@ export class SolitaireTable implements View {
     const prev = this.view;
     this.view = v;
     this.picked = null;
+    this.hint = null;
     // Another of the four games (someone you're watching plays Spider, or you're back from it): the
     // table is laid out for it, and the game's just there.
     if (prev && prev.variant !== v.variant) {
@@ -597,7 +618,7 @@ export class SolitaireTable implements View {
       this.layout();
       return;
     }
-    if (!prev || prev.undo !== v.undo || prev.mine !== v.mine) this.measureUndo();
+    if (!prev || prev.deal !== v.deal || prev.undo !== v.undo || prev.mine !== v.mine) this.measureTools();
     // Watching someone, or back to your own: their game just shows, without dealing it out.
     const switched = kept || (!!prev && !sameOwner(prev, v));
     const fresh = !prev || prev.deal !== v.deal || switched;
@@ -738,37 +759,125 @@ export class SolitaireTable implements View {
     void keepArt(faceArt(this.lay.phone));
     this.renderSlots();
     this.renderStrip(true);
-    this.measureUndo();
+    this.measureTools();
     this.render(false, true);
     this.endPlay();
   }
 
   /**
-   * Undo (user, 2026-12-15: "Undo: On / Off"), with it on: a white felt button in the bottom-left
-   * corner, over the felt, for your own game only. Where it sits over the stage is measured, for
-   * the columns to keep clear of it.
+   * Undo (user, 2026-12-15: "Undo: On / Off") and Hint (user, 2026-12-28), with them on: white felt
+   * buttons at the foot of the table, over the felt, for your own game only. Where they sit over
+   * the stage is measured, for the columns to keep clear of them.
    */
-  private measureUndo() {
-    const v = this.view;
-    const on = !!v?.undo && v.mine;
-    this.el.classList.toggle('sol-has-undo', on);
+  private measureTools() {
+    const mine = !!this.view?.mine;
+    this.el.classList.toggle('sol-has-undo', mine && !!this.view?.undo);
+    this.el.classList.toggle('sol-has-hint', mine && this.player.game.hint);
     const scale = this.stage.scale || 1;
-    if (!on) {
-      this.undoZone = null;
-      return;
-    }
-    const b = this.q('.sol-undo').getBoundingClientRect();
     const st = this.stageEl.getBoundingClientRect();
-    this.undoZone = { x0: (b.left - st.left) / scale, x1: (b.right - st.left) / scale, y: (b.top - st.top) / scale };
+    this.toolZones = [...this.el.querySelectorAll('.sol-tools .pc-btn')]
+      .map((btn) => btn.getBoundingClientRect())
+      .filter((b) => b.width > 0)
+      .map((b) => ({ x0: (b.left - st.left) / scale, x1: (b.right - st.left) / scale, y: (b.top - st.top) / scale }));
   }
 
-  /** The Undo button: there to press while there's a move to take back; out of the way at a win, while finishing, and when the strip at the foot has its own. */
-  private renderUndo() {
+  /** Undo and Hint: Undo's there to press while there's a move to take back; both are out of the way at a win, while finishing, and when the strip at the foot has its own say. */
+  private renderTools() {
     const v = this.view;
-    const btn = this.q<HTMLButtonElement>('.sol-undo');
-    if (!btn) return;
-    btn.classList.toggle('is-away', !v || v.won || v.finishing || v.stuck || !!this.play);
-    btn.disabled = !v?.canUndo;
+    const undo = this.q<HTMLButtonElement>('.sol-undo');
+    if (!undo) return;
+    this.q('.sol-tools').classList.toggle('is-away', !v || v.won || v.finishing || v.stuck || this.hint === 'none' || !!this.play);
+    undo.disabled = !v?.canUndo;
+  }
+
+  // ------------------------------------------------------------------ hints
+
+  /**
+   * The Hint button (user, 2026-12-28): works out a good move from the cards you can see, and points
+   * it out. Pressed again with nothing moved, it shows the next best.
+   */
+  private askHint() {
+    this.endPlay();
+    this.picked = null;
+    // (Played on in another tab: that's shown first.)
+    if (this.player.look()) return this.changed();
+    const g = this.player.game;
+    if (g.won || g.finishing || g.stuck) return;
+    if (this.hinterFor !== g.id) {
+      this.hinter = new SolHinter();
+      this.hinterFor = g.id;
+    }
+    this.hint = this.hinter.next(g.board) ?? 'none';
+    this.q('.sol-cards').classList.remove('is-leaning');
+    this.render(false);
+    void this.stageEl.offsetWidth;
+    this.q('.sol-cards').classList.add('is-leaning');
+  }
+
+  /**
+   * Draws the hint: the cards to move lift off the table on a band of sunflower, and where they go
+   * lies on one (a card, or an empty place). For the pile, just the pile.
+   */
+  private renderHint(v: SolitaireView) {
+    const box = this.q('.sol-cards');
+    box.querySelectorAll('.sol-band').forEach((el) => el.remove());
+    const h = v.mine && !this.play && !this.press?.dragging && !v.won && !v.finishing && !v.stuck ? this.hint : null;
+    const move = h && h !== 'none' && h !== 'pile' ? h : null;
+    const from = move ? this.pickedKeys(move.from, move.at) : [];
+    for (const [key, el] of this.els) el.classList.toggle('sol-hinted', from.includes(key));
+    this.q('.said-aloud').textContent = move ? this.hintWords(v, move) : h === 'pile' ? (v.variant === 'spider' ? 'Hint: deal a new row from the pile.' : v.stock ? 'Hint: turn over the pile.' : 'Hint: turn the cards back over.') : '';
+    if (!h || h === 'none') return;
+    const l = this.lay!;
+    const band = (at: Spot | undefined, cls: string, tall = l.ch) => {
+      if (!at) return;
+      const el = document.createElement('div');
+      el.className = `sol-band ${cls}`;
+      el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      el.style.height = `${tall}px`;
+      box.appendChild(el);
+    };
+    if (!move) return band(this.pileSpot(v), 'sol-band-to');
+    const first = this.where.get(from[0]);
+    const last = this.where.get(from[from.length - 1]);
+    const to = this.spotOf(v, move.to);
+    if (!first || !last || !to) return;
+    band(first, 'sol-band-from', last.y - first.y + l.ch);
+    band(to, 'sol-band-to');
+    // Which of the two moves: it leans a third of a card towards the other.
+    const far = Math.hypot(to.x - first.x, to.y - first.y) || 1;
+    box.style.setProperty('--lean-x', `${(((to.x - first.x) / far) * l.cw) / 3}px`);
+    box.style.setProperty('--lean-y', `${(((to.y - first.y) / far) * l.cw) / 3}px`);
+  }
+
+  /** Where the pile's top card is, or its empty place. */
+  private pileSpot(v: SolitaireView): Spot {
+    const deals = v.variant === 'spider' ? Math.ceil(v.stock / 10) : v.stock ? 1 : 0;
+    return (deals && this.where.get(`s${deals - 1}`)) || this.lay!.stock;
+  }
+
+  /** Where a card going to this pile would land: on its top card, or its empty place. */
+  private spotOf(v: SolitaireView, pile: string): Spot | undefined {
+    const l = this.lay!;
+    const i = Number(pile.slice(1));
+    if (pile[0] === 'f') return l.found[i];
+    if (pile[0] === 'c') return l.cells[i];
+    if (pile[0] === 'p') return l.pyramid[i];
+    if (pile[0] === 'w') return this.where.get(v.waste[v.waste.length - 1]);
+    const up = v.tableau[i].up;
+    return up.length ? this.where.get(up[up.length - 1]) : { x: l.cols[i], y: l.tabY };
+  }
+
+  /** The hint said aloud, for a screen reader. */
+  private hintWords(v: SolitaireView, m: SolMove): string {
+    const b = solBoardOf(v);
+    const card = solPicked(b, m.from, m.at)?.[0];
+    if (!card) return '';
+    const i = Number(m.to.slice(1));
+    const up = m.to[0] === 't' ? v.tableau[i].up : [];
+    const onto = m.to[0] === 'p' ? v.pyramid[i] : up[up.length - 1];
+    const what = cardWords(card);
+    if (v.variant === 'pyramid') return onto ? `Hint: ${what} and ${cardWords(onto)} make 13.` : `Hint: ${what} comes off by itself.`;
+    return `Hint: ${what} ${onto ? `onto ${cardWords(onto)}` : m.to[0] === 'f' ? 'home' : m.to[0] === 'c' ? 'to a free cell' : 'to the empty column'}.`;
   }
 
   /**
@@ -912,11 +1021,10 @@ export class SolitaireTable implements View {
       if (c) out.push({ key: c, x: l.pyramid[i].x, y: l.pyramid[i].y, z: 100 + i, card: c, ...(mine && pyramidFree(v.pyramid, i) ? { pile: `p${i}`, at: 0 } : {}) });
     });
     // The columns.
-    const z = this.undoZone;
     v.tableau.forEach((col, ci) => {
-      // (A column the Undo button is over ends a little above it.)
-      const under = z && l.cols[ci] < z.x1 + 4 && l.cols[ci] + l.cw > z.x0 - 4;
-      const steps = columnSteps(col.down, col.up.length, l.tabY, under ? Math.min(l.floor, z.y - 6 - l.ch) : l.floor, l);
+      // (A column Undo or Hint is over ends a little above it.)
+      const over = this.toolZones.filter((z) => l.cols[ci] < z.x1 + 4 && l.cols[ci] + l.cw > z.x0 - 4);
+      const steps = columnSteps(col.down, col.up.length, l.tabY, Math.min(l.floor, ...over.map((z) => z.y - 6 - l.ch)), l);
       let y = l.tabY;
       for (let k = 0; k < col.down; k++) {
         out.push({ key: `d${ci}.${k}`, x: l.cols[ci], y, z: 100 + k, card: null });
@@ -1017,6 +1125,7 @@ export class SolitaireTable implements View {
     }
     this.el.classList.toggle('is-watching', !v.mine);
     this.renderStrip();
+    this.renderHint(v);
     this.renderNote();
   }
 
@@ -1034,15 +1143,16 @@ export class SolitaireTable implements View {
       html = v.mine
         ? `<div class="sol-sheet"><h2 class="pc-h2">You won!</h2><p>${done}</p><button class="pc-btn pc-btn-main pc-btn-big" data-act="deal" type="button">Deal again</button></div>`
         : `<div class="sol-sheet"><h2 class="pc-h2">${escapeHtml(name)} won!</h2><p>${done}</p></div>`;
-    } else if (v?.stuck) {
+    } else if (v?.stuck || (v?.mine && this.hint === 'none')) {
+      // (A hint that finds nothing worth doing says so the same way: there may be a move, but none that helps.)
       html = v.mine
-        ? `<div class="sol-strip-note"><p>No moves left.</p>${v.canUndo ? '<button class="pc-btn pc-btn-plain" data-act="undo" type="button">Undo</button>' : ''}<button class="pc-btn pc-btn-main" data-act="deal" type="button">Deal again</button></div>`
+        ? `<div class="sol-strip-note"><p>${v.stuck ? 'No moves left.' : 'No good moves left.'}</p>${v.canUndo ? '<button class="pc-btn pc-btn-plain" data-act="undo" type="button">Undo</button>' : ''}<button class="pc-btn pc-btn-main" data-act="deal" type="button">Deal again</button></div>`
         : `<div class="sol-strip-note"><p>${escapeHtml(name)} has no moves left.</p></div>`;
     }
     box.hidden = !html;
     box.classList.toggle('is-won', !!v?.won);
     patchHtml(box, html);
-    this.renderUndo();
+    this.renderTools();
   }
 
   /** A win: the foundations' cards hop, one after another, before the sheet settles. */
@@ -1105,6 +1215,8 @@ export class SolitaireTable implements View {
     if (!p.dragging) {
       if (Math.hypot(dx, dy) < DRAG_PX) return;
       p.dragging = true;
+      // (The hint steps aside while you drag, and is back if the card goes back.)
+      if (this.hint && this.view) this.renderHint(this.view);
     }
     const s = this.stage.scale || 1;
     p.keys.forEach((k, i) => {
@@ -1215,6 +1327,9 @@ export class SolitaireTable implements View {
   private tap(pile: string, at: number) {
     if (pile === 'stock') return this.draw();
     if (this.view?.variant === 'pyramid') return this.pickPyramid(pile);
+    // (A card a hint has lifted goes where the hint points, whichever of them you tap.)
+    const h = this.hint;
+    if (h && h !== 'none' && h !== 'pile' && h.from === pile && at >= h.at) return void this.send(h);
     const b = this.board();
     const move = b ? solBestMove(b, pile, at) : null;
     if (move) return void this.send(move);
@@ -1253,6 +1368,8 @@ export class SolitaireTable implements View {
       this.endPlay();
       this.picked = null;
       this.act(this.player.undo());
+    } else if (act === 'hint') {
+      this.askHint();
     } else if (act === 'draw') {
       this.endPlay();
       this.draw();

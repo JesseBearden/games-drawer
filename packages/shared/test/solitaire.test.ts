@@ -512,17 +512,17 @@ describe('what the page sees', () => {
 });
 
 describe('the games’ choices', () => {
-  it('each game starts with the rules it had before there was a choice, and Undo on', () => {
-    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true });
-    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true });
-    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true });
+  it('each game starts with the rules it had before there was a choice, with Undo and Hint on', () => {
+    expect(solDefaultRules('klondike')).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
+    expect(solDefaultRules('pyramid')).toEqual({ draw: 1, trips: 3, undo: true, hint: true });
+    expect(solDefaultRules('spider')).toEqual({ draw: 1, trips: 0, undo: true, hint: true });
     // What a game doesn't offer is its own; nonsense is the default.
-    expect(solRulesFor('freecell', { draw: 3, trips: 1, undo: false })).toEqual({ draw: 1, trips: 0, undo: false });
-    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true });
+    expect(solRulesFor('freecell', { draw: 3, trips: 1, undo: false, hint: false })).toEqual({ draw: 1, trips: 0, undo: false, hint: false });
+    expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true, hint: true });
   });
 
   it('are each person’s own: the server never reads them', () => {
-    const rules = { draw: 1, trips: 3, undo: false };
+    const rules = { draw: 1, trips: 3, undo: false, hint: false };
     for (const t of ['sol-rules', 'sp-rules']) expect(parseClientMessage(JSON.stringify({ t, rules, suits: 2 }))).toBeNull();
     expect(parseGameChoices({ sol: rules, spider: 2, players: 3 })).toEqual({ players: 3 });
   });

@@ -6,9 +6,9 @@ import { clearSaved, newestSaved, noteTabGame, readSaved, SAVE_VERSION, savedGam
 
 /** Your own solitaire game: played on the page, saved in the browser after every move (user, 2026-12-28). */
 
-const RULES: SolRules = { draw: 3, trips: 0, undo: true };
+const RULES: SolRules = { draw: 3, trips: 0, undo: true, hint: true };
 const DEAL: SolDealt = { suits: 4, rules: RULES };
-const SPIDER: SolDealt = { suits: 1, rules: { draw: 1, trips: 0, undo: true } };
+const SPIDER: SolDealt = { suits: 1, rules: { draw: 1, trips: 0, undo: true, hint: true } };
 
 /** This browser's storage: `room` letters of it, or off. */
 const store = { kept: new Map<string, string>(), room: Infinity, off: false };
@@ -119,9 +119,9 @@ describe('your game, saved as you play', () => {
   });
 
   it('keeps the rules it was dealt with', () => {
-    const p = new SolPlayer('klondike', { suits: 4, rules: { draw: 1, trips: 3, undo: false } }, DEAL);
+    const p = new SolPlayer('klondike', { suits: 4, rules: { draw: 1, trips: 3, undo: false, hint: true } }, DEAL);
     p.draw();
-    expect(savedGame('klondike')).toMatchObject({ rules: { draw: 1, trips: 3, undo: false }, begun: true });
+    expect(savedGame('klondike')).toMatchObject({ rules: { draw: 1, trips: 3, undo: false, hint: true }, begun: true });
     expect(new SolPlayer('klondike', null, DEAL).game).toMatchObject({ undo: false, board: { draw: 1, trips: 3 } });
   });
 
