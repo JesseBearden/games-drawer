@@ -47,6 +47,11 @@ export default defineConfig({
     },
   },
   build: {
+    // The oldest browsers the built page is written for: Vite's own list, but Safari 15 for its
+    // 16.4 (Claude's call, 2026-12-28; test/browserSupport.test.ts has the rest of the promise). For
+    // 16.4 it wrote `max-width: 600px` as `width<=600px`, which an iPad or iPhone that stops at
+    // iOS 15 ignores, and with it nearly every phone-size and sideways rule.
+    target: ['chrome111', 'edge111', 'firefox114', 'safari15', 'ios15'],
     outDir: path.join(here, 'dist'),
     emptyOutDir: true,
     // Fonts always stay files. Vite folds small files into the CSS as data: addresses, and the

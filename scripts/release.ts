@@ -39,12 +39,16 @@ fs.mkdirSync(path.join(out, 'deploy'), { recursive: true });
 console.log('Building the client…');
 execSync('npx vite build --config packages/client/vite.config.ts --logLevel warn', { cwd: root, stdio: 'inherit' });
 fs.cpSync(path.join(root, 'packages/client/dist'), path.join(out, 'client'), { recursive: true });
-// The page's security header only lets in fonts that are files of the site's own (font-src 'self'
-// in static.ts). One folded into the CSS as a data: address would be refused by every browser.
-for (const f of fs.readdirSync(path.join(out, 'client/assets'))) {
-  if (f.endsWith('.css') && /url\(["']?data:font/.test(fs.readFileSync(path.join(out, 'client/assets', f), 'utf8'))) {
+for (const f of fs.readdirSync(path.join(out, 'client/assets')).filter((f) => f.endsWith('.css'))) {
+  const css = fs.readFileSync(path.join(out, 'client/assets', f), 'utf8');
+  // The page's security header only lets in fonts that are files of the site's own (font-src 'self'
+  // in static.ts). One folded into the CSS as a data: address would be refused by every browser.
+  if (/url\(["']?data:font/.test(css)) {
     throw new Error(`${f} has a font folded into it as a data: address, which the page's security header blocks. See assetsInlineLimit in packages/client/vite.config.ts.`);
   }
+  // Written as (width<=600px), a screen-size rule is skipped by an iPhone or iPad before iOS 16.4.
+  const range = /@media[^{]*[<>][^{]*/.exec(css);
+  if (range) throw new Error(`${f} has "${range[0]}", which older iPhones and iPads ignore: they'd lose the phone layout. See target in packages/client/vite.config.ts.`);
 }
 
 writeFingerprints(path.join(out, 'client'));
