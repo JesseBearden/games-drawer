@@ -49,7 +49,9 @@ them lost to one Medium, because they overreached. Look at both.)
 | Spades (a team of each) | 50% | 91% | 85% | 8% |
 | Dominoes, four play | 25% | 35% | 56% | 20% |
 | Dominoes, two play | 50% | 59% | 85% | 40% |
-| Three Thirteen | 25% | 31% | 44% | TT |
+| Three Thirteen | 25% | 31% | 44% | 20% |
+| Mahjong, points | 25% | 41% | 40% | 15% |
+| Mahjong, no points (most of 8 hands) | 25% | 27% | 61% | 24% |
 
 Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
 (50%). One Hard against three of him wins 10%.
@@ -115,3 +117,22 @@ out no better.
   discard that goes straight into a set or run.
 - **Hard** remembers every card it has seen, imagines 32 ways its next turn or two could go, and throws
   (or takes the discard) by which hand comes out best on average.
+
+## Mahjong
+
+- **Easy** plays as Medium does, but three times in ten throws away a loose tile without thinking
+  what it could have become, misses three in ten of the tiles it could take for a set it needs, and
+  often takes a Pung just because it can. It never misses going Mahjong.
+- **Medium** keeps its hand as close to complete as it can, with the most tiles that would help, and
+  with points leans towards what scores.
+- **Hard with points** weighs up every kind of hand it could go for (one suit, all Pungs, all Chows,
+  a Pung of dragons, staying concealed): how far off each is, how many tiles would help, and what it
+  would pay. It takes a discard only when that leaves it better off, and wins about 30 points more
+  over a game than each Medium at its table.
+- **Hard without points** can only be a little better, because there Medium already finishes a hand
+  about as fast as anyone could. Hard looks a tile further ahead and avoids throwing what someone
+  might be waiting for. The most there is to gain from that is small: a test computer that could see
+  exactly what everyone was waiting for (which none of ours can) won 27.4% of hands. Hard wins 26.7%.
+  So without points, Easy is the choice that changes the game.
+- Learning Mode's advice is the same at every level: it comes from the player's own tiles and what's
+  on offer, never from what a computer would do (`packages/server/test/mahjong.test.ts` checks).

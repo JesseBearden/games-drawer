@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, type Card, type DominoesSkill, type TrickCard, type TTCard } from '../src';
+import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, isFlower, MahjongHand, mjComputerClaim, mjComputerTurn, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, type Card, type DominoesSkill, type MjClaim, type TrickCard, type TTCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -202,4 +202,46 @@ describe('Three Thirteen’s computers choose from what their seat can see', () 
       expect(swapped).toBeGreaterThan(300);
     });
   }
+});
+
+describe('Mahjong’s computers choose from what their seat can see', () => {
+  for (const points of [false, true])
+    for (const level of COMPUTER_LEVELS) {
+      it(`${level}, ${points ? 'with' : 'without'} points`, () => {
+        let swapped = 0;
+        for (let seed = 1; seed <= 6; seed++) {
+          const rng = new Rng(seed);
+          const h = new MahjongHand(seed % 4, 0, { points, full: false, learning: false }, (n) => rng.int(0, n - 1));
+          const same = <T>(seat: number, choose: () => T): T => {
+            const chosen = choose();
+            const { hands: real, wall } = h;
+            // (A flower never stays in anyone's hand.)
+            const hands = redeal([...real.flatMap((t, s) => (s === seat ? [] : t)), ...wall], [...real.map((t, s) => (s === seat ? 0 : t.length)), wall.length], (s, t) => s === 4 || !isFlower(t), rng);
+            if (!hands) return chosen;
+            swapped++;
+            h.hands = real.map((t, s) => (s === seat ? t : hands[s]));
+            h.wall = hands[4];
+            expect(choose()).toEqual(chosen);
+            h.hands = real;
+            h.wall = wall;
+            return chosen;
+          };
+          while (h.step !== 'done') {
+            const n = seed * 1000 + h.log.length;
+            if (h.step === 'discard') {
+              const seat = h.turn;
+              const a = same(seat, () => mjComputerTurn(h, seat, level, dice(n)));
+              if (a.t === 'win') h.declareWin(seat);
+              else if (a.t === 'kong') h.declareKong(seat, a.tile);
+              else h.discard(seat, a.tile);
+            } else {
+              const answers: (MjClaim | null)[] = [null, null, null, null];
+              for (const seat of h.claimants()) answers[seat] = same(seat, () => mjComputerClaim(h, seat, level, dice(n + seat)));
+              h.resolve(answers);
+            }
+          }
+        }
+        expect(swapped).toBeGreaterThan(150);
+      }, 30_000);
+    }
 });

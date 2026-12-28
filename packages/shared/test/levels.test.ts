@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel, type DominoesSkill } from '../src';
-import { dominoesGame, heartsGame, spadesGame, ttRound, type Played } from './levelGames';
+import { dominoesGame, heartsGame, mjHand, spadesGame, ttRound, type Played } from './levelGames';
 
 /**
  * Hard beats Medium and Medium beats Easy, in every game (user, 2026-12-28). These are short runs
@@ -75,6 +75,25 @@ describe('Three Thirteen’s levels', () => {
   // (The cards count for most of it: rounds last three to five turns each.)
   it('Hard ends up with fewer points than Medium', () => expect(better('hard', 'medium', 660)).toBeGreaterThan(2), SLOW);
   it('Medium ends up with far fewer than Easy', () => expect(better('medium', 'easy', 330)).toBeGreaterThan(12), SLOW);
+});
+
+describe('Mahjong’s levels, hand by hand (a quarter each would be even)', () => {
+  /** How often the first level wins a hand against three of the second, and what it gains a hand. */
+  const hands = (points: boolean, one: ComputerLevel, others: ComputerLevel, count: number) => {
+    const rng = new Rng(2028);
+    let won = 0;
+    let gained = 0;
+    for (let i = 0; i < count; i++) {
+      const seat = (i >> 2) % 4;
+      const r = mjHand([0, 1, 2, 3].map((s) => (s === seat ? one : others)), { points, full: false, learning: false }, i % 4, 0, rng);
+      if (r.winner === seat) won++;
+      gained += r.pay[seat];
+    }
+    return { won: won / count, gained: gained / count };
+  };
+  it('with points, Hard gains from three Mediums', () => expect(hands(true, 'hard', 'medium', 400).gained).toBeGreaterThan(1.5), SLOW);
+  it('with points, Medium gains from three Easies', () => expect(hands(true, 'medium', 'easy', 400).gained).toBeGreaterThan(0.8), SLOW);
+  it('without points, Medium beats three Easies', () => expect(hands(false, 'medium', 'easy', 240).won).toBeGreaterThan(0.35), SLOW);
 });
 
 describe('the choice', () => {

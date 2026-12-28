@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isFlower,
   MahjongHand,
   mjBotClaim,
   mjBotDiscard,
   mjBotTurn,
+  mjComputerClaim,
+  mjComputerTurn,
   mjIsComplete,
+  mjQuickShanten,
   mjScore,
   mjShanten,
   mjTileSet,
@@ -464,5 +468,46 @@ describe('messages', () => {
     expect(parseGameInput({ t: 'mj-roll' })).toEqual({ t: 'mj-roll' });
     expect(parseClientMessage(JSON.stringify({ t: 'mj-rules', points: true, full: false }))).toEqual({ t: 'mj-rules', points: true, full: false, learning: false });
     expect(parseClientMessage(JSON.stringify({ t: 'mj-rules', points: 'yes', full: false }))).toBeNull();
+  });
+});
+
+describe('the quick way Hard sees how close a hand is', () => {
+  it('always agrees with mjShanten', () => {
+    const random = rnd(3);
+    const all = mjTileSet().filter((t) => !isFlower(t));
+    for (let i = 0; i < 1200; i++) {
+      const melds = i % 5;
+      // (A third of them from one suit and the winds and dragons, which split more ways.)
+      const from = i % 3 ? [...all] : all.filter((t) => t[0] === 'b' || !/\d/.test(t));
+      const hand = Array.from({ length: 13 - 3 * melds + (i % 2) }, () => from.splice(random(from.length), 1)[0]);
+      expect(mjQuickShanten(hand, melds), hand.join(' ')).toBe(mjShanten(hand, melds));
+    }
+  });
+});
+
+describe('Hard', () => {
+  const never = () => 0.5;
+
+  it('of two tiles as good as each other, throws the one the player about to win has thrown', () => {
+    // Four sets down or in the hand, and one of the two 5s to keep for the pair.
+    for (const safe of ['d5', 'c5']) {
+      const h = setHand(['d1 d2 d3 b4 b5 b6 c7 c8 c9 we we we d5 c5', 'b1 b2 b3 b7', '', '']);
+      const other = safe === 'd5' ? 'c5' : 'd5';
+      h.melds[1] = ['b9', 'ws', 'd9'].map((t) => ({ kind: 'pung', tiles: [t, t, t], from: 0, concealed: false }));
+      h.discards[1] = [safe];
+      h.discards[2] = [other];
+      h.log = [...Array.from({ length: 28 }, (_, i) => ({ seat: 3, tile: i % 2 ? 'wn' : 'ww', taken: false })), { seat: 1, tile: safe, taken: false }, { seat: 2, tile: other, taken: false }];
+      expect(mjComputerTurn(h, 0, 'hard', never)).toEqual({ t: 'discard', tile: safe });
+    }
+  });
+
+  it('with points, won’t open a hand that would then have nothing to win with', () => {
+    const h = setHand(['we', 'd1 d2 d3 b4 b5 b6 c7 c8 d9 d9 b1 b2 c1', '', ''], { rules: POINTS });
+    h.flowers[1] = ['f1'];
+    h.discard(0, 'we');
+    h.discards[0] = ['c9'];
+    h.lastDiscard = { seat: 0, tile: 'c9' };
+    expect(h.options(1).chows).toEqual(['c7']);
+    expect(mjComputerClaim(h, 1, 'hard', never)).toEqual({ t: 'pass' });
   });
 });

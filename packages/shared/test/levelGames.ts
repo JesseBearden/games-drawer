@@ -8,6 +8,9 @@ import {
   HeartsRound,
   heartsComputerPass,
   heartsComputerPlay,
+  MahjongHand,
+  mjComputerClaim,
+  mjComputerTurn,
   passDirFor,
   scoreSpadesHand,
   spadesComputerBid,
@@ -20,6 +23,9 @@ import {
   ttComputerTakesDiscard,
   type ComputerLevel,
   type DominoesSkill,
+  type MjRules,
+  type MjClaim,
+  type MjResult,
   type Rng,
   type TeamHandResult,
 } from '../src';
@@ -166,4 +172,36 @@ export function ttGame(levels: ComputerLevel[], rng: Rng, timer?: Timer): Played
   const scores = levels.map(() => 0);
   for (let round = 1; round <= TT_ROUNDS; round++) ttRound(levels, round, rng, timer).points.forEach((p, i) => (scores[i] += p));
   return { won: share(scores, Math.min(...scores)), scores };
+}
+
+/** One hand of Mahjong. */
+export function mjHand(levels: ComputerLevel[], rules: MjRules, dealer: number, prevailing: number, rng: Rng, timer?: Timer, dice: Rng = rng): MjResult {
+  const h = new MahjongHand(dealer, prevailing, rules, (n) => rng.int(0, n - 1));
+  const random = () => dice.next();
+  while (h.step !== 'done') {
+    if (h.step === 'discard') {
+      const s = h.turn;
+      const a = timed(timer, levels[s], () => mjComputerTurn(h, s, levels[s], random));
+      if (!(a.t === 'win' ? h.declareWin(s) : a.t === 'kong' ? h.declareKong(s, a.tile) : h.discard(s, a.tile))) throw new Error('not allowed');
+    } else {
+      const answers: (MjClaim | null)[] = [null, null, null, null];
+      for (const s of h.claimants()) answers[s] = timed(timer, levels[s], () => mjComputerClaim(h, s, levels[s], random));
+      h.resolve(answers);
+    }
+  }
+  return h.result!;
+}
+
+/** A game of Mahjong: with points, once round the table (the dealer stays after winning, or nobody winning); without, eight hands, the most won. */
+export function mjGame(points: boolean, levels: ComputerLevel[], rng: Rng, timer?: Timer): Played {
+  const rules: MjRules = { points, full: false, learning: false };
+  const scores = [0, 0, 0, 0];
+  for (let passed = 0; passed < (points ? 4 : 8); ) {
+    const dealer = passed % 4;
+    const r = mjHand(levels, rules, dealer, 0, rng, timer);
+    if (points) r.pay.forEach((p, i) => (scores[i] += p));
+    else if (r.winner !== null) scores[r.winner]++;
+    if (!points || (r.winner !== null && r.winner !== dealer)) passed++;
+  }
+  return { won: share(scores, Math.max(...scores)), scores };
 }

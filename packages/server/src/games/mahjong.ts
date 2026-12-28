@@ -1,13 +1,14 @@
 import {
   freshBotName,
   MahjongHand,
-  mjBotClaim,
-  mjBotTurn,
+  mjComputerClaim,
+  mjComputerTurn,
   mjSort,
   mjTileName,
   MJ_MIN_FAAN,
   MJ_SEATS,
   WIND_NAMES,
+  type ComputerLevel,
   type GameInput,
   type MahjongView,
   type MjClaim,
@@ -15,7 +16,7 @@ import {
   type MjPhase,
   type MjRules,
 } from '@tank/shared';
-import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS } from './hearts';
 
 /** The shuffle and the wall being built (the pages animate it meanwhile). */
@@ -98,6 +99,8 @@ export class MahjongGame implements ServerGame {
   constructor(
     private host: GameHost,
     readonly rules: MjRules,
+    /** How good the computers are, the ones covering for someone included. */
+    readonly level: ComputerLevel = 'medium',
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -250,7 +253,7 @@ export class MahjongGame implements ServerGame {
     const answers: (MjClaim | null)[] = [null, null, null, null];
     const waiting = new Set<number>();
     for (const seat of h.claimants()) {
-      if (this.botControls(seat)) answers[seat] = mjBotClaim(h, seat);
+      if (this.botControls(seat)) answers[seat] = mjComputerClaim(h, seat, this.level, computerDice(this.host));
       else waiting.add(seat);
     }
     // Learning Mode: every person is asked about every discard (whether or not they can take it),
@@ -271,7 +274,7 @@ export class MahjongGame implements ServerGame {
     const h = this.hand!;
     const c = this.claim!;
     // Anyone still deciding who has dropped out meanwhile: the computer answers for them.
-    for (const seat of c.waiting) if (this.botControls(seat)) c.answers[seat] = mjBotClaim(h, seat);
+    for (const seat of c.waiting) if (this.botControls(seat)) c.answers[seat] = mjComputerClaim(h, seat, this.level, computerDice(this.host));
     this.claim = null;
     const before = h.melds.map((m) => m.length);
     const offered = h.step === 'claim' ? h.lastDiscard : null;
@@ -446,7 +449,7 @@ export class MahjongGame implements ServerGame {
       if (c) {
         for (const seat of [...c.waiting]) {
           if (!this.botControls(seat)) continue;
-          c.answers[seat] = mjBotClaim(h, seat);
+          c.answers[seat] = mjComputerClaim(h, seat, this.level, computerDice(this.host));
           c.waiting.delete(seat);
           changed = true;
         }
@@ -456,7 +459,7 @@ export class MahjongGame implements ServerGame {
         changed = true;
       } else if (!c && h.step === 'discard' && now >= this.botAt && this.botControls(h.turn)) {
         const seat = h.turn;
-        const a = mjBotTurn(h, seat);
+        const a = mjComputerTurn(h, seat, this.level, computerDice(this.host));
         if (a.t === 'win') h.declareWin(seat);
         else if (a.t === 'kong') {
           const added = h.melds[seat].some((x) => x.kind === 'pung' && x.tiles[0] === a.tile);

@@ -14,6 +14,7 @@ export * from './heartsLevels';
 export * from './spadesLevels';
 export * from './dominoesLevels';
 export * from './threeThirteenLevels';
+export * from './mahjongLevels';
 export * from './games';
 export * from './levels';
 export * from './spades';

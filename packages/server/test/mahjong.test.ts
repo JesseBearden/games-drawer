@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mjBotClaim, mjBotTurn, Rng, type MahjongView, type ServerMessage } from '@tank/shared';
+import { COMPUTER_LEVELS, mjBotClaim, mjBotTurn, Rng, type ComputerLevel, type MahjongView, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { RoomManager } from '../src/manager';
@@ -348,5 +348,28 @@ describe('Mahjong at a table', () => {
     expect(game.claim!.waiting.has(seat)).toBe(true);
     send(a.room, session, { t: 'mj-claim', claim: 'pass', at: game.hand!.log.length });
     expect(game.claim?.waiting.has(seat) ?? false).toBe(false);
+  });
+});
+
+describe('Learning Mode’s advice and the computers’ level', () => {
+  it('what a person is shown is the same at every level', () => {
+    const env = table({ points: false, full: false, learning: true });
+    const game = env.game as MahjongGame & { level: ComputerLevel };
+    let checked = 0;
+    for (let i = 0; i < 3000 && game.phase !== 'handEnd'; i++) {
+      env.clock.now += 100;
+      env.mgr.stepAll();
+      const shown = COMPUTER_LEVELS.map((level) => {
+        game.level = level;
+        return JSON.stringify(game.viewFor('session-aaaa'));
+      });
+      game.level = COMPUTER_LEVELS[i % 3];
+      expect(new Set(shown).size).toBe(1);
+      checked++;
+      if (game.claim?.waiting.size) for (const s of ['session-aaaa', 'session-bbbb']) send(env.a.room, s, { t: 'mj-claim', claim: 'pass' });
+      const h = game.hand;
+      for (const s of ['session-aaaa', 'session-bbbb']) if (h && game.phase === 'playing' && h.step === 'discard' && h.turn === game.seatOf(s)) send(env.a.room, s, { t: 'mj-discard', tile: h.hands[h.turn][0] });
+    }
+    expect(checked).toBeGreaterThan(200);
   });
 });

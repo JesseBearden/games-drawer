@@ -27,6 +27,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will build sets and runs, but won’t remember what’s been thrown away.',
     hard: 'will remember every card thrown away, and plan a turn or two ahead.',
   },
+  mahjong: {
+    easy: 'might break up a set they were building, or miss a tile they could take.',
+    medium: 'will finish a hand as fast as they can, but won’t watch yours.',
+    hard: 'will avoid throwing what you might be waiting for and, with points, go for hands that score more.',
+  },
 };
 
 /**

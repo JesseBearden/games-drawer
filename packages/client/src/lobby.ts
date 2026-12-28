@@ -1148,7 +1148,7 @@ export class LobbyView implements View {
 
   /** A game's choices in view: how many play, how good the computers are, Mahjong's type, River Game's minutes, Spider's suits, the solitaire games' rules. */
   private choicesHtml(game: GameId, c: Shown, people: number) {
-    if (game === 'mahjong') return this.mahjongHtml(c);
+    if (game === 'mahjong') return this.mahjongHtml(c, people);
     if (game === 'river') return this.riverHtml(c, people);
     if (game === 'spider') return this.solHtml(game, c, this.spiderHtml(c));
     if (isSolVariant(game)) return this.solHtml(game, c);
@@ -1167,7 +1167,7 @@ export class LobbyView implements View {
    * Learning (always without points), No points or Points, and with points, how long. Anyone can
    * change them.
    */
-  private mahjongHtml(c: Shown) {
+  private mahjongHtml(c: Shown, people: number) {
     const r = c.mahjong;
     const choice = (attr: string, value: string, on: boolean, label: string) =>
       `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" ${attr}="${value}" role="radio" aria-checked="${on}" type="button">${label}</button>`;
@@ -1185,7 +1185,7 @@ export class LobbyView implements View {
       html += choice('data-mj-full', '0', !r.full, 'One round') + choice('data-mj-full', '1', r.full, 'Full game');
       html += `</div><p class="tb-sub">${r.full ? 'Four rounds, one for each wind: often 2 hours or more.' : 'Until everyone has dealt: usually 4 to 6 hands.'}</p>`;
     }
-    return html + '</section>';
+    return html + this.levelHtml('mahjong', c, people) + '</section>';
   }
 
   /**
