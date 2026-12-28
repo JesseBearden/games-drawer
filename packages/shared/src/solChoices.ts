@@ -41,7 +41,7 @@ export function solDefaultRules(v: SolVariant): SolRules {
   return { draw: v === 'klondike' ? 3 : 1, trips: v === 'pyramid' ? 3 : 0, undo: true };
 }
 
-/** A game's rules from anything (an untrusted page's, or the table's for another game): what it doesn't offer is its default. */
+/** A game's rules from anything (a saved game's, say): what it doesn't offer is its default. */
 export function solRulesFor(v: SolVariant, r?: Partial<SolRules> | null): SolRules {
   const d = solDefaultRules(v);
   const o = solOffers(v);
@@ -50,12 +50,4 @@ export function solRulesFor(v: SolVariant, r?: Partial<SolRules> | null): SolRul
     trips: o.trips && (r?.trips === 0 || r?.trips === 1 || r?.trips === 3) ? r.trips : d.trips,
     undo: typeof r?.undo === 'boolean' ? r.undo : d.undo,
   };
-}
-
-/** Rules from an untrusted page: null unless every part is one of the choices. */
-export function parseSolRules(v: unknown): SolRules | null {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const o = v as Record<string, unknown>;
-  if ((o.draw !== 1 && o.draw !== 3) || (o.trips !== 0 && o.trips !== 1 && o.trips !== 3) || typeof o.undo !== 'boolean') return null;
-  return { draw: o.draw, trips: o.trips, undo: o.undo };
 }

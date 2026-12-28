@@ -174,6 +174,10 @@ export interface GameHost {
   toPage?(): void;
   /** Photos people at the table uploaded for a jigsaw (in memory until the table closes). */
   photos?(): TablePhotoInfo[];
+  /** Solitaire: someone goes to another of the games in `change` (the time so far counts for the one they were at). */
+  switching?(change: () => void): void;
+  /** What the table is told about someone has changed (MemberInfo's `playing`): everyone hears. */
+  membersChanged?(): void;
   /** Only automated tests and staging visitors have been at this table (what goes wrong here is left out of the problem feed). */
   readonly testOnly?: boolean;
 }
@@ -200,6 +204,8 @@ export interface ServerGame {
    * the computers can take the colours nobody has (colourSeats). Their first views follow.
    */
   seated?(): void;
+  /** Solitaire: the game this person is playing, when each has their own (null: not theirs to say). */
+  gameOf?(session: string): GameId | null;
   /** For games with seats: which one this member has (null if none, or watching). */
   seatOf?(session: string): number | null;
   /**

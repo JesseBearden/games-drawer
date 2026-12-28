@@ -1,4 +1,4 @@
-import { GAME_NAMES, SOL_KEEP_LEFT_MS, type GameInput, type SolitaireView, type SolRules, type SolShown, type SolSuitCount, type SolVariant } from '@tank/shared';
+import { GAME_NAMES, SOL_KEEP_LEFT_MS, type GameId, type GameInput, type SolitaireView, type SolShown, type SolVariant } from '@tank/shared';
 import { TokenBucket } from '../guard';
 import { TIMER_GAME_TICKS, type GameHost, type Member, type ServerGame } from './types';
 
@@ -18,6 +18,12 @@ export const SOL_TALLY = {
 
 type Tally = 'dealt' | 'won';
 
+/** Someone playing here: which game, and what their page last showed of it (null: nothing yet). */
+interface Playing {
+  game: SolVariant;
+  shown: SolShown | null;
+}
+
 /**
  * Solitaire, Spider and FreeCell (user, 2026-12-13), and Pyramid (2026-12-14): everyone at the
  * table plays their own deal, and the table is for talking. Each person's own page deals, plays and
@@ -25,6 +31,11 @@ type Tally = 'dealt' | 'won';
  * back after the table has closed. All that's here is what each page last said its game looks like,
  * for anyone watching it (tap someone's tag), and what counts: a win goes in Messages, and deals and
  * wins in the log. Missing some of it does no harm.
+ *
+ * Each person can go to another of the four whenever they like, and only they move (user,
+ * 2026-12-28: "players can freely switch their own table between solitaire games … I could play
+ * pyramid and Samantha could play spider"). `id` is the one picked for the table, where everyone
+ * starts, whoever comes later too.
  *
  * What a page says reaches other people's screens, so it has been checked (protocol.ts,
  * parseSolShown), it never has a face-down card in it, and however fast it comes, it goes on to
@@ -35,21 +46,21 @@ export class SolitaireGame implements ServerGame {
   readonly tickEvery = TIMER_GAME_TICKS;
   /** An empty table waits this long for someone to come back to it. */
   readonly keepEmptyMs = SOL_KEEP_LEFT_MS;
-  /** Everyone playing here, and their game as their page last showed it (null: not yet). */
-  private games = new Map<string, SolShown | null>();
-  /** What someone's game looked like, while they come back in a new tab (removePlayer's comingBack). */
-  private kept = new Map<string, SolShown>();
+  /** Everyone playing here. */
+  private games = new Map<string, Playing>();
+  /** What someone was playing, while they come back in a new tab (removePlayer's comingBack). */
+  private kept = new Map<string, Playing>();
   /** Games that have changed since anyone watching was last shown them. */
   private news = new Set<string>();
   /** Who's watching whose game: watcher's session to owner's session. */
   private watching = new Map<string, string>();
   private buckets = new Map<string, TokenBucket>();
+  /** Someone has gone to another game since everyone was last told who's playing what. */
+  private moved = false;
 
   constructor(
     private host: GameHost,
     readonly id: SolVariant,
-    private suits: SolSuitCount = 4,
-    readonly rules?: SolRules,
   ) {}
 
   // ------------------------------------------------------------------ people
@@ -57,7 +68,7 @@ export class SolitaireGame implements ServerGame {
   /** `was`: the same person's last tab, which they've come back from in a new one. */
   addPlayer(m: Member, _seat?: number, was?: string): boolean {
     if (this.games.has(m.session)) return true;
-    this.games.set(m.session, (was !== undefined && this.kept.get(was)) || null);
+    this.games.set(m.session, (was !== undefined && this.kept.get(was)) || { game: this.id, shown: null });
     if (was !== undefined) this.kept.delete(was);
     return true;
   }
@@ -74,8 +85,8 @@ export class SolitaireGame implements ServerGame {
 
   removePlayer(m: Member, opts?: { comingBack?: boolean }) {
     // (What it looked like, until their new tab says.)
-    const shown = this.games.get(m.session);
-    if (shown && opts?.comingBack) this.kept.set(m.session, shown);
+    const had = this.games.get(m.session);
+    if (had && opts?.comingBack) this.kept.set(m.session, had);
     this.games.delete(m.session);
     this.news.delete(m.session);
     this.watching.delete(m.session);
@@ -89,16 +100,18 @@ export class SolitaireGame implements ServerGame {
   // ------------------------------------------------------------------ input
 
   handle(m: Member, input: GameInput) {
-    if (!this.games.has(m.session)) return;
+    const p = this.games.get(m.session);
+    if (!p) return;
     if (input.t === 'sol-watch') return this.watch(m, input.who);
+    if (input.t === 'sol-game') return this.move(p, input.game);
     if (input.t === 'sol-show') {
-      if (input.view.variant !== this.id) return;
-      this.games.set(m.session, input.view);
+      if (input.view.variant !== p.game) return;
+      p.shown = input.view;
       this.news.add(m.session);
       return;
     }
+    // (Any of the four: a page back after a while with no service says all it missed.)
     if (input.t !== 'sol-dealt' && input.t !== 'sol-won') return;
-    if (input.game !== this.id) return;
     const what: Tally = input.t === 'sol-won' ? 'won' : 'dealt';
     if (!this.counts(what, m)) return;
     this.host.log(`solitaire_${what === 'won' ? 'won' : 'deal'}`, { pid: m.pid, game: input.game, suits: input.suits, deal: input.n });
@@ -128,8 +141,29 @@ export class SolitaireGame implements ServerGame {
 
   // ------------------------------------------------------------------ what watchers see
 
-  /** Whatever has changed since last time goes to whoever's watching it. */
+  /** The game this person is playing (types.ts). */
+  gameOf(session: string): GameId | null {
+    return this.games.get(session)?.game ?? null;
+  }
+
+  /** Only this person goes to another game; everyone hears at the next step, however often a page asks. */
+  private move(p: Playing, game: SolVariant) {
+    if (p.game === game) return;
+    const go = () => {
+      p.game = game;
+      p.shown = null;
+    };
+    if (this.host.switching) this.host.switching(go);
+    else go();
+    this.moved = true;
+  }
+
+  /** Whatever has changed since last time goes to everyone (who's playing what), or whoever's watching (how it looks). */
   step() {
+    if (this.moved) {
+      this.moved = false;
+      this.host.membersChanged?.();
+    }
     if (!this.news.size) return;
     for (const [watcher, owner] of this.watching) {
       const m = this.news.has(owner) ? this.host.member(watcher) : undefined;
@@ -147,7 +181,7 @@ export class SolitaireGame implements ServerGame {
 
   /** Someone's game, as anyone watching sees it: null until their page has shown it. */
   viewOf(owner: string): SolitaireView | null {
-    const shown = this.games.get(owner);
+    const shown = this.games.get(owner)?.shown;
     const alias = this.host.member(owner)?.alias;
     return shown && alias !== undefined ? { ...shown, owner: alias, mine: false } : null;
   }
@@ -155,6 +189,6 @@ export class SolitaireGame implements ServerGame {
   dispose() {}
 
   stats() {
-    return { game: this.id, suits: this.suits, players: this.games.size };
+    return { game: this.id, players: this.games.size };
   }
 }

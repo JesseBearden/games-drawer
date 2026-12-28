@@ -63,12 +63,10 @@ their own deal; the table is for talking. All four are under construction.
   - A line under each says what it means ("Tap the pile to turn over one card at a time: the
     easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
     back your last move, as many times as you like." / "Every move stands: no taking it back.").
-  - At a table they're the table's, like Spider's suits. Spider counts down, so anyone can change
-    its suits and Undo meanwhile, and Messages says so: "Jesse turned Undo off.", "Jesse chose
-    Draw 1.", "Jesse chose to go through the pile once." (or "3 times", or "no limit on times
-    through the pile"). Solitaire, FreeCell and Pyramid start at once when picked, as before, with
-    the rules on the page of whoever picked them (Claude's call, for the user's review: they could
-    count down like Spider instead, so everyone sees the rules first).
+  - At a table too they're **your own**, Spider's suits included (user, 2026-12-28, with each
+    person at a game of their own). They stay on your page, so Messages says nothing about them;
+    with friends there the page says "These are just for you. Everyone picks their own." When a
+    game starts for everyone, each page deals by its own (or goes on with the game it has saved).
   - With a limit, the empty pile shows how many more times it can be turned back over: a turning
     arrow pressed into the cloth with the number inside (no number with no limit), and a plain cut
     once it can't. Before there was nothing to tell Pyramid's last time through.
@@ -125,13 +123,28 @@ their own deal; the table is for talking. All four are under construction.
   and FreeCell's frames over a King, Queen and Jack (`scripts/art/future-icons/freecell-faces.webp`).
   Pyramid's tile stays on Spades' lilac (no felt left over is light enough for ink: DESIGN.md;
   user, 2026-12-14: "Lilac is fine for now").
-- **Watching:** with others at the table, their name tags (in their own felt) run along the top;
-  tap one to watch their game as it happens, and **Back to my game** to return. A tag is a
+- **Each at a game of their own** (user, 2026-12-28: "players can freely switch their own table
+  between solitaire games. So I could play pyramid and Samantha could play spider. We could still
+  drop in to view each other's games, but if anyone tries to move to a non solitaire game, everyone
+  would need to move together."): with friends, **Switch game**, then another solitaire's page and
+  **Start Spider**, moves only you, at once. No vote, no countdown, and nothing in Messages. The
+  strip there is **Back to Solitaire** beside Start Spider, or New game and Rejoin your game when
+  one is saved, as on your own; so the game you left is there when you go back to it. Any game
+  that isn't solitaire is proposed and voted on as ever, and the sheet says "You’d leave Spider.
+  Your game is saved on this device."
+  - The table keeps the game it was started with: whoever joins starts there, and can then switch,
+    and an invite's preview names it. Your own Rejoin, reload and Back to are for the game you were
+    playing. With people at different ones, Invite's message says "We're playing solitaire."
+  - The server keeps which game each person is at (`sol-game`, and `playing` in who's here). Play
+    time, deals and wins count for the game they were in.
+- **Watching:** with others at the table, their name tags (in their own felt) run along the top,
+  each with the game they're playing under the name; tap one to watch their game as it happens,
+  drawn as that game whatever you're playing (Game Rules is that game's meanwhile), and **Back to my
+  game** to return. A tag is a
   button here, so it stands up (unlike name tags in other games, which lie flat). Names on the
-  tags follow DESIGN.md's rule as the card table's do (`fitStrip`): Text, then Note, then two
-  lines, and "…" only past two; on a phone Note to start, and held upright one line only. Two
-  lines break between words only: a word too long for a line of its own (six at a small phone)
-  ends in "…" rather than splitting ("Pen / ny"). Watching someone, the chip says **Watching**
+  tags have one line, since the game has the other (`fitStrip`): Text, then Note, then "…"; on a
+  phone Note to start. With four or five others on a phone the tags sit closer, so "Solitaire"
+  still fits. Watching someone, the chip says **Watching**
   on a line of its own with the name under it, so the name has the chip's whole width. The strip
   is never under 40 px tall on the screen (`STRIP_MIN_PX`), and on a phone on its side it sits
   between the bar's tabs, measured from table.css's `--tabs-l` and `--tabs-r` (the review,

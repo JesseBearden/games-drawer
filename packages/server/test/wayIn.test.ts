@@ -72,11 +72,10 @@ describe('the way in: Start on a game’s page, on your own', () => {
     expect(conn.sent.findIndex((m) => m.t === 'g')).toBeGreaterThan(conn.sent.findIndex((m) => m.t === 'welcome'));
   });
 
-  it('starts with the page’s choices: Spider’s suits, Mahjong’s type', () => {
+  it('starts with the page’s choices: Mahjong’s type (a solitaire game’s stay on the page)', () => {
     const { mgr } = setup();
     const spider = open(mgr, 'a', 'Jesse', false, { game: 'spider', choices: { spider: 4 } });
     expect(spider.room.game?.id).toBe('spider');
-    expect(spider.conn.of('welcome')[0].table.spider).toEqual({ suits: 4 });
     const mahjong = open(mgr, 'b', 'Penny', false, { game: 'mahjong', choices: { mahjong: { points: true, full: true } } });
     expect(mahjong.room.game?.id).toBe('mahjong');
     expect(mahjong.room.tableSetup().mahjong).toEqual({ points: true, full: true, learning: false });
@@ -109,8 +108,8 @@ describe('the way in: Start on a game’s page, on your own', () => {
 
   it('reads start and its choices from a hello, and turns away choices that aren’t real', () => {
     const hello = (room: unknown) => parseClientMessage(JSON.stringify({ t: 'hello', v: 5, session: null, name: 'Jesse', device: 'phone', room, madeUp: true }));
-    expect(hello({ kind: 'create-private', game: 'spider', start: { spider: 2 } })).toMatchObject({ madeUp: true, room: { kind: 'create-private', game: 'spider', start: { spider: 2 } } });
-    expect(hello({ kind: 'create-private', game: 'spider', start: { spider: 3 } })).toBeNull();
+    expect(hello({ kind: 'create-private', game: 'river', start: { river: 2 } })).toMatchObject({ madeUp: true, room: { kind: 'create-private', game: 'river', start: { river: 2 } } });
+    expect(hello({ kind: 'create-private', game: 'river', start: { river: 4 } })).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'start', game: 'hearts', choices: { players: 9 } }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'pick', game: 'river', choices: { players: 2, river: 3 } }))).toEqual({ t: 'pick', game: 'river', choices: { players: 2, river: 3 } });
   });

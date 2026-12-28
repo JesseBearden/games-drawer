@@ -93,9 +93,10 @@ test('a friend at the table: tap their name to watch their game, and Back to my 
   await joinByInvite(friend, code, 'Penny');
   await notNow(page);
   await expect(friend.locator('#game')).toHaveAttribute('data-view', 'freecell');
-  await expect(page.locator('#solitaire-view .sol-who')).toHaveText('Penny');
+  await expect(page.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Penny');
   const tag = friend.locator('#solitaire-view .sol-who');
-  await expect(tag).toHaveText(host);
+  await expect(tag.locator('.sol-nm')).toHaveText(host);
+  await expect(tag.locator('.sol-plays')).toHaveText('FreeCell');
   await tag.click();
   await expect(friend.locator('#solitaire-view .sol-watching')).toHaveText(`Watching ${host}`);
   // What they see is the host's deal, card for card.
@@ -104,8 +105,96 @@ test('a friend at the table: tap their name to watch their game, and Back to my 
   // Watching, nothing can be picked up.
   await expect(friend.locator('#solitaire-view .sol-card[data-pile]')).toHaveCount(0);
   await friend.getByRole('button', { name: 'Back to my game' }).click();
-  await expect(friend.locator('#solitaire-view .sol-who')).toHaveText(host);
+  await expect(friend.locator('#solitaire-view .sol-who .sol-nm')).toHaveText(host);
   await expect(friend.locator('#solitaire-view .sol-card[data-pile]').first()).toBeVisible();
+  await friend.context().close();
+});
+
+test('friends play different solitaire games at one table: going to another moves only you, and each can watch the other', async ({ page, browser }) => {
+  // (User, 2026-12-28: "players can freely switch their own table between solitaire games. So I
+  // could play pyramid and Samantha could play spider. We could still drop in to view each other's
+  // games, but if anyone tries to move to a non solitaire game, everyone would need to move together.")
+  const errors = watchErrors(page);
+  await page.goto(at('/pyramid'));
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'pyramid');
+  const code = await tableCode(page, 'Jesse');
+  const friend = await newPlayer(browser, page);
+  await joinByInvite(friend, code, 'Penny');
+  await notNow(page);
+  // They start in the table's game, and play a little of it.
+  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'pyramid');
+  await pile(friend).click();
+  await expect(friend.locator('#solitaire-view .sol-card[data-pile="w"]')).toHaveCount(1);
+  const theirPyramid = await faceUp(friend);
+  const mine = await faceUp(page);
+
+  // Switch game, Spider, two suits, Start: at once, with nobody asked.
+  await tapBar(friend, '#btn-menu');
+  await friend.locator('#menu-lobby').click();
+  await friend.locator('.lobby-games [data-game="spider"]').click();
+  await expect(friend.locator('.tb-go .pc-btn')).toHaveText(['Back to Pyramid', 'Start Spider']);
+  await friend.locator('[data-sp-suits="2"]').click();
+  await friend.locator('.tb-go [data-act="start"]').click();
+  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'spider');
+  await expect(friend.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
+  // Nothing changes for the other but what the tag says.
+  const tag = page.locator('#solitaire-view .sol-who');
+  await expect(tag.locator('.sol-nm')).toHaveText('Penny');
+  await expect(tag.locator('.sol-plays')).toHaveText('Spider');
+  await expect(friend.locator('#solitaire-view .sol-who .sol-plays')).toHaveText('Pyramid');
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'pyramid');
+  expect(await faceUp(page)).toEqual(mine);
+  await expect(page.locator('#vote')).toBeHidden();
+  // (The choices are your own, so nothing about them is said.)
+  for (const p of [page, friend]) await expect(p.locator('#chat-log')).not.toContainText(/chose|suits/);
+
+  // Each watches the other, as the game that one's playing.
+  await tag.click();
+  await expect(page.locator('#solitaire-view .sol-watching')).toHaveText('Watching Penny');
+  await expect(page.locator('#solitaire-view')).toHaveAttribute('data-variant', 'spider');
+  await expect.poll(() => faceUp(page)).toEqual(await faceUp(friend));
+  await expect(page.locator('#solitaire-view .sol-slot-col')).toHaveCount(10);
+  await friend.locator('#solitaire-view .sol-who').click();
+  await expect(friend.locator('#solitaire-view')).toHaveAttribute('data-variant', 'pyramid');
+  await expect.poll(() => faceUp(friend)).toEqual(mine);
+  // (A row dealt while you're watching goes on their screen as it does on theirs.)
+  await friend.getByRole('button', { name: 'Back to my game' }).click();
+  await expect(friend.locator('#solitaire-view')).toHaveAttribute('data-variant', 'spider');
+  await pile(friend).last().click();
+  await expect.poll(async () => (await faceUp(page)).length).toBe(20);
+  await page.getByRole('button', { name: 'Back to my game' }).click();
+  await expect(page.locator('#solitaire-view')).toHaveAttribute('data-variant', 'pyramid');
+  expect(await faceUp(page)).toEqual(mine);
+
+  // A reload is back in Spider, not the table's game.
+  const spider = await faceUp(friend);
+  await friend.reload();
+  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'spider');
+  await expect(friend.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Jesse');
+  expect(await faceUp(friend)).toEqual(spider);
+  await expect(tag.locator('.sol-plays')).toHaveText('Spider');
+
+  // Pyramid again: the game they left is still there.
+  await tapBar(friend, '#btn-menu');
+  await friend.locator('#menu-lobby').click();
+  await expect(friend.locator('.tb-go')).toContainText('Still going');
+  await friend.locator('.lobby-games [data-game="pyramid"]').click();
+  await expect(friend.locator('.tb-go .pc-btn')).toHaveText(['New game', 'Rejoin your game']);
+  await friend.locator('.tb-go [data-act="carry-on"]').click();
+  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'pyramid');
+  await expect.poll(() => faceUp(friend)).toEqual(theirPyramid);
+  await expect(tag.locator('.sol-plays')).toHaveText('Pyramid');
+
+  // Any other game is for everyone: a vote.
+  await tapBar(friend, '#btn-menu');
+  await friend.locator('#menu-lobby').click();
+  await friend.locator('.lobby-games [data-game="hearts"]').click();
+  await friend.locator('.tb-go [data-act="propose"]').click();
+  await expect(page.locator('#vote-title')).toHaveText('Penny wants to play Hearts.');
+  await expect(page.locator('#vote-text')).toHaveText('You’d leave Pyramid. Your game is saved on this device.');
+  await page.locator('#vote-okay').click();
+  for (const p of [page, friend]) await expect(p.locator('#lobby-view .tb-go')).toContainText('Hearts');
+  expect(errors).toEqual([]);
   await friend.context().close();
 });
 
@@ -294,6 +383,8 @@ test('Pyramid: drag a card onto the one that makes 13 with it', async ({ page })
   await drag('3S0', 'KS0');
   await expect(card('3S0')).toHaveAttribute('data-pile', 'p25');
   expect((await saved(page, 'pyramid'))!.moves).toBe(1);
+  // (Once it's back: on its way it passes over the 9.)
+  await settled(page);
   // The 9 onto the 4: 13.
   await drag('9D0', '4H0');
   await expect.poll(async () => (await saved(page, 'pyramid'))!.moves).toBe(2);
@@ -373,7 +464,7 @@ test('no service: a win still has its cheer and its sheet, and goes in Messages 
   const code = await tableCode(page, 'Jesse');
   await joinByInvite(friend, code, 'Penny');
   await notNow(page);
-  await expect(page.locator('#solitaire-view .sol-who')).toHaveText('Penny');
+  await expect(page.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Penny');
   await signal.cut('closed');
   // A small sign that Penny's out of reach, and nothing over the game.
   await expect(page.locator('#solitaire-view .sol-lost')).toBeVisible();

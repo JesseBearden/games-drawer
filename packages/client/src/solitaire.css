@@ -237,9 +237,32 @@
 #game .sol-who.is-away {
   opacity: 0.6;
 }
-/* A name: one line, or Note when it's long (.sol-nm-note), or two lines of Note when it's longer
-   still (.sol-nm-two), ending in "…" only past two (solitaireView.ts, fitStrip). */
+/* The name, and under it the game they're playing: each has their own (user, 2026-12-28). */
+#game .sol-tag {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#game .sol-plays {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: var(--type-note);
+}
+/* Four or five others on a phone: closer together, so "Solitaire" still fits under each name. */
+#game .sol-strip.is-packed {
+  gap: 4px;
+}
+#game .is-packed .sol-who {
+  gap: 1px;
+  padding: 0;
+}
+/* A name: one line, or Note when it's long (.sol-nm-note), then "…" (solitaireView.ts, fitStrip). */
 #game .sol-nm {
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -247,16 +270,6 @@
 }
 #game .sol-nm.sol-nm-note {
   font-size: var(--type-note);
-}
-/* (Two lines break between words only: fitStrip keeps a name to one line when a word of it is too
-   long for a line, as in a narrow tag with six at a small phone, where "Pen / ny" was the result.) */
-#game .sol-nm.sol-nm-two {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  max-block-size: 2.3em;
-  white-space: normal;
-  text-align: center;
 }
 #game .sol-zzz {
   flex: none;

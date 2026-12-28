@@ -521,13 +521,9 @@ describe('the games’ choices', () => {
     expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true });
   });
 
-  it('a page’s rules come in only as the choices they can be', () => {
+  it('are each person’s own: the server never reads them', () => {
     const rules = { draw: 1, trips: 3, undo: false };
-    expect(parseClientMessage(JSON.stringify({ t: 'sol-rules', rules }))).toEqual({ t: 'sol-rules', rules });
-    for (const bad of [{ ...rules, draw: 2 }, { ...rules, trips: 2 }, { ...rules, undo: 'no' }, { draw: 1, trips: 3 }, null, [1]]) {
-      expect(parseClientMessage(JSON.stringify({ t: 'sol-rules', rules: bad })), JSON.stringify(bad)).toBeNull();
-    }
-    expect(parseGameChoices({ sol: rules })).toEqual({ sol: rules });
-    expect(parseGameChoices({ sol: { ...rules, trips: 4 } })).toBeNull();
+    for (const t of ['sol-rules', 'sp-rules']) expect(parseClientMessage(JSON.stringify({ t, rules, suits: 2 }))).toBeNull();
+    expect(parseGameChoices({ sol: rules, spider: 2, players: 3 })).toEqual({ players: 3 });
   });
 });

@@ -72,24 +72,6 @@ describe('solitaire at a table', () => {
     expect(room.game?.id).toBe('klondike');
     expect(a.conn.views()).toEqual([]);
     expect(b.conn.views()).toEqual([]);
-    // Pages are told the rules while it's on, to deal with.
-    expect(room.tableSetup().sol).toEqual(RULES);
-  });
-
-  it('Spider’s suits and the rules chosen on its page go to every page', () => {
-    const { mgr } = setup();
-    const lookup = mgr.resolve({ kind: 'create-private' }, 'session-aaaa');
-    if (!lookup.ok) throw new Error();
-    const room = lookup.room;
-    const r = room.join(new FakeConn(), 'session-aaaa', 'aaaa', 'desktop');
-    if (!r.ok) throw new Error();
-    room.sendWelcome('session-aaaa', r);
-    room.handle('session-aaaa', { t: 'pick', game: 'spider' });
-    room.handle('session-aaaa', { t: 'sp-rules', suits: 2 });
-    room.handle('session-aaaa', { t: 'sol-rules', rules: { draw: 3, trips: 1, undo: false } });
-    room.handle('session-aaaa', { t: 'ready', ready: true });
-    expect(room.game?.id).toBe('spider');
-    expect(room.tableSetup()).toMatchObject({ spider: { suits: 2 }, sol: { draw: 1, trips: 0, undo: false } });
   });
 
   it('watching someone shows their game as their page has it, at the table’s pace, until you go back', () => {
@@ -219,6 +201,118 @@ describe('solitaire at a table', () => {
     expect(room.housekeeping()).toBe(false);
     clock.now += SOL_KEEP_LEFT_MS;
     expect(room.housekeeping()).toBe('empty');
+  });
+});
+
+describe('people at one table playing different solitaire games (user, 2026-12-28)', () => {
+  const playing = (room: Room) => room.members().map((m) => m.playing);
+  const members = (c: FakeConn) => c.sent.filter((m) => m.t === 'members');
+  const votes = (c: FakeConn) => c.sent.filter((m) => m.t === 'vote');
+
+  it('going to another moves only you: everyone hears which, and nothing else changes', () => {
+    const { a, b, room, game } = table();
+    expect(playing(room)).toEqual(['klondike', 'klondike']);
+    const heard = { a: a.conn.sent.length, chat: room.chatHistory.length };
+    room.handle(b.session, { t: 'step-out' });
+    send(room, b.session, { t: 'sol-game', game: 'spider' });
+    room.handle(b.session, { t: 'step-in' });
+    game.step();
+    expect(playing(room)).toEqual(['klondike', 'spider']);
+    // What the other person hears: who's playing what, once.
+    expect(a.conn.sent.slice(heard.a).map((m) => m.t)).toEqual(['members']);
+    expect(members(a.conn).at(-1)).toMatchObject({ members: [{ playing: 'klondike' }, { id: b.alias, playing: 'spider' }] });
+    // And you're in it, as the table has it.
+    expect(b.conn.sent.filter((m) => m.t === 'game').at(-1)).toEqual({ t: 'game', game: 'spider' });
+    expect(room.chatHistory.length).toBe(heard.chat);
+    expect(room.game).toBe(game);
+  });
+
+  it('each can be watched, as the game they’re playing', () => {
+    const { a, b, room, game } = table();
+    send(room, b.session, { t: 'sol-game', game: 'pyramid' });
+    show(room, a.session, deal());
+    show(room, b.session, deal('pyramid'));
+    send(room, a.session, { t: 'sol-watch', who: b.alias });
+    send(room, b.session, { t: 'sol-watch', who: a.alias });
+    expect(a.conn.last()).toMatchObject({ owner: b.alias, variant: 'pyramid' });
+    expect(b.conn.last()).toMatchObject({ owner: a.alias, variant: 'klondike' });
+    // They go to another while you're watching: that one shows, once their page has.
+    send(room, b.session, { t: 'sol-game', game: 'freecell' });
+    game.step();
+    expect(game.viewOf(b.session)).toBeNull();
+    show(room, b.session, deal('freecell'));
+    game.step();
+    expect(a.conn.last()).toMatchObject({ owner: b.alias, variant: 'freecell' });
+  });
+
+  it('a page only shows the game it says it’s playing', () => {
+    const { b, room, game } = table();
+    show(room, b.session, deal('spider', 1));
+    expect(game.viewOf(b.session)).toBeNull();
+  });
+
+  it('asking again and again to change tells the others at the table’s own pace', () => {
+    const { a, b, room, game } = table();
+    const before = members(a.conn).length;
+    for (let i = 0; i < 100; i++) send(room, b.session, { t: 'sol-game', game: i % 2 ? 'spider' : 'pyramid' });
+    expect(members(a.conn).length).toBe(before);
+    game.step();
+    expect(members(a.conn).length).toBe(before + 1);
+    game.step();
+    expect(members(a.conn).length).toBe(before + 1);
+  });
+
+  it('whoever comes next starts in the game picked for the table; whoever comes back, in their own', () => {
+    const { b, join, room } = table();
+    const d = join('session-dddd', room.code, 'phone-1');
+    for (const s of [b.session, d.session]) send(room, s, { t: 'sol-game', game: 'freecell' });
+    const c = join('session-cccc', room.code);
+    expect(c.conn.sent.find((m) => m.t === 'welcome')).toMatchObject({ game: 'klondike' });
+    // A phone back in a new tab, and what the home page's Rejoin and the join page are told before.
+    room.disconnect(d.session, room.players.get(d.session)!.conn, 'disconnect');
+    expect(room.tableInfo(null)).toMatchObject({ game: 'klondike' });
+    expect(room.tableInfo(null, 'phone-1')).toMatchObject({ back: 'dddd', game: 'freecell' });
+    const again = join('session-eeee', room.code, 'phone-1');
+    expect(again.conn.sent.find((m) => m.t === 'welcome')).toMatchObject({ game: 'freecell' });
+    expect(room.members().find((m) => m.id === again.alias)?.playing).toBe('freecell');
+  });
+
+  it('proposing another solitaire game asks nobody; any other game is a vote, and everyone goes', () => {
+    const { a, b, room } = table();
+    room.handle(b.session, { t: 'step-out' });
+    send(room, b.session, { t: 'sol-game', game: 'spider' });
+    room.handle(b.session, { t: 'propose', game: 'pyramid' });
+    room.handle(b.session, { t: 'propose', game: 'spider' });
+    expect(votes(a.conn)).toHaveLength(0);
+    room.handle(b.session, { t: 'propose', game: 'hearts' });
+    expect(votes(a.conn)).toHaveLength(1);
+    room.handle(a.session, { t: 'answer', okay: true } as never);
+    expect(room.game).toBeNull();
+    expect(room.tableSetup().pick).toBe('hearts');
+    expect(playing(room)).toEqual([undefined, undefined]);
+  });
+
+  it('deals and wins count for whichever game they were, and the time played for each', () => {
+    const { a, b, room, log, clock } = table();
+    clock.now += 60_000;
+    send(room, b.session, { t: 'sol-game', game: 'spider' });
+    clock.now += 120_000;
+    send(room, b.session, { t: 'sol-won', game: 'spider', suits: 1, n: 1 });
+    // (One from before they changed, told late.)
+    send(room, b.session, { t: 'sol-won', game: 'klondike', suits: 4, n: 2 });
+    expect(room.chatHistory.map((c) => c.text)).toEqual(expect.arrayContaining(['bbbb won Spider (1 suit)!', 'bbbb won Solitaire!']));
+    room.handle(b.session, { t: 'chat', text: 'Got it!' });
+    expect(room.census().map((c) => c.game)).toEqual(['klondike', 'spider']);
+    room.handle(a.session, { t: 'lobby' });
+    const lines = log.events.filter((e) => e.type === 'game_session');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ game: 'klondike', activeMs: 180_000, groupMs: 60_000, personMs: 240_000, peak: 2, players: 2, chats: 0 });
+    expect(lines[1]).toMatchObject({ game: 'spider', activeMs: 120_000, groupMs: 0, personMs: 120_000, peak: 1, players: 1, chats: 1 });
+  });
+
+  it('only one of the four can be asked for', () => {
+    expect(parseGameInput({ t: 'sol-game', game: 'spider' })).toEqual({ t: 'sol-game', game: 'spider' });
+    for (const game of ['hearts', 'constructor', '', null, 4, undefined]) expect(parseGameInput({ t: 'sol-game', game })).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { isOffered, choosesPlayers, defaultPlayers, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableSetup } from '@tank/shared';
+import { isOffered, isSolo, choosesPlayers, defaultPlayers, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableSetup } from '@tank/shared';
 import { changedByHand, patchHtml } from './dom';
 import { dockTabs } from './dockTabs';
 import { personFelt } from './felts';
@@ -281,10 +281,18 @@ export function proposeStripHtml(running: GameId, game: GameId, off: boolean, wa
   const ending = escapeHtml(gameInfo(running).name);
   // (`kept`: the wait is after a vote of yours kept the game; otherwise a proposal was turned
   // down as one too many in a minute, and the line just says when: review 2026-12-15.)
-  const why = kept ? `Most want to keep playing ${ending}. ` : '';
+  const why = kept ? `Most want to keep playing ${isSolo(running) ? 'solitaire' : ending}. ` : '';
   const wait = waitSeconds > 0 ? `<p class="tb-wait" data-key="wait">${why}You can propose again in ${waitSeconds} second${waitSeconds === 1 ? '' : 's'}.</p>` : '';
   return `${wait}<div class="tb-go tb-go-two" data-key="go"><button class="pc-btn pc-btn-plain pc-btn-big" data-act="back-in" type="button">Back to ${ending}</button><button class="pc-btn pc-btn-main pc-btn-big" data-act="propose" type="button"${off ? ' disabled' : ''}>Propose ${escapeHtml(gameInfo(game).name)}</button></div>`;
 }
+
+/**
+ * Stepped out of one solitaire game with friends, on another's page: Back to the one you were at,
+ * beside **Start <game>**, which starts it for you alone (user, 2026-12-28). Nobody's asked, and
+ * the others stay where they are.
+ */
+export const switchStripHtml = (running: GameId, game: GameId) =>
+  `<div class="tb-go tb-go-two" data-key="go"><button class="pc-btn pc-btn-plain pc-btn-big" data-act="back-in" type="button">Back to ${escapeHtml(gameInfo(running).name)}</button><button class="pc-btn pc-btn-main pc-btn-big" data-act="start" type="button">${startWords(game)}</button></div>`;
 
 /**
  * The page's own felt under a page's strip, down to the bottom of the screen (2026-12-14): the
@@ -1115,6 +1123,7 @@ export class LobbyView implements View {
     const running = this.shell.running;
     if (running) {
       if (running === id) return backStripHtml(running, false);
+      if (isSolVariant(id) && isSolo(running)) return savedGame(id)?.begun ? savedStripHtml() : switchStripHtml(running, id);
       const wait = this.waitSeconds();
       return proposeStripHtml(running, id, this.shell.voting || wait > 0 || here > max || here < 2, wait, this.shell.proposeAgainKept);
     }
@@ -1131,9 +1140,9 @@ export class LobbyView implements View {
     return playStripHtml(id, id === 'jigsaw' ? (this.picker?.summary() ?? '') : aloneLine(id, c), false, this.shell.opening);
   }
 
-  /** The choices a game's page shows: the table's once it's picked, yours before. */
+  /** The choices a game's page shows: the table's once it's picked, yours before (and always, for a solitaire game). */
   private shownFor(id: GameId): Shown {
-    return this.table.pick === id ? this.tableChoices() : this.shown(this.shell.choices(id));
+    return this.table.pick === id && !isSolo(id) ? this.tableChoices() : this.shown(this.shell.choices(id));
   }
 
   /** Choices with every part filled in (the game's defaults where they're missing). */
@@ -1150,7 +1159,7 @@ export class LobbyView implements View {
   /** The table's choices, once a game is picked. */
   private tableChoices(): Shown {
     const t = this.table;
-    return { players: t.players, mahjong: t.mahjong, river: t.river?.minutes ?? RIVER.defaultRoundMinutes, spider: t.spider?.suits ?? 1, sol: t.sol };
+    return { players: t.players, mahjong: t.mahjong, river: t.river?.minutes ?? RIVER.defaultRoundMinutes, spider: 1 };
   }
 
   /** What a game's page starts or picks with: its choices (Jigsaw's: the puzzle picked). */
@@ -1216,7 +1225,7 @@ export class LobbyView implements View {
 
   /**
    * Spider: how many suits (user, 2026-12-13: "give them a choice of 1,2,4"). Everyone plays their
-   * own deal with that many. Anyone can change it. It goes first among Spider's choices (solHtml).
+   * own deal, with as many as they pick. It goes first among Spider's choices (solHtml).
    */
   private spiderHtml(c: Shown) {
     const suits = c.spider;
@@ -1233,8 +1242,8 @@ export class LobbyView implements View {
    * The solitaire games' optional rules (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through
    * the deck. Undo: On / Off"): Solitaire turns one card or three, Solitaire and Pyramid go through
    * the pile as often as you like, 3 times or once, and every game has Undo on or off. Each game
-   * starts with the rules it had before there was a choice (solDefaultRules), and Undo on. Anyone
-   * can change them; everyone plays their own deal with them.
+   * starts with the rules it had before there was a choice (solDefaultRules), and Undo on. They're
+   * your own, at a table too: everyone picks theirs (user, 2026-12-28).
    */
   private solHtml(game: SolVariant, c: Shown, first = '') {
     const r = solRulesFor(game, c.sol);
@@ -1259,6 +1268,7 @@ export class LobbyView implements View {
     const saved = this.table.pick === game ? null : savedGame(game);
     const other = saved?.begun && (saved.rules.draw !== r.draw || saved.rules.trips !== r.trips || (game === 'spider' && saved.suits !== c.spider));
     html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>${other ? '<p class="tb-sub">The game you have saved keeps the rules it started with. These are for the next one.</p>' : ''}`;
+    if (this.here() > 1) html += '<p class="tb-sub">These are just for you. Everyone picks their own.</p>';
     return html + '</section>';
   }
 
@@ -1447,15 +1457,13 @@ export class LobbyView implements View {
     return `<div class="tb-go" data-key="go"><p><span class="tb-next">${escapeHtml(gameInfo(game).name)}</span>${status ? `<span class="tb-status">${status}</span>` : ''}</p>${btn}</div>`;
   }
 
-  /** A choice changed: the table's once the game is picked (for everyone), yours before. */
+  /** A choice changed: the table's once the game is picked (for everyone), yours before. A solitaire game's are always yours. */
   private choose(change: GameChoices) {
     const page = this.shell.page;
     if (!page) return;
-    if (this.table.pick === page) {
+    if (this.table.pick === page && !isSolo(page)) {
       if (change.mahjong) this.shell.setMahjongRules(change.mahjong);
       if (change.river !== undefined) this.shell.setRiverRules(change.river);
-      if (change.spider !== undefined) this.shell.setSpiderRules(change.spider);
-      if (change.sol) this.shell.setSolRules(change.sol);
       if (change.players !== undefined) this.shell.setPlayers(change.players);
       return;
     }

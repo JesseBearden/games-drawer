@@ -282,7 +282,7 @@ Use one word for each thing, everywhere.
 | Show more pictures (under Jigsaw's pictures), opening **All pictures**, closed with **Done** (user, 2026-12-15, from the pictures) | See all, Load more, Browse, Next page |
 | Solitaire's and Pyramid's choices (user, 2026-12-15: "Draw 1 vs. Draw 3. Total trips through the deck. Undo: On / Off."; the questions and the pile's words are Claude's call, from the solitaire chat: docs/design/solitaire.md): **How many cards to draw?** with **Draw 1** / **Draw 3**; **How many times through the pile?** with **No limit** / **3 times** / **Once**; **Undo** with **On** / **Off** (Spider and FreeCell too). The act is still "turn over" ("Tap the pile to turn over one card at a time"). | Turn 1, trips, passes, rounds, recycles, the deck |
 | Undo (the button in a solitaire game, and its line: "**Undo** takes back your last move, as many times as you like."; off: "Every move stands: no taking it back."). At a table it takes back only your own last move, in your own deal. | Take back, Go back, an arrow on its own |
-| "Jesse chose Draw 1." / "Jesse chose to go through the pile once." ("…3 times.", "Jesse chose no limit on times through the pile.") / "Jesse turned Undo off." (Messages, when a solitaire choice changes at a table) | |
+| "These are just for you. Everyone picks their own." (under a solitaire game's choices, with friends at the table: Claude's words, 2026-12-28) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |
 | Rejoin your Solitaire game? (the home page's button back to the table you were at, or to the solitaire game saved on this device, with the game's own name: user, 2026-12-28). **Rejoin your game**, with **New game** beside it, on a solitaire game's own page when one is saved (Claude's call). "Rejoin your River Game?", "Rejoin your Jigsaw puzzle?", and "Rejoin your table?" with friends there between games (Claude's call). | Resume, Continue, Return to |
@@ -498,7 +498,8 @@ Solitaire on its card).
     I'm ready: the 15-second countdown starts at once. Everyone else is brought to that page
     (anyone who joins lands there too), scrolled, if it has to, so the seats and the strip are
     both in view. The strip then says who's ready, with **I'm ready** (or Not ready), and the
-    choices are the table's: anyone can change them. Picking another game before the start moves
+    choices are the table's: anyone can change them (but a solitaire game's, which are each
+    person's own: user, 2026-12-28). Picking another game before the start moves
     the table there, with no vote: ready and the countdown start over, the seats stay. **Tanks**
     starts at once, as do Solitaire and the others that go straight in. A game picked, the
     landing and other games' pages have a strip back to it: **Back to Hearts** (beside Play
@@ -635,6 +636,11 @@ Solitaire on its card).
     the strip's width. The pages take turns on the table's one step in the browser's history, so
     Back from any of them asks Leave the table?. On your own nothing changes: Back asks End your
     game?.
+  - **Solitaire games aren't voted on** (user, 2026-12-28: "players can freely switch their own table
+    between solitaire games… but if anyone tries to move to a non solitaire game, everyone would
+    need to move together"). From one of the four, another's page has **Back to Solitaire** beside
+    **Start Spider**, which moves only you, at once; each person's tag there says which game they're
+    playing (docs/design/solitaire.md).
   - **Switching games by vote** (user, 2026-12-14). Propose Spades starts a 15-second vote. The
     proposer counts as Okay; computers don't vote; one vote runs at a time, and while it does
     Propose is off for everyone. Everyone else gets a sheet over whatever they're on, nothing

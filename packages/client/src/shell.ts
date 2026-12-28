@@ -299,7 +299,6 @@ export class RoomApp {
     this.membersList = welcome.members;
     this.tableState = welcome.table;
     this.tableGame = welcome.game;
-    this.noteSolChoices(welcome.game);
     // A table with a game picked brings you to its page (user, 2026-12-14).
     this.page = welcome.table.pick && !welcome.game ? welcome.table.pick : page;
     this.chatFilter = welcome.chatFilter;
@@ -382,8 +381,6 @@ export class RoomApp {
       setPlayers: (n) => this.send({ t: 'players', n }),
       setMahjongRules: (r) => this.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
       setRiverRules: (minutes) => this.send({ t: 'rv-rules', minutes }),
-      setSpiderRules: (suits) => this.send({ t: 'sp-rules', suits }),
-      setSolRules: (rules) => this.send({ t: 'sol-rules', rules }),
       setPuzzle: (pick) => this.send({ t: 'puzzle', pick }),
       // (A table of one has no server to ask yet: adding a photo opens one, so the tile shows.)
       photos: () => (this.net ? this.tablePhotos : { on: true, photos: [] }),
@@ -530,13 +527,17 @@ export class RoomApp {
   /**
    * Start on a game's page, on your own: on a table of one, the real table opens with it. A
    * solitaire game starts here at once, and the table hears of it. `deal`: a new game (false: your
-   * saved one goes on, if there is one).
+   * saved one goes on, if there is one). With friends, stepped out of one solitaire game, another
+   * starts just as quickly, and only for you (user, 2026-12-28).
    */
   start(game: GameId, choices: GameChoices, deal = true) {
-    if (isSolo(game) && !this.gameId && this.alone()) {
+    if (isSolo(game) && (this.gameId ? this.out && this.playsHere : this.alone())) {
+      const wasOut = this.out;
       this.solDeal = deal ? choices : null;
+      this.out = false;
       this.showGame(game);
       this.tellTable();
+      if (wasOut) this.send({ t: 'step-in' });
       return;
     }
     if (this.opening) return;
@@ -605,17 +606,11 @@ export class RoomApp {
     return { ...defaultChoices(game), sol: saved.rules, ...(game === 'spider' && { spider: saved.suits }) };
   }
 
-  /** The table's rules for the solitaire game it's playing, which this page deals by. (`over`: the ones picked with everyone, in place of your own.) */
-  private noteSolChoices(game: GameId | null, over = false) {
-    const t = this.tableState;
-    if (!game || !isSolVariant(game) || !t.sol || (!over && this.choices.has(game))) return;
-    this.choices.set(game, { sol: t.sol, ...(t.spider && { spider: t.spider.suits }) });
-  }
-
   /**
    * On your own, the table on the server plays what's on this page: it's told when a solitaire game
    * starts or ends here. With no table yet, one opens behind the game. With no way to reach it,
-   * it's told as it comes back (settle).
+   * it's told as it comes back (settle). With friends there, each at a solitaire game of their own,
+   * it only hears which one you're at.
    */
   private tellTable() {
     const game = this.playsHere ? this.gameId : null;
@@ -631,6 +626,12 @@ export class RoomApp {
     clearTimeout(this.toldTimer);
     this.toldTable = null;
     if (this.tableGame === game) return;
+    if (game && isSolVariant(game) && isSolo(this.tableGame) && !this.alone()) {
+      this.tableGame = game;
+      this.send({ t: 'g', m: { t: 'sol-game', game } });
+      this.view?.onLink?.();
+      return;
+    }
     if (this.tableGame) this.send({ t: 'lobby' });
     if (game) this.send({ t: 'start', game, choices: this.choicesOf(game) });
     this.toldTable = { game };
@@ -643,17 +644,18 @@ export class RoomApp {
 
   /**
    * In touch with the table again: whether what's on this page stays, rather than going to what the
-   * table is playing. It does if they're the same, or you're on your own: then the table is told
-   * (tellTable). With friends there, everyone goes where the table has gone; your game is saved.
+   * table is playing. It does if everyone there is at a solitaire game too, or you're on your own:
+   * then the table is told (tellTable). With friends there, everyone goes where the table has gone;
+   * your game is saved.
    */
   private staysPut(theirs: GameId | null) {
-    if (this.playsHere) return theirs === this.gameId || this.alone();
+    if (this.playsHere) return isSolo(theirs) || this.alone();
     return this.soloEnded && this.gameId === null && this.alone();
   }
 
   /** What's on this page stays (staysPut): the page hears who's here, and the table what's on. */
   private settle(w: Welcome) {
-    if (this.playsHere && w.game === this.gameId && !!w.out !== this.out) this.send({ t: this.out ? 'step-out' : 'step-in' });
+    if (this.playsHere && isSolo(w.game) && !!w.out !== this.out) this.send({ t: this.out ? 'step-out' : 'step-in' });
     this.view?.onMembers?.(this.shownMembers());
     this.view?.onTable?.(w.table);
     this.tellTable();
@@ -745,7 +747,6 @@ export class RoomApp {
     this.membersList = w.members;
     this.tableState = w.table;
     const stays = this.staysPut(w.game);
-    if (!stays) this.noteSolChoices(w.game);
     if (w.table.pick && !w.game && !stays) this.page = w.table.pick;
     this.chatFilter = w.chatFilter;
     for (const [alias, name] of entry.mutedPeople) this.mutedPlayers.set(alias, name);
@@ -1065,8 +1066,12 @@ export class RoomApp {
           }
           return;
         }
-        // (Everyone's rules, for the deal you're about to get.)
-        if (msg.game !== this.gameId) this.noteSolChoices(msg.game, this.tableState.pick === msg.game);
+        // Each at a solitaire game of their own: yours stays, and the table hears if it had you at another.
+        if (this.playsHere && !this.out && isSolo(msg.game)) {
+          this.tellTable();
+          this.view?.onLink?.();
+          return;
+        }
         // Jigsaw's New puzzle: nothing is picked, but everyone lands on its page, with the last
         // puzzle still marked in the picker (user, 2026-12-15).
         if (msg.game === null && msg.page && this.gameId) {
@@ -1235,7 +1240,6 @@ export class RoomApp {
       this.settle(w);
       this.view?.onSwap?.();
     } else {
-      this.noteSolChoices(w.game);
       const outBefore = this.out;
       this.out = !!w.out && w.game !== null;
       if (w.game !== this.gameId || !this.view || this.out !== outBefore || (w.game !== null && !this.out)) this.showGame(w.game);
@@ -1930,7 +1934,7 @@ export class RoomApp {
       if (msg.result === 'keep' && was) {
         // (Your own: the line above the strip says it, with when you can propose again. Gone
         // back into the game, you get the note as everyone else does.)
-        if (!msg.againInMs || !this.out) this.toast(`Most want to keep playing ${gameInfo(was.ending).name}.`);
+        if (!msg.againInMs || !this.out) this.toast(`Most want to keep playing ${isSolo(was.ending) ? 'solitaire' : gameInfo(was.ending).name}.`);
       }
     }
     // (Propose is off for everyone while it runs.)
@@ -1950,10 +1954,12 @@ export class RoomApp {
     if (!v) return;
     const mine = v.by === this.alias;
     const game = gameInfo(v.game).name;
-    const ending = gameInfo(v.ending).name;
+    // (Each at a solitaire game of their own: yours, which is saved.)
+    const ending = gameInfo(this.playsHere ? this.gameId! : v.ending).name;
+    const saved = this.playsHere && savedGame(this.gameId as SolVariant) !== null;
     const by = this.membersList.find((m) => m.id === v.by)?.name ?? 'Someone';
     $('vote-title').textContent = mine ? `You proposed ${game}` : `${by} wants to play ${game}.`;
-    $('vote-text').textContent = `This game of ${ending} would end.`;
+    $('vote-text').textContent = saved ? `You’d leave ${ending}. Your game is saved on this device.` : `This game of ${ending} would end.`;
     $('vote-text').hidden = mine;
     $('vote-okay').hidden = mine;
     $('vote-keep').hidden = mine;
@@ -2578,7 +2584,9 @@ export class RoomApp {
     });
     btn.disabled = false;
     const url = `${location.origin}/r/${this.room.code}${token ? `?i=${token}` : ''}`;
-    const playing = this.gameId ? ` We're playing ${GAME_NAMES[this.gameId]}.` : '';
+    // (With people at different solitaire games, no one of them.)
+    const mixed = this.playsHere && this.membersList.some((m) => m.id !== this.alias && m.playing && m.playing !== this.gameId);
+    const playing = mixed ? " We're playing solitaire." : this.gameId ? ` We're playing ${GAME_NAMES[this.gameId]}.` : '';
     const hi = forName ? `${forName}, come` : 'Come';
     const text = `${hi} play a game with us!${playing} Tap the link to join:`;
     // A Mac's share window copies the link marked as a link, and Messages pastes that as two

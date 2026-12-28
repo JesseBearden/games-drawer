@@ -1,4 +1,4 @@
-import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SolVariant, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
+import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolVariant, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
 import type { RejoinButton } from './rejoin';
@@ -86,10 +86,6 @@ export interface ShellApi {
   setMahjongRules(rules: MjRules): void;
   /** River Game at the table: how long a timed round lasts (2, 3 or 5 minutes). */
   setRiverRules(minutes: number): void;
-  /** Spider at the table: how many suits (1, 2 or 4). */
-  setSpiderRules(suits: number): void;
-  /** A solitaire game at the table: its optional rules (Draw 1 or 3, trips through the pile, Undo). */
-  setSolRules(rules: SolRules): void;
   /** Jigsaw at the table: the puzzle (anyone can change it while Jigsaw is picked). */
   setPuzzle(pick: PuzzlePick): void;
   /** Photos people at this table added for a jigsaw, and whether adding them is on. */

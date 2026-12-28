@@ -1,6 +1,7 @@
 import './solitaire.css';
 import {
   freecellSteps,
+  gameInfo,
   isSolSuitCount,
   PYRAMID_CARDS,
   pyramidFree,
@@ -23,9 +24,8 @@ import {
   type SolMove,
   type SolVariant,
 } from '@tank/shared';
-import { CARD_DESIGNS, CardStage, markSpeaking, oneLineName, type CardDesign, type CardDesignName } from './cardTable';
+import { CARD_DESIGNS, CardStage, markSpeaking, type CardDesign, type CardDesignName } from './cardTable';
 import { patchHtml } from './dom';
-import { fitNameLines } from './fitName';
 import { personFelt } from './felts';
 import { GAME_RULES } from './gameRules';
 import { AWAY_SVG, escapeHtml } from './html';
@@ -329,7 +329,6 @@ const suitOf = (c: SolCard) => c[1] as Suit;
  */
 export class SolitaireTable implements View {
   readonly landscape = false;
-  readonly helpHtml: string;
   private el = $('solitaire-view');
   private stageEl: HTMLElement;
   private stage: CardStage;
@@ -369,7 +368,7 @@ export class SolitaireTable implements View {
   /** Pyramid: the card you've picked up (its pile, 'p0'-'p27' or 'w'), waiting for one that makes 13 with it. */
   private picked: string | null = null;
   /** How each name in the strip was fitted (fitStrip), for the strip as `fitsFor` says it was. */
-  private fits = new Map<string, { cls: string; size: string }>();
+  private fits = new Map<string, string>();
   private fitsFor = '';
   /**
    * Where the Undo button sits over the stage, in the design's px, while your game has Undo on: a
@@ -380,7 +379,6 @@ export class SolitaireTable implements View {
 
   constructor(private shell: ShellApi) {
     const v = this.variant();
-    this.helpHtml = GAME_RULES[v];
     this.el.hidden = false;
     this.el.dataset.variant = v;
     this.el.innerHTML = `
@@ -425,7 +423,17 @@ export class SolitaireTable implements View {
     });
   }
 
-  /** Which game: the table's (the shell marks #game with it). */
+  /** Game Rules: the game on screen's, which is theirs while you're watching someone. */
+  get helpHtml() {
+    return GAME_RULES[this.shown()];
+  }
+
+  /** The game on screen: yours, or whichever the person you're watching is playing. */
+  private shown(): SolVariant {
+    return this.view?.variant ?? this.variant();
+  }
+
+  /** Which game you're playing (the shell marks #game with it). */
   private variant(): SolVariant {
     const id = $('game').dataset.view;
     return id === 'spider' || id === 'freecell' || id === 'pyramid' ? id : 'klondike';
@@ -580,6 +588,15 @@ export class SolitaireTable implements View {
     const prev = this.view;
     this.view = v;
     this.picked = null;
+    // Another of the four games (someone you're watching plays Spider, or you're back from it): the
+    // table is laid out for it, and the game's just there.
+    if (prev && prev.variant !== v.variant) {
+      clearTimeout(this.cheerTimer);
+      this.cheering = false;
+      this.el.dataset.variant = v.variant;
+      this.layout();
+      return;
+    }
     if (!prev || prev.undo !== v.undo || prev.mine !== v.mine) this.measureUndo();
     // Watching someone, or back to your own: their game just shows, without dealing it out.
     const switched = kept || (!!prev && !sameOwner(prev, v));
@@ -715,7 +732,7 @@ export class SolitaireTable implements View {
     const top = this.el.getBoundingClientRect().top;
     const under = top < SIDEWAYS_TABS_PX - 6 ? Math.ceil((SIDEWAYS_TABS_PX - top) / scale) : 0;
     const tabs = d.name === 'small-sideways' ? this.tabsClear(scale) : undefined;
-    this.lay = solLayout(this.variant(), d, H, this.others().length > 0, scale, under, tabs);
+    this.lay = solLayout(this.shown(), d, H, this.others().length > 0, scale, under, tabs);
     this.stageEl.style.setProperty('--cw', `${this.lay.cw}px`);
     this.stageEl.style.setProperty('--ch', `${this.lay.ch}px`);
     void keepArt(faceArt(this.lay.phone));
@@ -773,7 +790,7 @@ export class SolitaireTable implements View {
   /** The empty places cards go: each column, foundation and free cell, and the pile. */
   private renderSlots() {
     const l = this.lay!;
-    const v = this.variant();
+    const v = this.shown();
     const slot = (x: number, y: number, cls: string, extra = '') => `<div class="sol-slot ${cls}" style="transform: translate(${x}px, ${y}px)"${extra}></div>`;
     let html = l.cols.map((x) => slot(x, l.tabY, 'sol-slot-col')).join('');
     // (Pyramid's cards taken off go in one pile, built on no Ace.)
@@ -811,7 +828,9 @@ export class SolitaireTable implements View {
         .map((m) => {
           const away = m.connected ? '' : `<span class="sol-zzz" role="img" aria-label="Away">${AWAY_SVG}</span>`;
           const talking = this.speaking.has(m.id) ? ' speaking' : '';
-          return `<button class="ct-seat sol-who${talking}${m.connected ? '' : ' is-away'}" data-watch="${escapeHtml(m.id)}" data-alias="${escapeHtml(m.id)}" data-felt="${personFelt(m.color)}" type="button" aria-label="Watch ${escapeHtml(m.name)}’s game"><span class="pc-talk"></span><span class="sol-nm">${escapeHtml(m.name)}</span>${away}</button>`;
+          // (Each at a game of their own: which one is under their name. User, 2026-12-28.)
+          const game = m.playing ? gameInfo(m.playing).name : '';
+          return `<button class="ct-seat sol-who${talking}${m.connected ? '' : ' is-away'}" data-watch="${escapeHtml(m.id)}" data-alias="${escapeHtml(m.id)}" data-felt="${personFelt(m.color)}" type="button" aria-label="Watch ${escapeHtml(m.name)}’s ${game ? `${game} ` : ''}game"><span class="pc-talk"></span><span class="sol-tag"><span class="sol-nm">${escapeHtml(m.name)}</span>${game && `<span class="sol-plays">${game}</span>`}</span>${away}</button>`;
         })
         .join('');
     }
@@ -821,18 +840,18 @@ export class SolitaireTable implements View {
       const tight = !this.stage.design?.large && (others.length > 2 || (!!v && !v.mine));
       html += `<p class="sol-lost" role="status"${tight ? ' aria-label="Reconnecting…"' : ''}>${NO_SIGNAL_SVG}${tight ? '' : '<span>Reconnecting…</span>'}</p>`;
     }
+    strip.classList.toggle('is-packed', others.length > 3 && !this.stage.design?.large);
     strip.classList.toggle('is-lost', lost);
     strip.classList.toggle('is-watching', !!v && !v.mine);
     if (patchHtml(strip, html) || refit) this.fitStrip();
   }
 
   /**
-   * The strip's names, fitted (DESIGN.md, How to write): on a tag, Text on one line, shrunk to
-   * Note if that's what fits, then two lines, and "…" only past two; on a phone the card table's
-   * rule, Note to start, and held upright one line only (oneLineName). The name you're watching
-   * has Watching on the line above, so it's one line: Text, then Note, then "…". A redraw puts
-   * each name's classes back as the html has them (someone speaking redraws their tag), so each
-   * fit is kept, for the strip as it is, and put back without measuring again.
+   * The strip's names, fitted (DESIGN.md, How to write): one line, as a tag has the game they're
+   * playing under the name and the name you're watching has Watching over it. Text, shrunk to Note
+   * if that's what fits (on a phone, Note to start), then "…". A redraw puts each name's classes
+   * back as the html has them (someone speaking redraws their tag), so each fit is kept, for the
+   * strip as it is, and put back without measuring again.
    */
   private fitStrip() {
     const strip = this.q('.sol-strip');
@@ -847,23 +866,12 @@ export class SolitaireTable implements View {
       const name = `${watched ? 'w' : 't'}${nm.textContent}`;
       const known = this.fits.get(name);
       if (known) {
-        nm.className = known.cls;
-        nm.style.inlineSize = known.size;
+        nm.className = known;
         continue;
       }
-      if (watched) {
-        nm.classList.remove('sol-nm-note');
-        if (nm.scrollWidth > nm.clientWidth) nm.classList.add('sol-nm-note');
-      } else {
-        fitNameLines(nm, 'sol-nm-note', 'sol-nm-two', oneLineName(design, false, false));
-        // Two lines only between words: a word too long for a line of its own (a narrow tag) would
-        // be split mid-word ("Pen / ny"), so the name keeps to one line and ends in "…" instead.
-        if (nm.classList.contains('sol-nm-two') && nm.scrollWidth > nm.clientWidth + 1) {
-          nm.classList.remove('sol-nm-two');
-          nm.style.inlineSize = '';
-        }
-      }
-      this.fits.set(name, { cls: nm.className, size: nm.style.inlineSize });
+      nm.classList.remove('sol-nm-note');
+      if (nm.scrollWidth > nm.clientWidth) nm.classList.add('sol-nm-note');
+      this.fits.set(name, nm.className);
     }
   }
 
@@ -1254,6 +1262,7 @@ export class SolitaireTable implements View {
   dispose() {
     this.disposed = true;
     this.release();
+    if (this.watching && this.shell.solo.linked) this.shell.sendGame({ t: 'sol-watch', who: null });
     for (const t of [this.cheerTimer, this.finishTimer, this.watchTimer, this.tellTimer]) clearTimeout(t);
     window.removeEventListener('storage', this.onStorage);
     window.removeEventListener('pageshow', this.onBack);
