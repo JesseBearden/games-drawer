@@ -500,7 +500,8 @@ Solitaire on its card).
     everyone** picks the game for the whole table, with the choices on your page, and is your
     I'm ready: the 15-second countdown starts at once. Everyone else is brought to that page
     (anyone who joins lands there too), scrolled, if it has to, so the seats and the strip are
-    both in view. The strip then says who's ready, with **I'm ready** (or Not ready), and the
+    both in view. Every other page opens at its top, after a game too (user, 2026-12-28). The strip
+    then says who's ready, with **I'm ready** (or Not ready), and the
     choices are the table's: anyone can change them. Picking another game before the start moves
     the table there, with no vote: ready and the countdown start over, the seats stay. **Tanks**
     starts at once, as do Solitaire and the others that go straight in. A game picked, the

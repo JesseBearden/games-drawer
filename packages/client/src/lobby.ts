@@ -979,9 +979,10 @@ export class LobbyView implements View {
     if (key && !this.el.contains(document.activeElement)) this.el.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
     this.clips.settle(this.el.querySelector<HTMLElement>('.gc-clips'));
     this.picker?.placed(this.el);
-    // Another page starts at its top.
+    // Another page starts at its top, and so does the first after a game (user, 2026-12-28): the
+    // box they share keeps its scroll while it's hidden, from when Start was pressed.
     const now = `${kind}:${page ?? ''}`;
-    if (this.drawn && now !== this.drawn) this.el.scrollTop = 0;
+    if (now !== this.drawn) this.el.scrollTop = 0;
     this.drawn = now;
     this.drawnPage = page;
     // (Jigsaw's: once its picker is here, as it's the picture picked that comes into view.)

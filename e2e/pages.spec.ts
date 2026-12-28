@@ -257,6 +257,34 @@ test('the bar: on your own just the menu; a friend brings the mic and Messages, 
   await friend.context().close();
 });
 
+test('after a game the page starts at its top, however far down you were when you pressed Start', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a computer’s page for Mahjong doesn’t scroll');
+  // (User, 2026-12-28. The pages are one box, which kept its scroll while a game was up: Mahjong's
+  // page came back at its foot, and so did the landing, which hadn't been scrolled at all.)
+  const lobby = page.locator('#lobby-view');
+  const scrolled = () => lobby.evaluate((el) => el.scrollTop);
+  const startFromTheFoot = async () => {
+    await lobby.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    expect(await scrolled()).toBeGreaterThan(100);
+    await start(page, 'mahjong');
+  };
+  await openPage(page, 'mahjong');
+  await startFromTheFoot();
+  // Back's End game: Mahjong's page.
+  await page.goBack();
+  await page.locator('#leave-go').click();
+  await expect(lobby).toHaveAttribute('data-page', 'game');
+  await expect(page.locator('.tb-go [data-act="start"]')).toBeVisible();
+  expect(await scrolled()).toBe(0);
+  // Switch game: the landing.
+  await startFromTheFoot();
+  await page.locator('#btn-menu').click();
+  await page.locator('#menu-lobby').click();
+  await expect(lobby).toHaveAttribute('data-page', 'landing');
+  await expect(page.locator('.lobby-games [data-game="mahjong"]')).toBeAttached();
+  expect(await scrolled()).toBe(0);
+});
+
 test('Back at a table asks first: staying keeps you there, Leave table goes to the landing', async ({ page, browser }) => {
   // (User, 2026-12-07, from the Android test: a back swipe from a phone's edge, easy to make by
   // accident mid-drag, took you away from the table.) A friend who came by the link has no page of
