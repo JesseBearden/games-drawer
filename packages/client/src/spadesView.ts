@@ -136,7 +136,7 @@ export class SpadesTable implements View {
   readonly landscape = false;
   /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
   get helpHtml() {
-    return rulesSheet('spades', this.view?.rules);
+    return rulesSheet('spades', { rules: this.view?.rules });
   }
   private el = $('spades-view');
   private view: SpadesView | null = null;

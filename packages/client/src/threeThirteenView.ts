@@ -136,7 +136,7 @@ export class ThreeThirteenTable implements View {
   readonly landscape = false;
   /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
   get helpHtml() {
-    return rulesSheet('threethirteen', this.view?.rules);
+    return rulesSheet('threethirteen', { rules: this.view?.rules });
   }
   private el = $('threethirteen-view');
   private view: ThreeThirteenView | null = null;

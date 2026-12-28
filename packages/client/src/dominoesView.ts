@@ -141,7 +141,7 @@ export class DominoesTable implements View {
   readonly landscape = false;
   /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
   get helpHtml() {
-    return rulesSheet('dominoes', this.view?.rules, this.view?.seats.filter((s) => s.playing).length);
+    return rulesSheet('dominoes', { rules: this.view?.rules, players: this.view?.seats.filter((s) => s.playing).length });
   }
   private el = $('dominoes-view');
   private view: DominoesView | null = null;

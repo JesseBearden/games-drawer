@@ -26,7 +26,7 @@ import { escapeHtml, nameHtml } from './html';
 import { scoreSheetHtml, seatNameHtml, seatRows } from './heartsView';
 import { tuckBars } from './tuckBars';
 import type { ShellApi, View } from './views';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -221,7 +221,9 @@ function joinNames(names: string[]): string {
  */
 export class MahjongTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.mahjong;
+  get helpHtml() {
+    return rulesSheet('mahjong', { mahjong: this.view?.rules });
+  }
   private el = $('mahjong-view');
   private view: MahjongView | null = null;
   /** Your concealed tiles in the order you see them (you can drag them about). */

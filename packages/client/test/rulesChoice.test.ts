@@ -1,7 +1,6 @@
-/** Additional Rules (user, 2026-12-28): the fold's choices, the closed fold's line, and "At this table". */
+/** Additional Rules (user, 2026-12-28): the fold's choices and the closed fold's line. (What the rules then say: gameRules.test.ts.) */
 import { describe, expect, it } from 'vitest';
 import { RULE_CHOICES, RULED_GAMES, rulesFor, type RuledGame, type RuleValue } from '@tank/shared';
-import { GAME_RULES, rulesSheet } from '../src/gameRules';
 import { levelHtml } from '../src/levelChoice';
 import { changedLine, rulesChoiceHtml, ruleTapped } from '../src/rulesChoice';
 
@@ -61,34 +60,6 @@ describe('the closed fold’s line', () => {
 
   it('leaves out drawing with 4 playing, where it changes nothing', () => {
     expect(changedLine('dominoes', { draw: false }, 4)).toBe('');
-  });
-});
-
-describe('At this table, in How to play and Game Rules', () => {
-  it('isn’t there while nothing is changed: the sheet is just as it was', () => {
-    for (const game of RULED_GAMES) {
-      expect(rulesSheet(game)).toBe(GAME_RULES[game]);
-      expect(rulesSheet(game, rulesFor(game), 2)).toBe(GAME_RULES[game]);
-    }
-    expect(rulesSheet('dominoes', { draw: false }, 4)).toBe(GAME_RULES.dominoes);
-    expect(rulesSheet('mahjong')).toBe(GAME_RULES.mahjong);
-  });
-
-  it('comes first, with only what’s different, and today’s text whole after it', () => {
-    for (const game of RULED_GAMES) {
-      for (const { rule, value, usual } of each(game)) {
-        const html = rulesSheet(game, { [rule]: value }, 2);
-        expect(html.endsWith(GAME_RULES[game])).toBe(true);
-        const first = html.slice(0, html.length - GAME_RULES[game].length);
-        if (usual) expect(first).toBe('');
-        else {
-          expect(first).toMatch(/^<section class="rules-part"><h3>At this table<\/h3><ul>/);
-          expect(first.match(/<li>/g)).toHaveLength(1);
-          expect(first).not.toMatch(/undefined|bots?\b|house rule/i);
-        }
-      }
-    }
-    expect(words(rulesSheet('spades', { target: 250, nil: false }).slice(0, 200))).toMatch(/^At this table First team to 250 wins, not 500\. No Nil: the lowest bid is 1\./);
   });
 });
 

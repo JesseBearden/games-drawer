@@ -15,7 +15,7 @@ import {
 import { loupeZoom } from './loupe';
 import { colorCss, escapeHtml, light, named, shade } from './html';
 import type { SafariGesture, ShellApi, View } from './views';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 import { forget, remember } from './jigsawPicker';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -137,7 +137,7 @@ const CURSOR_SEND_PX = 4;
 
 export class JigsawTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.jigsaw;
+  readonly helpHtml = rulesSheet('jigsaw');
   private el = $('jigsaw-view');
   private phase: PuzzlePhase = 'setup';
   private state: PuzzleState | null = null;

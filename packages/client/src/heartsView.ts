@@ -128,7 +128,7 @@ export class HeartsTable implements View {
   readonly landscape = false;
   /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
   get helpHtml() {
-    return rulesSheet('hearts', this.view?.rules);
+    return rulesSheet('hearts', { rules: this.view?.rules });
   }
   private el = $('hearts-view');
   private view: TableView | null = null;

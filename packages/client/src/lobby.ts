@@ -1,4 +1,4 @@
-import { isOffered, isSolo, choosesLevel, choosesPlayers, defaultLevel, defaultPlayers, isComputerLevel, isRuledGame, rulesFor, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableRules, type TableSetup } from '@tank/shared';
+import { isOffered, isSolo, choosesLevel, computersIn, choosesPlayers, defaultLevel, defaultPlayers, isComputerLevel, isRuledGame, rulesFor, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableRules, type TableSetup } from '@tank/shared';
 import { changedByHand, patchHtml } from './dom';
 import { dockTabs } from './dockTabs';
 import { personFelt } from './felts';
@@ -1255,9 +1255,12 @@ export class LobbyView implements View {
     return choosesPlayers(game) ? Math.max(c.players, people) : SEAT_COUNT;
   }
 
-  /** How to play, with what this table has changed first. */
+  /** How to play, by the choices on the page as they stand: it changes as they do (user, 2026-12-28). */
   private howToPlay(game: GameId, c: Shown) {
-    return rulesSheet(game, c.rules, this.playersIn(game, c, this.playing().length));
+    const people = this.playing().length;
+    const players = this.playersIn(game, c, people);
+    const level = computersIn(game, players, people) > 0 ? (c.level ?? defaultLevel(game)) : null;
+    return rulesSheet(game, { players, rules: c.rules, mahjong: c.mahjong, minutes: c.river, level, suits: c.spider, sol: c.sol });
   }
 
   /** Additional Rules (rulesChoice.ts): a fold, and while it's closed, what's been changed from the usual. */

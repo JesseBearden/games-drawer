@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import type { SolCard } from '../packages/shared/src/solitaire';
+import type { SolBoard, SolCard } from '../packages/shared/src/solitaire';
 import { expect, newPlayer, test } from './fixtures';
 import { at, joinByInvite, notNow, openPage, start, tableCode, tapBar, watchErrors } from './helpers';
 import { faceUp, gameWith, longColumns, nearlyWon, losable, noMovesLeft, nothingGoodLeft, openGame, pile, saved } from './solGames';
@@ -286,6 +286,149 @@ test('Hint: beside Undo, points out a move and where it goes without making it; 
   await openGame(page, gameWith('klondike', { tableau: table.map((c) => ({ ...c })) }, { hint: false }));
   await expect(page.locator('#solitaire-view .sol-undo')).toBeVisible();
   await expect(hint).toBeHidden();
+});
+
+test('Hint: the card and its outline pass over where they go, and stay together when the screen changes size', async ({ page }) => {
+  // (User, 2026-12-28: resizing set the yellow outline moving again by itself; and beside where it
+  // was going, the pair went under that outline.) The 5 of spades goes on the 6 next to it,
+  // which turns over the card under it.
+  const table = ['KH0', '2S0', '8D0', '2C0', 'JC0', '6H0', '5S0'].map((c) => ({ down: [] as SolCard[], up: [c as SolCard] }));
+  const rest = (b: SolBoard, left: SolCard[]) => {
+    b.tableau[6].down.push(left.pop()!);
+    b.stock.push(...left);
+  };
+  await openGame(page, gameWith('klondike', { tableau: table }, { rest }));
+  await page.locator('#solitaire-view .sol-hint').click();
+  const { from, to } = bands(page);
+  const card = page.locator('#solitaire-view .sol-card.sol-hinted');
+  await expect(card).toHaveCount(1);
+  const layer = (l: Locator) => l.evaluate((e) => Number(getComputedStyle(e).zIndex));
+  const [under, middle, over, resting] = [await layer(to), await layer(card), await layer(from), await layer(page.locator('#solitaire-view .sol-card[data-pile]:not(.sol-hinted)').last())];
+  expect(resting).toBeLessThan(under);
+  expect(under).toBeLessThan(middle);
+  expect(middle).toBeLessThan(over);
+  // What's leaning, and how far into it, for the card and for its outline: always the same for both.
+  const leaning = () =>
+    page.evaluate(() => {
+      const at = (s: string) => document.querySelector(`#solitaire-view ${s}`)!.getAnimations().filter((a) => (a as CSSAnimation).animationName === 'sol-lean').map((a) => Math.round(Number(a.currentTime)));
+      return { card: at('.sol-hinted'), band: at('.sol-band-from') };
+    });
+  const own = page.viewportSize()!;
+  // Partway through leaning, and through a change of the cards' faces (a phone's to a computer's).
+  for (const size of [{ width: 700, height: 900 }, { width: 393, height: 711 }, { width: 1100, height: 800 }]) {
+    await page.setViewportSize(size);
+    const now = await leaning();
+    expect(now.band).toEqual(now.card);
+  }
+  await expect.poll(leaning).toEqual({ card: [], band: [] });
+  // Once it's done, no size starts either of them again.
+  await page.evaluate(() => {
+    const w = window as unknown as { leans: number };
+    w.leans = 0;
+    document.addEventListener('animationstart', (e) => (w.leans += e.animationName === 'sol-lean' ? 1 : 0));
+  });
+  for (const size of [{ width: 393, height: 711 }, { width: 711, height: 360 }, { width: 1024, height: 700 }, own]) {
+    await page.setViewportSize(size);
+    await settled(page);
+    await expect(from).toHaveCount(1);
+    await expect(to).toHaveCount(1);
+    await expect.poll(() => apart(from, card), { message: `${size.width} x ${size.height}` }).toBeLessThan(2);
+    await expect.poll(() => apart(to, cardIn(page)('6H0'))).toBeLessThan(2);
+  }
+  expect(await page.evaluate(() => (window as unknown as { leans: number }).leans)).toBe(0);
+  // Asked again (the pile first, the next best, then back round to this), they both lean again.
+  await page.locator('#solitaire-view .sol-hint').click();
+  await expect(from).toHaveCount(0);
+  await page.locator('#solitaire-view .sol-hint').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { leans: number }).leans)).toBe(2);
+});
+
+test('Hint in Pyramid: each outline moves with its card, picked up, put down or dragged and let go', async ({ page }) => {
+  // (User, 2026-12-28: "The boxes also move independently. They need to match the card movements.")
+  // Only the 2 and the Jack make 13.
+  const foot: SolCard[] = ['3H0', '4H0', '2C0', '5S0', 'JD0', '6S0', '3S0'];
+  await openGame(page, gameWith('pyramid', {}, {
+    rest: (b, cards) => {
+      const others = cards.filter((c) => !foot.includes(c));
+      b.pyramid = [...others.splice(0, 21), ...foot];
+      b.stock = others;
+    },
+  }));
+  await page.locator('#solitaire-view .sol-hint').click();
+  const { from, to } = bands(page);
+  await expect(from).toHaveCount(1);
+  const card = cardIn(page);
+  const moves = (await card('2C0').getAttribute('class'))!.includes('sol-hinted') ? '2C0' : 'JD0';
+  const goes = moves === '2C0' ? 'JD0' : '2C0';
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+  await page.evaluate(() => {
+    const w = window as unknown as { leans: number };
+    w.leans = 0;
+    document.addEventListener('animationstart', (e) => (w.leans += e.animationName === 'sol-lean' ? 1 : 0));
+  });
+  const leans = () => page.evaluate(() => (window as unknown as { leans: number }).leans);
+  const together = async (when: string) => {
+    expect(await apart(from, card(moves)), `the one that moves, ${when}`).toBeLessThan(1);
+    expect(await apart(to, card(goes)), `where it goes, ${when}`).toBeLessThan(1);
+  };
+  const tap = async (k: string) => {
+    const b = (await card(k).boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
+  };
+  await together('to start with');
+  await tap(goes);
+  await expect(card(goes)).toHaveClass(/sol-picked/);
+  await together('picked up');
+  await tap(goes);
+  await expect(card(goes)).not.toHaveClass(/sol-picked/);
+  await together('put down');
+  await tap(moves);
+  await expect(card(moves)).toHaveClass(/sol-picked/);
+  await together('the other picked up');
+  await tap(moves);
+  await together('and put down');
+  expect(await leans()).toBe(0);
+  // Dragged off and let go over nothing: the outlines are gone until it's back where it was.
+  const b = (await card(moves).boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.7);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y - b.height, { steps: 6 });
+  await expect(from).toHaveCount(0);
+  await page.mouse.up();
+  await expect(from).toHaveCount(1);
+  // (They lean again as it's shown again: the same for both.)
+  expect(await page.evaluate(() => {
+    const at = (s: string) => document.querySelector(`#solitaire-view ${s}`)!.getAnimations().filter((a) => (a as CSSAnimation).animationName === 'sol-lean').map((a) => a.startTime);
+    return JSON.stringify(at('.sol-hinted')) === JSON.stringify(at('.sol-band-from'));
+  })).toBe(true);
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+  await together('back');
+  // And the two make 13.
+  await tap(goes);
+  await tap(moves);
+  await expect(card(moves)).not.toHaveAttribute('data-pile', /^p/);
+  await expect(from).toHaveCount(0);
+});
+
+test('Hint: where it points shakes its head with its outline', async ({ page }) => {
+  const table = ['KH0', '2S0', '8D0', '2C0', 'JC0', '6H0', '5S0'].map((c) => ({ down: [] as SolCard[], up: [c as SolCard] }));
+  await openGame(page, gameWith('klondike', { tableau: table }, { rest: (b, left) => {
+    b.tableau[6].down.push(left.pop()!);
+    b.stock.push(...left);
+  } }));
+  await page.locator('#solitaire-view .sol-hint').click();
+  await expect(bands(page).to).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as { shook: string[] };
+    w.shook = [];
+    document.addEventListener('animationstart', (e) => e.animationName === 'sol-nope' && w.shook.push((e.target as HTMLElement).dataset.k ?? 'outline'));
+  });
+  const shook = () => page.evaluate(() => (window as unknown as { shook: string[] }).shook.splice(0).sort());
+  await cardIn(page)('6H0').click();
+  await expect.poll(shook).toEqual(['6H0', 'outline']);
+  // Another card shakes on its own.
+  await cardIn(page)('2S0').click();
+  await expect.poll(shook).toEqual(['2S0']);
 });
 
 test('Hint: the pile when nothing on the table is worth doing; and when nothing is at all, it says so', async ({ page }) => {

@@ -151,7 +151,9 @@
    it goes lies on one. The band is this game's "look here", as it is on the card that would go out
    in Three Thirteen: there are no turns here for sunflower to mean. It's drawn over the cards, so
    the ones beside it never hide it, and lets every tap through. As it's shown, the card leans
-   twice towards where it goes (--lean-x and --lean-y, from solitaireView.ts). */
+   twice towards where it goes (--lean-x and --lean-y, from solitaireView.ts), passing over it and
+   its band with its own band round it (user, 2026-12-28): so where it goes is lowest (590, over
+   every card lying on the table), then the card (600 and up), then the card's band (900). */
 #game .sol-card.sol-hinted {
   translate: 0 calc(var(--ch) * -0.08);
   z-index: calc(600 + var(--z, 0)) !important;
@@ -177,7 +179,10 @@
     0 2px 5px 4px rgb(var(--shade) / 0.3);
   pointer-events: none;
 }
-#game .sol-band-from {
+#game .sol-band-to {
+  z-index: 590;
+}
+#game :is(.sol-band-from, .sol-band-to.is-up) {
   translate: 0 calc(var(--ch) * -0.08);
 }
 /* Held: following your finger, lifted off the table. */
@@ -194,7 +199,7 @@
   background-repeat: no-repeat;
 }
 /* A card that has nowhere to go: a small shake of the head. */
-#game .sol-card.sol-nope {
+#game :is(.sol-card, .sol-band).sol-nope {
   animation: sol-nope 0.3s ease;
 }
 @keyframes sol-nope {
@@ -221,7 +226,7 @@
   #game .sol-card {
     transition: none;
   }
-  #game .sol-card.sol-nope,
+  #game :is(.sol-card, .sol-band).sol-nope,
   #game .sol-cards.is-leaning :is(.sol-hinted, .sol-band-from),
   #game .solitaire-view.sol-cheer .sol-home {
     animation: none;
@@ -355,7 +360,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  border-radius: var(--corner-l);
+  border-radius: var(--corner-m);
   --fc: var(--paper);
   background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
   box-shadow: var(--lift-1);

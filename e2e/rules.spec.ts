@@ -19,12 +19,13 @@ async function pick(page: Page, name: string, value: string) {
   await expect(button).toHaveAttribute('aria-checked', 'true');
 }
 
-/** Game Rules from the menu, during the game: what "At this table" lists (nothing: no such part). */
-async function atThisTable(page: Page) {
+/** Game Rules from the menu, during the game: what "At this table" lists (nothing: no such part). The rest of it goes to `rest`. */
+async function atThisTable(page: Page, rest?: (text: string) => void) {
   await tapBar(page, '#btn-help');
   await expect(page.locator('#help')).toBeVisible();
   const first = page.locator('#help-body .rules-part').first();
   const lines = (await first.locator('h3', { hasText: 'At this table' }).count()) ? await first.locator('li').allTextContents() : [];
+  rest?.((await page.locator('#help-body .rules-part').allTextContents()).slice(lines.length ? 1 : 0).join('\n'));
   await page.locator('#help-close').click();
   await expect(page.locator('#help')).toBeHidden();
   return lines;
@@ -42,9 +43,17 @@ test('Hearts: no passing and a game to 50 reach the game, and the closed fold sa
   await pick(page, 'Passing', 'No passing');
   await fold(page).click();
   await expect(changed(page)).toHaveText('Changed: 50 points, no passing.');
-  // (And How to play, on the same page, starts with them.)
+  // (And How to play, on the same page, starts with them, and the rest of it goes by them too.)
   await lobby(page).getByRole('button', { name: 'How to play' }).click();
   await expect(lobby(page).locator('.rules-part').first()).toContainText('At this table');
+  await expect(lobby(page).locator('.rules-text')).toContainText('When someone reaches 50');
+  await expect(lobby(page).locator('.rules-text')).not.toContainText('pass 3 cards');
+  // Open, it changes as the choices do.
+  await fold(page).click();
+  await pick(page, 'Passing', 'Pass 3 cards');
+  await expect(lobby(page).locator('.rules-text')).toContainText('pass 3 cards');
+  await pick(page, 'Passing', 'No passing');
+  await expect(lobby(page).locator('.rules-text')).not.toContainText('pass 3 cards');
   await start(page, 'hearts');
   // Straight to play: no cards to pick, and no "No passing this hand" when there never is any.
   await expect(page.locator('.ct-stage')).toHaveAttribute('data-phase', 'playing');
@@ -52,7 +61,10 @@ test('Hearts: no passing and a game to 50 reach the game, and the closed fold sa
   await page.locator('.ct-scores').click();
   await expect(page.locator('.ht-overlay')).toContainText('First to 50 ends the game.');
   await page.locator('.ht-overlay').getByRole('button', { name: 'Close' }).click();
-  expect(await atThisTable(page)).toEqual(['The game ends at 50 points, not 100.', 'No passing: everyone plays the cards they’re dealt.']);
+  let rest = '';
+  expect(await atThisTable(page, (t) => (rest = t))).toEqual(['The game ends at 50 points, not 100.', 'No passing: everyone plays the cards they’re dealt.']);
+  expect(rest).toContain('When someone reaches 50, the lowest score wins.');
+  expect(rest).not.toMatch(/100|pass 3 cards/);
   expect(errors).toEqual([]);
 });
 

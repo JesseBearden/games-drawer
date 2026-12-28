@@ -54,6 +54,9 @@ function spadesAbout(level: ComputerLevel, rules: TableRules | undefined): strin
   return nil ? 'will remember every card, and break your nil if you let them.' : bags ? 'will remember every card, and watch the bags.' : 'will remember every card that’s been played.';
 }
 
+/** What the computers do at this level, after "They" (Game Rules has it too), or nothing where the game hasn't any. */
+export const aboutComputers = (game: GameId, level: ComputerLevel): string => ABOUT[game]?.[level] ?? '';
+
 /**
  * The heading, the three buttons and the line under them, or nothing with no computers in the
  * game: `players` is how many the table picked, `people` how many of them are people.

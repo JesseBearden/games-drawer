@@ -34,7 +34,7 @@ import { tileSvg } from './dominoLayout';
 import { endsChipHtml } from './dominoesView';
 import { tileHtml } from './mahjongView';
 import { CUT_HTML, backStripHtml, micMarkHtml, otherGameStripHtml, pickedStripHtml, gameCardHtml, gameTileHtml, gameTilesHtml, gameTitleHtml, hereHtml, inviteTagHtml, memberTagHtml, playStripHtml, proposeStripHtml } from './lobby';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 import { colorCss, escapeHtml } from './html';
 
 const query = new URLSearchParams(location.search);
@@ -1050,7 +1050,7 @@ GROUPS.push(
         html: `<div class="sheet-wrap"><div class="pc-sheet sheet has-top help-sheet" role="dialog" aria-label="Game Rules">
           <div class="sheet-top"><h2 class="pc-h3">Game Rules</h2><button class="pc-btn pc-btn-plain" type="button">Close</button></div>
           <div class="sheet-body">
-            <div id="help-body">${GAME_RULES.hearts}</div>
+            <div id="help-body">${rulesSheet('hearts')}</div>
             <p class="pc-small">On a keyboard: Enter for messages, M for game sounds, F for full screen, Esc for the menu.</p>
           </div>
         </div></div>`,

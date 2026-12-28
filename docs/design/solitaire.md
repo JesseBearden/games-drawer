@@ -88,7 +88,10 @@ their own deal; the table is for talking. All four are under construction.
   - *How it looks* (Claude's call): the card to move, and what's on it, lifts on a band of
     sunflower and leans twice towards where it goes; that place, a card or an empty spot, lies on
     a band too. No turns here, so sunflower isn't whose turn it is; it's "this one", as on the
-    card that would go out in Three Thirteen. With less motion asked for, it doesn't lean. A
+    card that would go out in Three Thirteen. Leaning, the card and its band pass over the place
+    and its band (user, 2026-12-28), and a band does whatever its card does (user, 2026-12-28): when
+    the screen changes size, when one is picked up in Pyramid, or when the place it goes shakes its
+    head. A hinted card dragged and let go has its bands back once it's home. With less motion asked for, it doesn't lean. A
     screen reader hears it said ("Hint: the Jack of spades onto the Queen of hearts.").
   - *Where it is:* side by side with Undo in the bottom-left corner. On a phone on its side the
     two stand one over the other, clear of the cards; Spider's ten columns reach that corner, so

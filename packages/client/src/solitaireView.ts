@@ -30,7 +30,7 @@ import {
 import { CARD_DESIGNS, CardStage, markSpeaking, type CardDesign, type CardDesignName } from './cardTable';
 import { patchHtml } from './dom';
 import { personFelt } from './felts';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 import { AWAY_SVG, escapeHtml } from './html';
 import { OUT_OF_TOUCH } from './net';
 import { cardFaceSvg, phoneFaceSvg, type Rank, type Suit } from './paperArt';
@@ -387,6 +387,8 @@ export class SolitaireTable implements View {
   private hinterFor = 0;
   /** What the Hint button is pointing out: a move, the pile, or that there's nothing good left ('none'). */
   private hint: SolStep | 'none' | null = null;
+  /** A card let go of is sliding back to where it was (a timer). */
+  private returning: number | undefined;
   private disposed = false;
 
   constructor(private shell: ShellApi) {
@@ -443,9 +445,11 @@ export class SolitaireTable implements View {
     });
   }
 
-  /** Game Rules: the game on screen's, which is theirs while you're watching someone. */
+  /** Game Rules: the game on screen's, by its own rules, which is theirs while you're watching someone (with no Undo or Hint: those are on your own). */
   get helpHtml() {
-    return GAME_RULES[this.shown()];
+    const v = this.view;
+    if (!v) return rulesSheet(this.shown());
+    return rulesSheet(v.variant, { suits: v.suits, sol: { draw: v.draw, trips: v.trips, undo: v.mine && v.undo, hint: v.mine && this.player.game.hint } });
   }
 
   /** The game on screen: yours, or whichever the person you're watching is playing. */
@@ -817,11 +821,21 @@ export class SolitaireTable implements View {
   /**
    * Draws the hint: the cards to move lift off the table on a band of sunflower, and where they go
    * lies on one (a card, or an empty place). For the pile, just the pile.
+   *
+   * A band does whatever its card does (user, 2026-12-28). Drawn again while it's showing (the
+   * screen changed size, or a card was picked up), the same bands move: a new one would start its
+   * lean over, on its own, with the card under it still.
    */
   private renderHint(v: SolitaireView) {
     const box = this.q('.sol-cards');
-    box.querySelectorAll('.sol-band').forEach((el) => el.remove());
-    const h = v.mine && !this.play && !this.press?.dragging && !v.won && !v.finishing && !v.stuck ? this.hint : null;
+    const unused = new Set(box.querySelectorAll<HTMLElement>('.sol-band'));
+    this.drawHint(v, box, unused);
+    unused.forEach((el) => el.remove());
+  }
+
+  /** renderHint's drawing: takes the bands it uses out of `unused`. */
+  private drawHint(v: SolitaireView, box: HTMLElement, unused: Set<HTMLElement>) {
+    const h = v.mine && !this.play && !this.press?.dragging && !this.returning && !v.won && !v.finishing && !v.stuck ? this.hint : null;
     const move = h && h !== 'none' && h !== 'pile' ? h : null;
     const from = move ? this.pickedKeys(move.from, move.at) : [];
     for (const [key, el] of this.els) el.classList.toggle('sol-hinted', from.includes(key));
@@ -830,19 +844,25 @@ export class SolitaireTable implements View {
     const l = this.lay!;
     const band = (at: Spot | undefined, cls: string, tall = l.ch) => {
       if (!at) return;
-      const el = document.createElement('div');
-      el.className = `sol-band ${cls}`;
+      let el = [...unused].find((b) => b.classList.contains(cls));
+      if (el) unused.delete(el);
+      else {
+        el = document.createElement('div');
+        el.className = `sol-band ${cls}`;
+        box.appendChild(el);
+      }
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       el.style.height = `${tall}px`;
-      box.appendChild(el);
+      return el;
     };
-    if (!move) return band(this.pileSpot(v), 'sol-band-to');
+    if (!move) return void band(this.pileSpot(v), 'sol-band-to')?.classList.remove('is-up');
     const first = this.where.get(from[0]);
     const last = this.where.get(from[from.length - 1]);
     const to = this.spotOf(v, move.to);
     if (!first || !last || !to) return;
     band(first, 'sol-band-from', last.y - first.y + l.ch);
-    band(to, 'sol-band-to');
+    // (Pyramid: the one it goes with, picked up.)
+    band(to, 'sol-band-to')?.classList.toggle('is-up', this.picked === move.to);
     // Which of the two moves: it leans a third of a card towards the other.
     const far = Math.hypot(to.x - first.x, to.y - first.y) || 1;
     box.style.setProperty('--lean-x', `${(((to.x - first.x) / far) * l.cw) / 3}px`);
@@ -1081,7 +1101,9 @@ export class SolitaireTable implements View {
       }
       if (el.dataset.look !== look) {
         el.dataset.look = look;
-        el.className = p.card ? `card sol-card s-${suitOf(p.card)}` : 'card sol-card sol-down';
+        // (A card a hint has lifted stays lifted through a change of face, so its lean doesn't start over.)
+        const hinted = el.classList.contains('sol-hinted') ? ' sol-hinted' : '';
+        el.className = (p.card ? `card sol-card s-${suitOf(p.card)}` : 'card sol-card sol-down') + hinted;
         el.innerHTML = p.card ? withArt((this.lay.phone ? phoneFaceSvg : cardFaceSvg)(rankOf(p.card), suitOf(p.card))) : '';
         if (!p.card) el.style.backgroundImage = `url(${artUrl(backArt(v.back))})`;
         else el.style.backgroundImage = '';
@@ -1258,7 +1280,15 @@ export class SolitaireTable implements View {
     const w = this.waiting;
     this.waiting = null;
     if (w) this.take(w);
-    else if (back) this.render(false);
+    else if (back) {
+      // (A hint is back once the card is: its band would be there first.)
+      clearTimeout(this.returning);
+      this.returning = window.setTimeout(() => {
+        this.returning = undefined;
+        if (!this.disposed && this.view) this.renderHint(this.view);
+      }, 230);
+      this.render(false);
+    }
     // (Played on in another tab while a card was held.)
     this.catchUp();
   }
@@ -1335,10 +1365,15 @@ export class SolitaireTable implements View {
     if (move) return void this.send(move);
     const el = this.els.get(this.pickedKeys(pile, at)[0] ?? '');
     if (!el) return;
-    el.classList.remove('sol-nope');
+    // (With a hint's band on it, the two shake together.)
+    const spot = h && h !== 'none' && h !== 'pile' && h.to === pile ? this.spotOf(this.view!, pile) : undefined;
+    const lies = this.where.get(el.dataset.k!);
+    const banded = !!spot && spot.x === lies?.x && spot.y === lies.y;
+    const both = [el, ...(banded ? this.el.querySelectorAll<HTMLElement>('.sol-band-to') : [])];
+    both.forEach((e) => e.classList.remove('sol-nope'));
     void el.offsetWidth;
-    el.classList.add('sol-nope');
-    setTimeout(() => el.classList.remove('sol-nope'), 400);
+    both.forEach((e) => e.classList.add('sol-nope'));
+    setTimeout(() => both.forEach((e) => e.classList.remove('sol-nope')), 400);
   }
 
   /** Makes a move in your game. `carried`: the first card of a run you dragged there. False if it couldn't be made. */

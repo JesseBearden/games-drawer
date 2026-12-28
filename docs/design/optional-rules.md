@@ -45,7 +45,8 @@ Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are bein
 - `packages/server/src/room.ts` keeps each game's own set for its next game, as it does the level.
   `ruleLines.ts` has what Messages says.
 - `packages/client/src/rulesChoice.ts`: the fold's words and the closed fold's line. `gameRules.ts`: At this
-  table.
+  table, and the rest of each game's rules, written from the rules it's given (user, 2026-12-28), so a new
+  option changes the sentences it touches there too (`gameRules.test.ts` fails if it doesn't).
 - **Another option for one of these four games** goes in those files, and in the game and its computers.
 
 ## Groundwork (once per game, Medium)
@@ -59,8 +60,8 @@ Tanks. Dominoes and Three Thirteen already have "How many players?".
   it to the game in `makeGame`.
 - `packages/client/src/lobby.ts`: the buttons in `choicesHtml`, and the tap.
 - `packages/client/src/gameRules.ts`: How to play and the in-game Game Rules are fixed text ("First team to
-  500 wins").
-  - Keep today's text.
+  500 wins"). (**Since 2026-12-28 they aren't:** they're written for the game as it's set up.)
+  - Change every sentence the choice touches.
   - Add a short first part, "At this table", listing what's different ("No passing. Game to 50.").
 - Tests: unit tests in `packages/shared/test/<game>.test.ts`, and one e2e check per game that a choice
   reaches the game.

@@ -219,6 +219,9 @@ describe('River Game against the computer (user, 2026-12-06)', () => {
     expect(new Set(players.map((p) => p.color)).size).toBe(3);
     expect(new Set(players.map((p) => p.craft)).size).toBe(3);
     expect(t.game.round()).toMatchObject({ mode: 'round', minutes: 3, over: false });
+    // How good they are goes with the round, for Game Rules, while there are any.
+    expect(t.game.round().level).toBe('medium');
+    expect(table(['Liz', 'Sam'], { players: 2 }).game.round()).not.toHaveProperty('level');
   });
 
   it('one picked, or as many as there are people: no computers', () => {

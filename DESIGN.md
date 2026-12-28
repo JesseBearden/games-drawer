@@ -297,7 +297,7 @@ Use one word for each thing, everywhere.
 | Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
 | Additional Rules (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28) | House rules (the /rules page), Options, Settings, Advanced, More choices |
 | "Changed: 50 points, no passing." (under that fold while it's closed, naming what isn't the usual; nothing when it all is: 2026-12-28, Claude's call) | Custom, Modified, a dot or a count |
-| At this table (the first part of How to play and Game Rules, only when a rule is changed, listing just what's different: "No Nil: the lowest bid is 1."; 2026-12-28) | Custom rules |
+| At this table (the first part of How to play and Game Rules, only when a rule is changed, listing just what's different: "No Nil: the lowest bid is 1."; the rest of the text says the same; 2026-12-28) | Custom rules |
 | "Jesse chose Hearts to 50 points." / "…Spades without Nil." / "…Dominoes where you tap Pass yourself." (Messages, when one of those rules changes at a table; `ruleLines.ts`, 2026-12-28) | |
 | Pass, with "Nothing fits: tap Pass" (Dominoes with Tap Pass; otherwise "Nothing fits: you pass", and it does it by itself: 2026-12-28) | Skip, Knock |
 | Away (someone who dropped out) | disconnected, offline |
@@ -594,7 +594,13 @@ Solitaire on its card).
     passing."), so a friend who never opened it knows before saying I'm ready; at the usual rules
     there's no line (Claude's call: words, as a mark on the fold would say something is different
     but not what). How to play and Game Rules then start with **At this table**, the same changes in
-    full, over the usual text. `tableRules.ts` has the rules, `rulesChoice.ts` the words.
+    full. `tableRules.ts` has the rules, `rulesChoice.ts` the words.
+  - **The rules text is always this game's own** (user, 2026-12-28: "update the game rules so they
+    real time match what is in the game"): How to play changes as the choices on the page do, and
+    Game Rules goes by the game being played (while you watch someone's solitaire, by theirs). In
+    every game with choices, not only Additional Rules: Mahjong's type, River Game's players,
+    minutes and computers, Spider's suits, and a solitaire game's pile, Undo and Hint. So the text
+    never says what another choice would have done, or "picked before you start". `gameRules.ts`.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
     rid of the clickable tags. The search box should give enough hints that people can get there.
     'Search, like dogs, animals, flowers, paintings'. 'Show more pictures' should open up the

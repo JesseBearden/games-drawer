@@ -9,6 +9,7 @@
  * One person plays on their own (points drain if they stop scoring); two to four, people or
  * computers (the table picks how many), race for a timed round, bumping each other's boats.
  */
+import type { ComputerLevel } from './levels';
 
 // ------------------------------------------------------------------ the litter
 
@@ -307,6 +308,8 @@ export interface RiverRound {
   /** Time left in the round, in ms (0 once it's over; solo: always 0). */
   leftMs: number;
   over: boolean;
+  /** How good the computers are, while any are paddling (for Game Rules). */
+  level?: ComputerLevel;
 }
 
 export const isRiverMinutes = (v: unknown): v is number => typeof v === 'number' && RIVER.roundMinutes.includes(v);

@@ -20,7 +20,7 @@ import {
 import { escapeHtml, named, shade } from './html';
 import { drawLitter, fetchPicture, freeLitterArt, litterArtReady, litterArtVersion, loadLitterArt } from './riverArt';
 import type { ShellApi, View } from './views';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 import { boatFelts, type PersonFelt } from './felts';
 import { COMPUTER_SVG } from './cardTable';
 import { tuckBars } from './tuckBars';
@@ -77,7 +77,11 @@ const $el = <T extends HTMLElement>(root: HTMLElement, sel: string) => root.quer
 /** River Game: the river on a canvas, your scoreboard, and everyone else's score. */
 export class RiverTable implements View {
   readonly landscape = true;
-  readonly helpHtml = GAME_RULES.river;
+  /** Game Rules for this river: a race or on your own, and how good the computers in it are. */
+  get helpHtml() {
+    const r = this.round;
+    return rulesSheet('river', { players: r?.mode === 'round' ? 2 : 1, minutes: r?.minutes, level: r?.level ?? null });
+  }
 
   private el = document.getElementById('river-view') as HTMLElement;
   private canvas: HTMLCanvasElement;

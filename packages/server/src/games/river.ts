@@ -307,7 +307,7 @@ export class RiverGame implements ServerGame {
 
   round(): RiverRound {
     const leftMs = this.mode === 'round' && !this.over ? Math.max(0, this.endsAt - this.host.now()) : 0;
-    return { mode: this.mode, minutes: this.minutes, leftMs, over: this.over };
+    return { mode: this.mode, minutes: this.minutes, leftMs, over: this.over, ...(this.bots.size && { level: this.level }) };
   }
 
   sendInit(m: Member) {
@@ -424,7 +424,7 @@ export class RiverGame implements ServerGame {
     const changed = key !== this.playersSent || again;
     this.playersSent = key;
     const round = this.round();
-    const roundKey = `${round.mode} ${round.minutes} ${round.over} ${this.rounds}`;
+    const roundKey = `${round.mode} ${round.minutes} ${round.over} ${round.level ?? ''} ${this.rounds}`;
     const newRound = roundKey !== this.roundSent || again;
     this.roundSent = roundKey;
     this.host.broadcast({
