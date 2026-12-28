@@ -3,6 +3,7 @@ import {
   dealDominoes,
   DOMINOES_RULES,
   dominoesBotMove,
+  dominoesFastTable,
   DominoesRound,
   emptyLayout,
   endCount,
@@ -22,6 +23,27 @@ function layoutOf(...plays: [string, string][]) {
   for (const [tile, arm] of plays) expect(place(l, tile, arm, 0), `${tile} on ${arm}`).toBe(true);
   return l;
 }
+
+describe('the quick table Hard thinks with', () => {
+  it('counts and opens the same ends as the real one, through whole hands', () => {
+    const rng = new Rng(3);
+    for (let g = 0; g < 200; g++) {
+      const r = new DominoesRound(
+        dealDominoes((k) => rng.int(0, k - 1), 2 + (g % 3)),
+        { leader: g % 2 ? 0 : undefined },
+      );
+      while (r.phase === 'playing') {
+        const s = r.turn;
+        const moves = r.moves(s);
+        if (moves.length) {
+          const m = moves[rng.int(0, moves.length - 1)];
+          r.play(s, m.tile, m.arm);
+          expect(dominoesFastTable(r.layout)).toEqual({ count: endCount(r.layout), needs: [...new Set(openEnds(r.layout).map((e) => e.needs))].sort() });
+        } else if (!r.draw(s)) r.pass(s);
+      }
+    }
+  });
+});
 
 describe('dominoes basics', () => {
   it('a double-six set has 28 tiles; the family rule deals all of them, 7 each', () => {

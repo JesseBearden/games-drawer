@@ -17,6 +17,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will bid what the cards are worth and save a nil, but won’t count every card.',
     hard: 'will remember every card, watch the bags, and break your nil if you let them.',
   },
+  dominoes: {
+    easy: 'might miss a play that scores, and get stuck with big tiles.',
+    medium: 'will take points when they can and get rid of big tiles.',
+    hard: 'will remember which tiles have gone, and plan ahead to score.',
+  },
 };
 
 /**

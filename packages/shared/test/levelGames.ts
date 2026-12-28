@@ -1,5 +1,9 @@
 import {
   deal,
+  dealDominoes,
+  DOMINOES_RULES,
+  dominoesComputerMove,
+  DominoesRound,
   HEARTS_TARGET,
   HeartsRound,
   heartsComputerPass,
@@ -11,6 +15,7 @@ import {
   SpadesRound,
   spadesWinners,
   type ComputerLevel,
+  type DominoesSkill,
   type Rng,
   type TeamHandResult,
 } from '../src';
@@ -102,4 +107,36 @@ export function spadesGame(levels: ComputerLevel[], rng: Rng, timer?: Timer): Pl
     const winners = spadesWinners(scores);
     if (winners) return { won: [0, 1].map((t) => (winners.includes(t) ? 1 / winners.length : 0)), scores, hands, set };
   }
+}
+
+/** A game of Dominoes for two, three or four (as server/games/dominoes.ts plays it). */
+export function dominoesGame(skills: DominoesSkill[], rng: Rng, timer?: Timer): Played {
+  const n = skills.length;
+  const seats = Array.from({ length: n }, (_, i) => i);
+  const scores = [0, 0, 0, 0];
+  const random = () => rng.next();
+  const done = () => Math.max(...scores) >= DOMINOES_RULES.target;
+  let leader: number | undefined;
+  while (!done()) {
+    const r = new DominoesRound(
+      dealDominoes((k) => rng.int(0, k - 1), seats),
+      { leader },
+    );
+    const led = r.turn;
+    while (r.phase === 'playing' && !done()) {
+      const s = r.turn;
+      if (r.mustPass(s)) r.pass(s);
+      else if (r.mustDraw(s)) r.draw(s);
+      else {
+        const m = timed(timer, skills[s], () => dominoesComputerMove(r, s, skills[s], scores, random))!;
+        const points = r.play(s, m.tile, m.arm);
+        if (points === null) throw new Error('not allowed');
+        scores[s] += points;
+      }
+    }
+    if (r.result?.winner != null) scores[r.result.winner] += r.result.points;
+    leader = r.result?.winner ?? r.next(led);
+  }
+  const playing = scores.slice(0, n);
+  return { won: share(playing, Math.max(...playing)), scores: playing };
 }

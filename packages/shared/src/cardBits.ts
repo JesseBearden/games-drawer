@@ -62,46 +62,41 @@ export function whatItSaw(hands: readonly Card[][], seat: number, tricks: readon
   return { unseen, room, out, certain };
 }
 
-/** Deals the cards it hasn't seen to the others at random, as far as they could have them. */
+/**
+ * Deals the cards it hasn't seen to the others at random, as far as they could have them, into
+ * `hands` (leaving `seat`'s own).
+ */
 export function dealUnseen(k: Unseen, hands: Int32Array, seat: number, random: () => number) {
   const { unseen, out } = k;
+  // The suits fewest of them can have go first, so there's still room for them.
+  const could = [0, 1, 2, 3].map((s) => [0, 1, 2, 3].filter((p) => p !== seat && !out[p][s]).length);
+  if (could.some((c) => c < 3)) unseen.sort((a, b) => could[(a / 13) | 0] - could[(b / 13) | 0]);
   for (let attempt = 0; attempt < 30; attempt++) {
     // (After many tries that didn't fit, any deal will do.)
     const strict = attempt < 29;
     for (let i = 0; i < 16; i++) if (i >> 2 !== seat) hands[i] = k.certain[i];
-    const room = [...k.room];
-    for (let i = unseen.length - 1; i > 0; i--) {
-      const j = (random() * (i + 1)) | 0;
-      const x = unseen[i];
-      unseen[i] = unseen[j];
-      unseen[j] = x;
-    }
-    // The suits fewest people can have first, so they still have room for them.
-    const could = (s: number) => [0, 1, 2, 3].filter((p) => p !== seat && !out[p][s]).length;
-    const order = [0, 1, 2, 3].sort((a, b) => could(a) - could(b));
+    for (let p = 0; p < 4; p++) room[p] = k.room[p];
     let fits = true;
-    for (const s of order) {
-      for (const id of unseen) {
-        if (((id / 13) | 0) !== s) continue;
-        let total = 0;
-        for (let p = 0; p < 4; p++) if (room[p] > 0 && (!strict || !out[p][s])) total += room[p];
-        if (!total) {
-          fits = false;
+    for (const id of unseen) {
+      const s = (id / 13) | 0;
+      let total = 0;
+      for (let p = 0; p < 4; p++) if (!strict || !out[p][s]) total += room[p];
+      if (!total) {
+        fits = false;
+        break;
+      }
+      let r = random() * total;
+      for (let p = 0; p < 4; p++) {
+        if (strict && out[p][s]) continue;
+        r -= room[p];
+        if (r < 0) {
+          hands[p * 4 + s] |= 1 << id % 13;
+          room[p]--;
           break;
         }
-        let r = random() * total;
-        for (let p = 0; p < 4; p++) {
-          if (!(room[p] > 0 && (!strict || !out[p][s]))) continue;
-          r -= room[p];
-          if (r < 0) {
-            hands[p * 4 + s] |= 1 << id % 13;
-            room[p]--;
-            break;
-          }
-        }
       }
-      if (!fits) break;
     }
     if (fits) return;
   }
 }
+const room = new Int32Array(4);

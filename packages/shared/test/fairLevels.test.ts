@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, COMPUTER_LEVELS, type Card, type TrickCard } from '../src';
+import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, COMPUTER_LEVELS, type Card, type DominoesSkill, type TrickCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -121,6 +121,48 @@ describe('Spades’ computers choose from what their seat can see', () => {
         }
       }
       expect(swapped).toBeGreaterThan(400);
+    });
+  }
+});
+
+describe('Dominoes’ computers choose from what their seat can see, Uncle Matt too', () => {
+  for (const skill of [...COMPUTER_LEVELS, 'uncle'] as DominoesSkill[]) {
+    it(skill, () => {
+      let swapped = 0;
+      for (let seed = 1; seed <= 24; seed++) {
+        const rng = new Rng(seed);
+        const players = 2 + (seed % 3);
+        const r = new DominoesRound(
+          dealDominoes((n) => rng.int(0, n - 1), players),
+          {},
+        );
+        const scores = [180, 95, 140, 220];
+        while (r.phase === 'playing') {
+          const seat = r.turn;
+          if (r.mustPass(seat)) r.pass(seat);
+          else if (r.mustDraw(seat)) r.draw(seat);
+          else {
+            const choose = () => dominoesComputerMove(r, seat, skill, scores, dice(seed * 100 + r.seen.length));
+            const chosen = choose()!;
+            // (What someone drew or passed at, everyone saw: they can't be handed what they'd have played.)
+            const real = r.hands;
+            const pile = r.boneyard;
+            const out = real.map((_, s) => new Set(r.seen.flatMap((x, i) => (x.seat === s && x.did === 'pass' ? x.ends : x.seat === s && x.did === 'play' && r.seen[i - 1]?.did === 'draw' ? x.ends : []))));
+            const sizes = [...real.map((h, s) => (s === seat ? 0 : h.length)), pile.length];
+            const hands = redeal([...real.flatMap((h, s) => (s === seat ? [] : h)), ...pile], sizes, (s, t) => s === 4 || !(out[s].has(Number(t[0])) || out[s].has(Number(t[2]))), rng);
+            if (hands) {
+              swapped++;
+              r.hands = real.map((h, s) => (s === seat ? h : hands[s]));
+              r.boneyard = hands[4];
+              expect(choose()).toEqual(chosen);
+              r.hands = real;
+              r.boneyard = pile;
+            }
+            r.play(seat, chosen.tile, chosen.arm);
+          }
+        }
+      }
+      expect(swapped).toBeGreaterThan(200);
     });
   }
 });

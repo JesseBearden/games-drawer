@@ -1,11 +1,11 @@
 // How often each level of computer wins against another, over many simulated games.
 //   npx tsx scripts/levels-sim.ts hearts                 every pair of levels
 //   npx tsx scripts/levels-sim.ts hearts hard medium 400 one Hard against Medium in the other seats, 400 games
-// Also says how long each level takes over a move, on this computer. The games are shared out among
+// Also says how much processor time each level takes over a move, on this computer. The games are shared out among
 // a few processes, so a run takes a minute or so.
 import { spawn } from 'node:child_process';
-import { Rng, type ComputerLevel } from '../packages/shared/src';
-import { heartsGame, spadesGame, type Played, type Timer } from '../packages/shared/test/levelGames';
+import { Rng, type ComputerLevel, type DominoesSkill } from '../packages/shared/src';
+import { dominoesGame, heartsGame, spadesGame, type Played, type Timer } from '../packages/shared/test/levelGames';
 
 type Game = {
   /** What an even match would win. */
@@ -17,14 +17,17 @@ type Game = {
   /** The levels to try against each other, if not PAIRS. */
   pairs?: [string, string][];
 };
+const one = (n: number) => (a: string, b: string, turn: number) => ({ levels: Array.from({ length: n }, (_, i) => (i === turn % n ? a : b)), mine: [turn % n] });
+
 /** One of the first against a table of the second. (The last is a person of Medium's skill at a Hard table.) */
 const PAIRS: [string, string][] = [['hard', 'medium'], ['medium', 'easy'], ['medium', 'hard']];
-const one = (n: number) => (a: string, b: string, turn: number) => ({ levels: Array.from({ length: n }, (_, i) => (i === turn % n ? a : b)), mine: [turn % n] });
 
 const GAMES: Record<string, Game> = {
   hearts: { even: 1 / 4, seats: one(4), play: (l, rng, t) => heartsGame(l as ComputerLevel[], rng, t), games: 400 },
   // (A team of one level against a team of the other.)
   spades: { even: 1 / 2, seats: (a, b, turn) => ({ levels: [0, 1, 2, 3].map((s) => (s % 2 === turn % 2 ? a : b)), mine: [turn % 2] }), play: (l, rng, t) => spadesGame(l as ComputerLevel[], rng, t), games: 400 },
+  dominoes: { even: 1 / 4, seats: one(4), play: (l, rng, t) => dominoesGame(l as DominoesSkill[], rng, t), games: 1000, pairs: [...PAIRS, ['uncle', 'hard'], ['hard', 'uncle']] },
+  dominoes2: { even: 1 / 2, seats: one(2), play: (l, rng, t) => dominoesGame(l as DominoesSkill[], rng, t), games: 1000, pairs: [...PAIRS, ['uncle', 'hard']] },
 };
 
 /** How many processes share the work (each uses a core). */
@@ -39,12 +42,18 @@ interface Part {
   times: Record<string, number[]>;
 }
 
+/** Processor time this process has used, in ms: a busy computer doesn't make a move look slow. */
+const cpu = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
 function run(game: Game, x: string, y: string, n: number, seed: number): Part {
   const rng = new Rng(seed);
   const part: Part = { n, won: 0, squares: 0, ahead: 0, times: {} };
   for (let i = 0; i < n; i++) {
     const { levels, mine } = game.seats(x, y, i);
-    const r = game.play(levels, rng, { now: () => performance.now(), took: (l, ms) => (part.times[l] ??= []).push(ms) });
+    const r = game.play(levels, rng, { now: cpu, took: (l, ms) => (part.times[l] ??= []).push(ms) });
     const w = mine.reduce((t, s) => t + r.won[s], 0);
     part.won += w;
     part.squares += w * w;

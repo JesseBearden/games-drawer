@@ -249,6 +249,13 @@ export function openingLead(hands: TileId[][]): { seat: number; tile: TileId } {
   return best!;
 }
 
+/** Something everyone at the table saw someone do, and the pips the ends needed when they did it. */
+export interface DominoesSeen {
+  seat: number;
+  did: 'play' | 'draw' | 'pass';
+  ends: number[];
+}
+
 export class DominoesRound {
   hands: TileId[][];
   boneyard: TileId[];
@@ -260,6 +267,8 @@ export class DominoesRound {
   passesInRow = 0;
   lastPlay: { seat: number; tile: TileId; arm: string; points: number } | null = null;
   result: DominoesHandResult | null = null;
+  /** Everything done this hand, in order (someone who draws or passes had nothing that fitted). */
+  seen: DominoesSeen[] = [];
 
   /** The seats playing this hand, in turn order (the ones dealt tiles). */
   readonly active: number[];
@@ -313,7 +322,9 @@ export class DominoesRound {
   /** Play a tile; returns the points it scored, or null if it isn't allowed. */
   play(seat: number, tile: TileId, arm: string): number | null {
     if (!this.moves(seat).some((m) => m.tile === tile && (!this.layout.root || m.arm === arm || this.sameSpot(m.arm, arm)))) return null;
+    const ends = this.needed();
     if (!place(this.layout, tile, arm, seat)) return null;
+    this.seen.push({ seat, did: 'play', ends });
     this.hands[seat] = this.hands[seat].filter((t) => t !== tile);
     this.mustLead = null;
     this.passesInRow = 0;
@@ -322,6 +333,11 @@ export class DominoesRound {
     if (this.hands[seat].length === 0) this.finish(seat, false);
     else this.turn = this.next(seat);
     return points;
+  }
+
+  /** The pips the open ends need, each once. */
+  private needed(): number[] {
+    return [...new Set(openEnds(this.layout).map((e) => e.needs))];
   }
 
   /** The untouched spinner's two main sides are the same spot for choosing. */
@@ -333,6 +349,7 @@ export class DominoesRound {
   draw(seat: number): TileId | null {
     if (!this.mustDraw(seat)) return null;
     const tile = this.boneyard.pop()!;
+    this.seen.push({ seat, did: 'draw', ends: this.needed() });
     this.hands[seat].push(tile);
     return tile;
   }
@@ -340,6 +357,7 @@ export class DominoesRound {
   /** Pass (only when nothing fits and the boneyard is empty). */
   pass(seat: number): boolean {
     if (!this.mustPass(seat)) return false;
+    this.seen.push({ seat, did: 'pass', ends: this.needed() });
     this.passesInRow++;
     if (this.passesInRow >= this.players) {
       // (Only the players: a seat that isn't playing has no tiles, which isn't a low hand.)

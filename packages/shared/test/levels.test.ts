@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel } from '../src';
-import { heartsGame, spadesGame, type Played } from './levelGames';
+import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel, type DominoesSkill } from '../src';
+import { dominoesGame, heartsGame, spadesGame, type Played } from './levelGames';
 
 /**
  * Hard beats Medium and Medium beats Easy, in every game (user, 2026-12-28). These are short runs
@@ -9,7 +9,7 @@ import { heartsGame, spadesGame, type Played } from './levelGames';
  */
 
 /** How many of `games` the first level won: one of it against a table of the second, taking each seat in turn. */
-function wins(play: (levels: ComputerLevel[], rng: Rng) => Played, one: ComputerLevel, others: ComputerLevel, games: number, seats = 4) {
+function wins<L extends string>(play: (levels: L[], rng: Rng) => Played, one: L, others: L, games: number, seats = 4) {
   const rng = new Rng(2028);
   let won = 0;
   for (let i = 0; i < games; i++) {
@@ -52,6 +52,14 @@ describe('Spades’ levels, a team of each (half each would be even)', () => {
     };
     expect(missed('easy')).toBeLessThan(missed('medium'));
   }, SLOW);
+});
+
+describe('Dominoes’ levels (a quarter each would be even; the tiles you’re dealt count for a lot)', () => {
+  const play = (one: DominoesSkill, others: DominoesSkill, games: number) => wins(dominoesGame, one, others, games);
+  it('Hard beats three Mediums', () => expect(play('hard', 'medium', 400)).toBeGreaterThan(0.29), SLOW);
+  it('Medium beats three Easies', () => expect(play('medium', 'easy', 200)).toBeGreaterThan(0.45), SLOW);
+  it('three Hards are harder to beat than three Mediums', () => expect(play('medium', 'hard', 200)).toBeLessThan(0.23), SLOW);
+  it('Uncle Matt beats three Hards', () => expect(play('uncle', 'hard', 120)).toBeGreaterThan(0.33), SLOW);
 });
 
 describe('the choice', () => {

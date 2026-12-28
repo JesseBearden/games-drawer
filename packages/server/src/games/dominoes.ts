@@ -3,15 +3,18 @@ import {
   dealDominoes,
   DOMINO_SEATS,
   DOMINOES_RULES,
-  dominoesBotMove,
+  dominoesComputerMove,
   DominoesRound,
   endCount,
   freshBotName,
+  nameKey,
   seatsInPlay,
+  UNCLE_MATT,
+  type ComputerLevel,
   type DominoesView,
   type GameInput,
 } from '@tank/shared';
-import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS } from './hearts';
 
 /** Bots (and bots covering for disconnected players) think this long. */
@@ -20,6 +23,8 @@ const BOT_PLAY_MS: [number, number] = [900, 1700];
 const BOT_DRAW_MS: [number, number] = [350, 650];
 /** Someone stuck with an empty boneyard passes by themselves after this long. */
 const PASS_MS = 1300;
+/** With Hard computers, one game in this many has Uncle Matt in it. */
+export const UNCLE_MATT_ONE_IN = 10;
 
 interface Seat {
   session: string | null;
@@ -51,11 +56,15 @@ export class DominoesGame implements ServerGame {
   private nextHandAt: number | null = null;
   private botAt = 0;
   private lastLeader: number | undefined;
+  /** The seat Uncle Matt has this game, or null (see `maybeUncleMatt`). */
+  uncleMatt: number | null = null;
   private dice = { int: (min: number, max: number) => min + this.host.randomInt(max - min + 1) };
 
   constructor(
     private host: GameHost,
     table?: { players: number; seats: (string | null)[] },
+    /** How good the computers are, the ones covering for someone included. */
+    readonly level: ComputerLevel = 'medium',
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -101,6 +110,38 @@ export class DominoesGame implements ServerGame {
   /** Everyone there at the start has sat down: the computers take the colours nobody has (types.ts colourSeats). */
   seated() {
     colourSeats(this.host, this.seats, this.active);
+    this.maybeUncleMatt();
+  }
+
+  /**
+   * An Easter egg (user, 2026-12-28): with Hard computers, 1 game in 10 one of them is Uncle Matt,
+   * who's extra good. Rolled as each game starts, Play again too. It's a surprise, so nothing says
+   * he might come: he's just there. Not when someone here already goes by his name.
+   */
+  private maybeUncleMatt() {
+    this.uncleMattLeaves();
+    if (this.level !== 'hard' || this.someoneIsUncleMatt()) return;
+    const computers = this.active.filter((i) => this.seats[i].session === null);
+    if (!computers.length || this.host.randomInt(UNCLE_MATT_ONE_IN) !== 0) return;
+    this.uncleMatt = computers[this.host.randomInt(computers.length)];
+    this.seats[this.uncleMatt].botName = UNCLE_MATT;
+  }
+
+  private someoneIsUncleMatt() {
+    return this.host.members().some((m) => nameKey(m.name) === nameKey(UNCLE_MATT));
+  }
+
+  /** His seat goes back to an ordinary computer, name and skill together. */
+  private uncleMattLeaves() {
+    if (this.uncleMatt === null) return;
+    const seat = this.seats[this.uncleMatt];
+    this.uncleMatt = null;
+    seat.botName = freshBotName(new Set([...this.host.members().map((m) => m.name), ...this.seats.map((s) => s.botName)].map((n) => n.toLowerCase())), this.dice);
+  }
+
+  /** Someone sat down in his seat, or goes by his name now: he's gone for the rest of this game. */
+  private checkUncleMatt() {
+    if (this.uncleMatt !== null && (this.seats[this.uncleMatt].session !== null || this.someoneIsUncleMatt())) this.uncleMattLeaves();
   }
 
   addPlayer(m: Member, seat?: number): boolean {
@@ -109,10 +150,14 @@ export class DominoesGame implements ServerGame {
     const open = (i: number) => this.active.includes(i) && this.seats[i]?.session === null;
     const free = seat !== undefined && open(seat) ? seat : (this.active.find(open) ?? -1);
     if (free < 0) {
+      const matt = this.uncleMatt;
+      this.checkUncleMatt();
+      if (matt !== this.uncleMatt) this.sync();
       this.sendInit(m, false);
       return true;
     }
     this.seats[free].session = m.session;
+    this.checkUncleMatt();
     this.renameClashingBots(m.name);
     this.host.log('dominoes_seat', { pid: m.pid, seat: free });
     this.schedule();
@@ -151,11 +196,13 @@ export class DominoesGame implements ServerGame {
     const moved = watchersTakeSeats(this.host, this.seats, this.active);
     if (!moved.length) return;
     for (const seat of moved) this.ready.delete(seat);
+    this.checkUncleMatt();
     this.schedule();
     this.sync();
   }
 
   renamed(m: Member) {
+    this.checkUncleMatt();
     this.renameClashingBots(m.name);
     this.sync();
   }
@@ -206,6 +253,7 @@ export class DominoesGame implements ServerGame {
     this.history = [];
     this.winners = [];
     this.handNumber = 0;
+    this.maybeUncleMatt();
     this.startHand(undefined);
     this.host.log('dominoes_new_game', {});
   }
@@ -311,7 +359,9 @@ export class DominoesGame implements ServerGame {
           changed = true;
         }
       } else if (this.botControls(seat)) {
-        const move = dominoesBotMove(r, seat, () => this.host.randomInt(100) / 50);
+        const skill = seat === this.uncleMatt ? 'uncle' : this.level;
+        const scores = this.seats.map((s) => s.score);
+        const move = dominoesComputerMove(r, seat, skill, scores, computerDice(this.host), () => this.host.randomInt(100) / 50);
         if (move) changed = this.playMove(seat, move.tile, move.arm) || changed;
         else if (r.draw(seat)) {
           this.schedule(BOT_DRAW_MS);

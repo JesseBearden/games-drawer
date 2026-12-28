@@ -13,7 +13,7 @@ export const LEVEL_NAMES: Record<ComputerLevel, string> = { easy: 'Easy', medium
 export const isComputerLevel = (v: unknown): v is ComputerLevel => (COMPUTER_LEVELS as readonly unknown[]).includes(v);
 
 /** The games with computer players. */
-export const LEVEL_GAMES: readonly GameId[] = ['hearts', 'spades'];
+export const LEVEL_GAMES: readonly GameId[] = ['hearts', 'spades', 'dominoes'];
 export const choosesLevel = (g: GameId | null): boolean => !!g && LEVEL_GAMES.includes(g);
 
 /**

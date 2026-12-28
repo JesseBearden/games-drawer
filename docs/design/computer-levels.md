@@ -47,6 +47,11 @@ them lost to one Medium, because they overreached. Look at both.)
 | --- | --- | --- | --- | --- |
 | Hearts | 25% | 78% | 46% | 13% |
 | Spades (a team of each) | 50% | 91% | 85% | 8% |
+| Dominoes, four play | 25% | 35% | 56% | 20% |
+| Dominoes, two play | 50% | 59% | 85% | 40% |
+
+Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
+(50%). One Hard against three of him wins 10%.
 
 ## Hearts
 
@@ -75,3 +80,23 @@ them lost to one Medium, because they overreached. Look at both.)
   bids nil about once in ten hands and makes three in four of them. (An early Hard bid nil every other
   hand: fine against Medium, who never tries to break one, and a dreadful partner against anyone who
   does.)
+
+## Dominoes
+
+The tiles you're dealt count for a lot, so the levels are closer together here than in the card games.
+
+- **Easy** misses half the plays that score, and then plays its smallest tile that fits, holding on
+  to its big ones (and gets caught with them).
+- **Medium** takes points when it can, gets rid of heavy tiles and doubles, and tries not to leave the
+  next player an easy score.
+- **Hard** knows which tiles are still out and who had to draw or pass at what, imagines 8 hands the
+  others could be holding, and plays each of its choices out in them.
+- **Uncle Matt** (user, 2026-12-28: "Easter egg"): on Hard, 1 game in 10, one of the computers is
+  named Uncle Matt and is extra good: the same thinking as Hard about 100 hands instead of 8, seeing
+  which tiles lead to more plays, and holding back whoever's ahead. He never sees hidden tiles either.
+  - The server rolls for him as each game starts, Play again too, and only when a computer is playing.
+  - **It's a surprise:** nothing in Game Rules, on the page or in Messages says he might come. He's
+    just there, with his name on the tag.
+  - He stays away when someone at the table goes by his name (however it's written), and leaves if
+    someone takes it mid-game. Someone who sits down in his seat gets the seat, and he's gone: if they
+    leave, an ordinary computer has it. A computer covering for a person is never him.
