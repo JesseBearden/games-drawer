@@ -13,6 +13,7 @@ export * from './hearts';
 export * from './heartsLevels';
 export * from './spadesLevels';
 export * from './dominoesLevels';
+export * from './threeThirteenLevels';
 export * from './games';
 export * from './levels';
 export * from './spades';

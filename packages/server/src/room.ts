@@ -473,7 +473,7 @@ export class Room {
     if (id === 'hearts') return new HeartsGame(this.host, this.levelOf(id));
     if (id === 'spades') return new SpadesGame(this.host, this.levelOf(id));
     if (id === 'dominoes') return new DominoesGame(this.host, table, this.levelOf(id));
-    if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table);
+    if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table, this.levelOf(id));
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules });
     if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players });
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);

@@ -5,7 +5,7 @@
 // a few processes, so a run takes a minute or so.
 import { spawn } from 'node:child_process';
 import { Rng, type ComputerLevel, type DominoesSkill } from '../packages/shared/src';
-import { dominoesGame, heartsGame, spadesGame, type Played, type Timer } from '../packages/shared/test/levelGames';
+import { dominoesGame, heartsGame, spadesGame, ttGame, type Played, type Timer } from '../packages/shared/test/levelGames';
 
 type Game = {
   /** What an even match would win. */
@@ -27,6 +27,7 @@ const GAMES: Record<string, Game> = {
   // (A team of one level against a team of the other.)
   spades: { even: 1 / 2, seats: (a, b, turn) => ({ levels: [0, 1, 2, 3].map((s) => (s % 2 === turn % 2 ? a : b)), mine: [turn % 2] }), play: (l, rng, t) => spadesGame(l as ComputerLevel[], rng, t), games: 400 },
   dominoes: { even: 1 / 4, seats: one(4), play: (l, rng, t) => dominoesGame(l as DominoesSkill[], rng, t), games: 1000, pairs: [...PAIRS, ['uncle', 'hard'], ['hard', 'uncle']] },
+  threethirteen: { even: 1 / 4, seats: one(4), play: (l, rng, t) => ttGame(l as ComputerLevel[], rng, t), games: 200 },
   dominoes2: { even: 1 / 2, seats: one(2), play: (l, rng, t) => dominoesGame(l as DominoesSkill[], rng, t), games: 1000, pairs: [...PAIRS, ['uncle', 'hard']] },
 };
 

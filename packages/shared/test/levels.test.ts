@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computersIn, defaultLevel, LEVEL_GAMES, parseClientMessage, parseGameChoices, Rng, type ComputerLevel, type DominoesSkill } from '../src';
-import { dominoesGame, heartsGame, spadesGame, type Played } from './levelGames';
+import { dominoesGame, heartsGame, spadesGame, ttRound, type Played } from './levelGames';
 
 /**
  * Hard beats Medium and Medium beats Easy, in every game (user, 2026-12-28). These are short runs
@@ -60,6 +60,21 @@ describe('Dominoes’ levels (a quarter each would be even; the tiles you’re d
   it('Medium beats three Easies', () => expect(play('medium', 'easy', 200)).toBeGreaterThan(0.45), SLOW);
   it('three Hards are harder to beat than three Mediums', () => expect(play('medium', 'hard', 200)).toBeLessThan(0.23), SLOW);
   it('Uncle Matt beats three Hards', () => expect(play('uncle', 'hard', 120)).toBeGreaterThan(0.33), SLOW);
+});
+
+describe('Three Thirteen’s levels', () => {
+  /** How many points fewer `one` takes than `other` would have in the same seat, on the same deals, over a game's 11 rounds. */
+  const better = (one: ComputerLevel, other: ComputerLevel, rounds: number) => {
+    let sum = 0;
+    for (let i = 0; i < rounds; i++) {
+      const points = (l: ComputerLevel) => ttRound([0, 1, 2, 3].map((s) => (s === (i >> 1) % 4 ? l : other)), 1 + (i % 11), new Rng(9000 + i)).points[(i >> 1) % 4];
+      sum += points(other) - points(one);
+    }
+    return (sum / rounds) * 11;
+  };
+  // (The cards count for most of it: rounds last three to five turns each.)
+  it('Hard ends up with fewer points than Medium', () => expect(better('hard', 'medium', 660)).toBeGreaterThan(2), SLOW);
+  it('Medium ends up with far fewer than Easy', () => expect(better('medium', 'easy', 330)).toBeGreaterThan(12), SLOW);
 });
 
 describe('the choice', () => {

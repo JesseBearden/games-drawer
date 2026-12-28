@@ -14,6 +14,10 @@ import {
   spadesComputerPlay,
   SpadesRound,
   spadesWinners,
+  ThreeThirteenRound,
+  TT_ROUNDS,
+  ttComputerDiscard,
+  ttComputerTakesDiscard,
   type ComputerLevel,
   type DominoesSkill,
   type Rng,
@@ -139,4 +143,27 @@ export function dominoesGame(skills: DominoesSkill[], rng: Rng, timer?: Timer): 
   }
   const playing = scores.slice(0, n);
   return { won: share(playing, Math.max(...playing)), scores: playing };
+}
+
+/** One round of Three Thirteen: each seat's points, and who went out. */
+export function ttRound(levels: ComputerLevel[], round: number, rng: Rng, timer?: Timer) {
+  const seats = levels.map((_, i) => i);
+  const random = () => rng.next();
+  const r = new ThreeThirteenRound(round, round % seats.length, (n) => rng.int(0, n - 1), seats);
+  let turns = 0;
+  while (r.phase === 'playing') {
+    const s = r.turn;
+    if (r.step === 'draw') {
+      turns++;
+      r.draw(s, timed(timer, levels[s], () => ttComputerTakesDiscard(r, s, levels[s], random)) ? 'discard' : 'stock');
+    } else if (!r.throwAway(s, timed(timer, levels[s], () => ttComputerDiscard(r, s, levels[s], random)))) throw new Error('not allowed');
+  }
+  return { points: seats.map((s) => r.result![s].points), out: r.outSeat, turns: turns / seats.length };
+}
+
+/** A game of Three Thirteen: 11 rounds, the lowest total wins. */
+export function ttGame(levels: ComputerLevel[], rng: Rng, timer?: Timer): Played {
+  const scores = levels.map(() => 0);
+  for (let round = 1; round <= TT_ROUNDS; round++) ttRound(levels, round, rng, timer).points.forEach((p, i) => (scores[i] += p));
+  return { won: share(scores, Math.min(...scores)), scores };
 }

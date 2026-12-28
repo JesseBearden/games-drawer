@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, COMPUTER_LEVELS, type Card, type DominoesSkill, type TrickCard } from '../src';
+import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, type Card, type DominoesSkill, type TrickCard, type TTCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -163,6 +163,43 @@ describe('Dominoes’ computers choose from what their seat can see, Uncle Matt 
         }
       }
       expect(swapped).toBeGreaterThan(200);
+    });
+  }
+});
+
+describe('Three Thirteen’s computers choose from what their seat can see', () => {
+  for (const level of COMPUTER_LEVELS) {
+    it(level, () => {
+      let swapped = 0;
+      for (let seed = 1; seed <= 22; seed++) {
+        const rng = new Rng(seed);
+        const r = new ThreeThirteenRound(1 + (seed % 11), seed % 4, (n) => rng.int(0, n - 1));
+        const same = <T>(seat: number, choose: () => T): T => {
+          const chosen = choose();
+          const { hands: real, stock } = r;
+          // (A card someone took from the discards, everyone knows they have, until they throw it.)
+          const held = new Map<TTCard, number>();
+          for (const s of r.seen) if (s.did === 'took') held.set(s.card, s.seat);
+          else held.delete(s.card);
+          const hidden = [...real.flatMap((h, s) => (s === seat ? [] : h.filter((c) => held.get(c) !== s))), ...stock];
+          const kept = real.map((h, s) => h.filter((c) => held.get(c) === s));
+          const hands = redeal(hidden, [...real.map((h, s) => (s === seat ? 0 : h.length - kept[s].length)), stock.length], () => true, rng)!;
+          swapped++;
+          r.hands = real.map((h, s) => (s === seat ? h : [...kept[s], ...hands[s]]));
+          r.stock = hands[4];
+          expect(choose()).toEqual(chosen);
+          r.hands = real;
+          r.stock = stock;
+          return chosen;
+        };
+        while (r.phase === 'playing') {
+          const seat = r.turn;
+          const n = seed * 100 + r.seen.length;
+          if (r.step === 'draw') r.draw(seat, same(seat, () => ttComputerTakesDiscard(r, seat, level, dice(n))) ? 'discard' : 'stock');
+          else r.throwAway(seat, same(seat, () => ttComputerDiscard(r, seat, level, dice(n))));
+        }
+      }
+      expect(swapped).toBeGreaterThan(300);
     });
   }
 });

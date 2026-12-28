@@ -8,11 +8,13 @@ import {
   parseClientMessage,
   parseGameInput,
   Rng,
+  shuffled,
   ThreeThirteenRound,
   ttBotDiscard,
   ttBotTakesDiscard,
   ttDeck,
   ttPoints,
+  ttQuickCost,
   TT_ROUNDS,
   wildRankOf,
 } from '../src';
@@ -31,6 +33,17 @@ function setRound(round: number, hands: string[][], discard: string[] = ['2C1'],
   r.turn = 0;
   return r;
 }
+
+describe('the quick way Hard lays hands out', () => {
+  it('costs what bestMelds says, for every round’s wilds, and after throwing one away', () => {
+    for (let i = 0; i < 1500; i++) {
+      const round = 1 + (i % 11);
+      const hand = shuffled(ttDeck(), rnd(i + 1)).slice(0, cardsInRound(round) + (i % 2));
+      expect(ttQuickCost(hand, round), hand.join(' ')).toBe(bestMelds(hand, round).points);
+      if (i % 10 === 1) expect(ttQuickCost(hand, round, 1), hand.join(' ')).toBe(Math.min(...hand.map((_, k) => bestMelds(hand.filter((_, j) => j !== k), round).points)));
+    }
+  });
+});
 
 describe('the cards', () => {
   it('two decks and four jokers: 108 different cards', () => {

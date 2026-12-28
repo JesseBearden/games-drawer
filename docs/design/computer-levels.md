@@ -49,6 +49,7 @@ them lost to one Medium, because they overreached. Look at both.)
 | Spades (a team of each) | 50% | 91% | 85% | 8% |
 | Dominoes, four play | 25% | 35% | 56% | 20% |
 | Dominoes, two play | 50% | 59% | 85% | 40% |
+| Three Thirteen | 25% | 31% | 44% | TT |
 
 Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
 (50%). One Hard against three of him wins 10%.
@@ -100,3 +101,17 @@ The tiles you're dealt count for a lot, so the levels are closer together here t
   - He stays away when someone at the table goes by his name (however it's written), and leaves if
     someone takes it mid-game. Someone who sits down in his seat gets the seat, and he's gone: if they
     leave, an ordinary computer has it. A computer covering for a person is never him.
+
+## Three Thirteen
+
+Mostly the cards: a round lasts three to five turns each, so there isn't much time to play well in.
+Hard ends a game about 7 points better off than each Medium at its table, and Medium 26 better than
+Easy. Trying harder (more imagined turns, further ahead, watching what the next player picks up) came
+out no better.
+
+- **Easy** misses a discard that would finish a set or run two times in five, never thinks about what
+  its loose cards could still become, and throws its highest one even when that breaks up two Kings.
+- **Medium** keeps the hand with the fewest points, holding on to pairs and near-runs, and takes a
+  discard that goes straight into a set or run.
+- **Hard** remembers every card it has seen, imagines 32 ways its next turn or two could go, and throws
+  (or takes the discard) by which hand comes out best on average.

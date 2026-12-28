@@ -3,15 +3,16 @@ import {
   freshBotName,
   seatsInPlay,
   ThreeThirteenRound,
-  ttBotDiscard,
-  ttBotTakesDiscard,
   TT_ROUNDS,
   TT_SEATS,
+  ttComputerDiscard,
+  ttComputerTakesDiscard,
   wildRankOf,
+  type ComputerLevel,
   type GameInput,
   type ThreeThirteenView,
 } from '@tank/shared';
-import { botPlays, colourSeats, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
+import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
 import { HAND_END_MS } from './hearts';
 
 /** Computer players (and computers covering for disconnected players) think this long. */
@@ -57,6 +58,8 @@ export class ThreeThirteenGame implements ServerGame {
   constructor(
     private host: GameHost,
     table?: { players: number; seats: (string | null)[] },
+    /** How good the computers are, the ones covering for someone included. */
+    readonly level: ComputerLevel = 'medium',
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -294,11 +297,11 @@ export class ThreeThirteenGame implements ServerGame {
     if (this.phase === 'playing' && r.phase === 'playing' && now >= this.botAt && this.botControls(r.turn)) {
       const seat = r.turn;
       if (r.step === 'draw') {
-        r.draw(seat, ttBotTakesDiscard(r, seat) ? 'discard' : 'stock');
+        r.draw(seat, ttComputerTakesDiscard(r, seat, this.level, computerDice(this.host)) ? 'discard' : 'stock');
         this.schedule();
       } else {
         const wasOut = r.outSeat;
-        r.throwAway(seat, ttBotDiscard(r, seat));
+        r.throwAway(seat, ttComputerDiscard(r, seat, this.level, computerDice(this.host)));
         this.afterDiscard(seat, wasOut);
       }
       changed = true;

@@ -258,6 +258,8 @@ export class ThreeThirteenRound {
   tookFromDiscard: TTCard | null = null;
   /** The latest card thrown away, and by whom. */
   lastDiscard: { seat: number; card: TTCard } | null = null;
+  /** Every card taken from the discards or thrown away, in order: everyone at the table saw each one. */
+  seen: { seat: number; did: 'took' | 'threw'; card: TTCard }[] = [];
   /** Each seat's result once the round is done. */
   result: TTSeatResult[] | null = null;
 
@@ -320,6 +322,7 @@ export class ThreeThirteenRound {
       card = this.discard.pop();
       if (!card) return null;
       this.tookFromDiscard = card;
+      this.seen.push({ seat, did: 'took', card });
     } else {
       if (!this.stock.length) this.reshuffle();
       card = this.stock.pop();
@@ -366,6 +369,7 @@ export class ThreeThirteenRound {
     hand.splice(k, 1);
     this.discard.push(card);
     this.lastDiscard = { seat, card };
+    this.seen.push({ seat, did: 'threw', card });
     this.tookFromDiscard = null;
     this.step = 'draw';
     if (out) {

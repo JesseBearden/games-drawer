@@ -22,6 +22,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will take points when they can and get rid of big tiles.',
     hard: 'will remember which tiles have gone, and plan ahead to score.',
   },
+  threethirteen: {
+    easy: 'might throw away half a set, or miss a card they could use.',
+    medium: 'will build sets and runs, but won’t remember what’s been thrown away.',
+    hard: 'will remember every card thrown away, and plan a turn or two ahead.',
+  },
 };
 
 /**
