@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_BACK_COUNT, packSolBoard, SOL_SAVE_VERSION, solCanMove, type SolBoard, type SolMove, type SolRules } from '@tank/shared';
+import { CARD_BACK_COUNT, packSolBoard, Rng, SOL_SAVE_VERSION, solCanMove, type SolBoard, type SolMove, type SolRules } from '@tank/shared';
 import { nextBack } from '../src/solArt';
 import { SolPlayer, type SolDealt } from '../src/solPlayer';
 import { clearSaved, newestSaved, noteTabGame, readSaved, SAVE_VERSION, savedGame, solSaveKey, tabGame } from '../src/solSaved';
@@ -40,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -238,21 +239,29 @@ describe('the same game in two tabs', () => {
   });
 
   it('played in turns, however they’re mixed, they never part or lose a move', () => {
-    const tabs = [new SolPlayer('freecell', null, DEAL)];
-    tabs[0].move({ from: 't0', at: tabs[0].game.board.tableau[0].up.length - 1, to: 'c0' });
-    tabs.push(new SolPlayer('freecell', null, DEAL));
-    let made = 1;
-    for (let i = 0; i < 60; i++) {
-      const p = tabs[(i * 7) % 3 % 2];
-      const b = p.game.board;
-      const go = b.tableau.flatMap((c, t) => (c.up.length ? [...Array(8).keys()].map((to) => ({ from: `t${t}`, at: c.up.length - 1, to: `t${to}` }) as SolMove) : [])).find((m) => solCanMove(b, m));
-      const did = go ? p.move(go) : p.undo();
-      if (did === 'done') made++;
-      const kept = JSON.parse(readSaved('freecell')!) as { moves: number; board: string };
-      expect(kept.moves).toBe(made);
-      if (did === 'done') expect(kept.board).toBe(at(p));
+    // (The same 40 deals every time: a random one can start with nothing to move between the columns.)
+    let made = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      clearSaved('freecell');
+      const rng = new Rng(seed);
+      vi.spyOn(Math, 'random').mockImplementation(() => rng.next());
+      const tabs = [new SolPlayer('freecell', null, DEAL)];
+      tabs[0].move({ from: 't0', at: tabs[0].game.board.tableau[0].up.length - 1, to: 'c0' });
+      tabs.push(new SolPlayer('freecell', null, DEAL));
+      let here = 1;
+      for (let i = 0; i < 60; i++) {
+        const p = tabs[(i * 7) % 3 % 2];
+        const b = p.game.board;
+        const go = b.tableau.flatMap((c, t) => (c.up.length ? [...Array(8).keys()].map((to) => ({ from: `t${t}`, at: c.up.length - 1, to: `t${to}` }) as SolMove) : [])).find((m) => solCanMove(b, m));
+        const did = go ? p.move(go) : p.undo();
+        if (did === 'done') here++;
+        const kept = JSON.parse(readSaved('freecell')!) as { moves: number; board: string };
+        expect(kept.moves).toBe(here);
+        if (did === 'done') expect(kept.board).toBe(at(p));
+      }
+      made += here;
     }
-    expect(made).toBeGreaterThan(10);
+    expect(made).toBeGreaterThan(400);
   });
 
   it('a clock put back doesn’t make an old move look new', () => {
