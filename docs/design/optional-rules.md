@@ -1,7 +1,23 @@
-# Optional rules: proposals
+# Optional rules
 
-Draft, 2026-12-15, for the user to pick from. Nothing here is built, except how good the computers are
-(Easy, Medium or Hard in every game, 2026-12-28: [computer-levels.md](computer-levels.md)).
+Proposals from 2026-12-15, for the user to pick from. **On 2026-12-28 the user picked ten, and they're
+built**, in a fold called **Additional Rules** (the user's name for it) on each game's page:
+
+| Game | Rule | Choices (today's rule, the default, in bold) |
+| --- | --- | --- |
+| Hearts | How long? | 50 points / **100 points** |
+| Hearts | Passing | **Pass 3 cards** / No passing |
+| Hearts | If someone shoots the moon | **Others get 26** / They lose 26 |
+| Spades | How long? | 250 points / **500 points** |
+| Spades | Bags | **10 cost 100** / No penalty |
+| Spades | Nil | **On** / Off |
+| Dominoes | How long? | 100 points / 150 points / **250 points** |
+| Dominoes | When nothing fits (2 or 3 players) | **Draw a tile** / Pass |
+| Dominoes | Passing your turn | **By itself** / Tap Pass |
+| Three Thirteen | Jokers | **With jokers** / No jokers |
+
+Everything else below is still only an idea: not picked, not built. How good the computers are (Easy, Medium
+or Hard in every game) was built the same day: [computer-levels.md](computer-levels.md).
 Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are being built separately; see
 [solitaire.md](solitaire.md).
 
@@ -15,9 +31,22 @@ Solitaire's own options (Draw 1 / Draw 3, times through the pile, Undo) are bein
 - **A choice that only matters sometimes only shows then.** River Game's "How long a round?" already works
   this way: it only shows with 2 or more players.
 - **A page with more than two choices gets long on a phone.** Suggestion: show the most-changed choice
-  openly and put the rest in a closed fold, like How to play. The fold needs a name. "More choices" would be
-  new to DESIGN.md's word list, so that's the user's call.
+  openly and put the rest in a closed fold, like How to play. **Decided** (user, 2026-12-28): all ten go in
+  one closed fold, **Additional Rules**. How many players and how good the computers are stay outside it. A
+  line under the closed fold says what's been changed (DESIGN.md, At the table).
 - **Never call them "House rules".** That is the name of the /rules page about behaving at the table.
+
+## How the ten are built
+
+- `packages/shared/src/tableRules.ts`: each game's rules, their usual values and what they can be. Each
+  round class takes them (last, and the usual ones if left out), and the computers read them off the round.
+- One message, `{ t: 'rule', game, rule, value }`, changes one of them at the table. `GameChoices.rules` and
+  `TableSetup.rules` carry a game's whole set.
+- `packages/server/src/room.ts` keeps each game's own set for its next game, as it does the level.
+  `ruleLines.ts` has what Messages says.
+- `packages/client/src/rulesChoice.ts`: the fold's words and the closed fold's line. `gameRules.ts`: At this
+  table.
+- **Another option for one of these four games** goes in those files, and in the game and its computers.
 
 ## Groundwork (once per game, Medium)
 
@@ -46,6 +75,9 @@ of the scoring. Where a note below says the computers need nothing, or follow on
 Once that's done, most options below are Small.
 
 ## Build these first
+
+*(The list as proposed. The user picked 1 to 7 on 2026-12-28, with Dominoes' Passing your turn. Mahjong's
+Points to win wasn't picked.)*
 
 1. **Hearts, Passing: Pass 3 cards / No passing.**
    - Passing is the step beginners find hardest.
@@ -88,6 +120,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - Game to 100.
 
 ### How long?
+- **Built** (user, 2026-12-28).
 - **Choices:** 50 points / 100 points
 - **Line:** "The game ends when someone reaches 100. Lowest score wins."
 - **Default:** 100 points, today's game.
@@ -99,6 +132,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - **Catch:** none beyond the groundwork.
 
 ### Passing
+- **Built** (user, 2026-12-28).
 - **Choices:** Pass 3 cards / No passing
 - **Line:**
   - Pass 3 cards: "Before each hand, pass 3 cards: left, then right, then across, then keep them."
@@ -112,6 +146,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
   that every hand. The computers need nothing.
 
 ### If someone shoots the moon
+- **Built** (user, 2026-12-28).
 - **Choices:** Others get 26 / They lose 26
 - **Line:**
   - Others get 26: "Take every heart and the queen of spades, and everyone else gets 26."
@@ -119,8 +154,9 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - **Default:** Others get 26.
 - **For:** an old argument. "They lose 26" never ends the game by pushing someone else past 100.
 - **Effort:** Small. `result()` in `shared/hearts.ts`. The line "Jesse shot the moon!" stays.
-- **Catch:** scores can go below zero. The score sheet already shows minus numbers in Spades. The computers
-  never try to shoot the moon.
+- **Catch:** scores can go below zero. The score sheet already shows minus numbers in Spades. Hard is the
+  only computer that tries to shoot the moon, so it had to learn what it's worth now: with They lose 26 it
+  goes for it about twice as often (39 times in 400 against 19 when tried).
 
 ### Jack of diamonds
 - **Choices:** Off / Minus 10
@@ -155,6 +191,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - A team at −200 loses.
 
 ### How long?
+- **Built** (user, 2026-12-28).
 - **Choices:** 250 points / 500 points
 - **Line:** "First team to 500 wins. A team that falls to −200 loses."
 - **Default:** 500 points.
@@ -166,6 +203,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 - **Catch:** suggestion: keep −200 as the losing line for both, so there's one less number to explain.
 
 ### Bags
+- **Built** (user, 2026-12-28).
 - **Choices:** 10 cost 100 / No penalty
 - **Line:**
   - 10 cost 100: "A trick over your bid is a bag. Every 10 cost your team 100."
@@ -176,10 +214,11 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
   - `scoreSpadesHand` in `shared/spades.ts`.
   - In `spadesView.ts`: the bar's "· 2 bags", the score sheet's "(10 cost 100)" and "10 bags cost 100" in a
     hand's line.
-- **Catch:** the computers duck extra tricks to avoid bags. With no penalty that's harmless, just a bit
-  timid.
+- **Catch:** the computers duck extra tricks to avoid bags. With no penalty they now take every trick they
+  can, at every level.
 
 ### Nil
+- **Built** (user, 2026-12-28).
 - **Choices:** On / Off
 - **Line:** "Bid Nil to promise you'll take no tricks: 100 points if you don't, minus 100 if you do."
 - **Default:** On.
@@ -217,6 +256,7 @@ work is the groundwork plus Hearts' Passing, which proves the pattern on one gam
 Bigger sets were set aside by the user on 2026-12-06.
 
 ### How long?
+- **Built** (user, 2026-12-28).
 - **Choices:** 100 points / 150 points / 250 points
 - **Line:** "First to 250 wins, even in the middle of a hand."
 - **Default:** 250 points.
@@ -229,6 +269,7 @@ Bigger sets were set aside by the user on 2026-12-06.
 - **Catch:** none.
 
 ### When nothing fits
+- **Built** (user, 2026-12-28).
 - **Choices:** Draw a tile / Pass
 - **Line:**
   - Draw a tile: "Draw from the boneyard until something fits."
@@ -245,6 +286,7 @@ Bigger sets were set aside by the user on 2026-12-06.
 
 ### Passing your turn
 Asked for by the user on 2026-12-15: "One of the options for dominoes should be whether it auto passes or not".
+- **Built** (user, 2026-12-28).
 - **Today:** when nothing fits and there's nothing left to draw, your turn passes by itself after about a
   second (`PASS_MS`), with the knock on the table and "Nothing fits: you pass".
 - **Choices:** By itself / Tap Pass
@@ -265,6 +307,8 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
 - **Catch:**
   - With Tap Pass, someone who looks away holds up the table. That's no different from any other turn, and
     there's no turn timer (it's on hold).
+  - Someone whose connection drops, who steps out to the other games or who leaves doesn't: their turn passes
+    by itself, as soon as it does without the rule.
   - It pairs with "When nothing fits: Pass" above, which makes passing much more common.
 - **Whose choice:** the table's, like the others here (user, 2026-12-15: "We can make it the table for
   now."). Each player's own, like Jigsaw's Edges, was the other way; it may come back later.
@@ -293,6 +337,7 @@ Asked for by the user on 2026-12-15: "One of the options for dominoes should be 
 - A left-over joker costs 20.
 
 ### Jokers
+- **Built** (user, 2026-12-28).
 - **Choices:** With jokers / No jokers
 - **Line:**
   - With jokers: "4 jokers, always wild. Left over, a joker costs 20."

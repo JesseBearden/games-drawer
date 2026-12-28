@@ -28,6 +28,8 @@ recommendation on each question below.
   your partner's on a phone on its side), where the bids show, so it says them itself. Nil isn't
   explained on the sheet: Game Rules does that, and on a phone on its side the line doesn't fit
   (picture 4 in spades-bid/).
+  **With Nil off** (Additional Rules, 2026-12-28) there are 13 buttons, 1 to 13, in the same places:
+  the last row is one short, or two on a phone held upright.
 - **Nothing but a bid closes it** (departs from "Tapping the dimmed table closes it" in DESIGN.md):
   there's no Close, and tapping the dimmed table does nothing, since the game waits on your bid.
   Esc opens the menu over it, as anywhere at the table, and closing the menu leaves the sheet

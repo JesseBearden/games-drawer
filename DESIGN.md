@@ -69,7 +69,9 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   white felt button the width of the page, standing up, with its name at the left and a ▾ at the
   right. Open, it lies down as one flat piece of white felt (laid, the large corner): its name and
   a ▴ on top, which you tap to close it, a score line cut in under them (`--cut-line`), then the
-  words. Folds start closed.
+  words. Folds start closed. A fold can hold choices too (Additional Rules, user, 2026-12-28): the
+  page's usual buttons, standing on the flat felt, each under a heading the size How to play's are
+  (Text, not the page's Subheading, so it doesn't outgrow the fold's own name: Claude's call).
 - **Pictures sit straight on the page, not in a box:** cut them out (a transparent image) rather
   than blending a white background away, which iPad Safari doesn't do inside scrolling pages.
   Never crop them; they keep their own shape.
@@ -288,6 +290,11 @@ Use one word for each thing, everywhere.
 | End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14) | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Computer players, with **Easy** / **Medium** / **Hard** (how good the computers are, on a game's page; the three names are the user's, 2026-12-28), and "Jesse chose Hard computer players." in Messages when it changes at the table | Difficulty, Skill, Level (Tanks counts levels), Beginner, Expert, Normal |
+| Additional Rules (the fold with a game's optional rules, on the pages of Hearts, Spades, Dominoes and Three Thirteen: user, 2026-12-28) | House rules (the /rules page), Options, Settings, Advanced, More choices |
+| "Changed: 50 points, no passing." (under that fold while it's closed, naming what isn't the usual; nothing when it all is: 2026-12-28, Claude's call) | Custom, Modified, a dot or a count |
+| At this table (the first part of How to play and Game Rules, only when a rule is changed, listing just what's different: "No Nil: the lowest bid is 1."; 2026-12-28) | Custom rules |
+| "Jesse chose Hearts to 50 points." / "…Spades without Nil." / "…Dominoes where you tap Pass yourself." (Messages, when one of those rules changes at a table; `ruleLines.ts`, 2026-12-28) | |
+| Pass, with "Nothing fits: tap Pass" (Dominoes with Tap Pass; otherwise "Nothing fits: you pass", and it does it by itself: 2026-12-28) | Skip, Knock |
 | Away (someone who dropped out) | disconnected, offline |
 | Your turn / Liz's turn | waiting for Liz… |
 | Under construction (user, 2026-12-07: the heading over games still being built, on the landing; none since 2026-12-15, when the user moved every game into Games: "You can remove that header when there's nothing under it") | Work in Progress, beta, still being built |
@@ -472,7 +479,7 @@ Solitaire on its card).
     hang there), its card (the clip, its one line and its players
     line; Tanks' card says Tank You for Being a Friend: user, 2026-12-06), **How to play** in a
     fold, the choices most people change (Spider's suits, Mahjong's type, River Game's length…),
-    a cut, **Who's here**, and at the bottom a strip held up over the page with the game's name, a
+    **Additional Rules** in a fold of their own where a game has them (below), a cut, **Who's here**, and at the bottom a strip held up over the page with the game's name, a
     line, and the page's main button. On your own, the line says who'll play ("You and 3
     computers", "Just you") and the button is **Start Hearts**: the game starts with what you
     chose. With friends here, the page is yours alone while you look, and the strip has just the
@@ -565,6 +572,19 @@ Solitaire on its card).
     whoever presses Play, and Messages says so when it isn't Hard ("Jesse started Tanks with Easy
     computer players."). `levels.ts` has the rules, `levelChoice.ts` the words,
     `docs/design/computer-levels.md` how each level plays and how often it wins.
+  - **Additional Rules** (user, 2026-12-28, who chose the ten from `docs/design/optional-rules.md`
+    and the name): Hearts, Spades, Dominoes and Three Thirteen each have a few optional rules, in
+    one fold after the computers' level. How many play and how good the computers are stay in view
+    outside it. Each is a heading, its buttons, and a line saying what the one picked means. One
+    that makes no difference isn't asked (When nothing fits, in Dominoes with four playing: there's
+    nothing to draw). They're the table's, as the level is: anyone can change one once the game is
+    picked, that starts the countdown again, Messages says who did, and the table keeps each game's
+    for the next time. **Nobody's game changes unless they choose:** every rule starts as it always
+    was. **Closed, the fold says what's changed** in a line under it ("Changed: 50 points, no
+    passing."), so a friend who never opened it knows before saying I'm ready; at the usual rules
+    there's no line (Claude's call: words, as a mark on the fold would say something is different
+    but not what). How to play and Game Rules then start with **At this table**, the same changes in
+    full, over the usual text. `tableRules.ts` has the rules, `rulesChoice.ts` the words.
   - **Finding a picture** (user, 2026-12-15: "Add the search bar from A to the page, but lets get
     rid of the clickable tags. The search box should give enough hints that people can get there.
     'Search, like dogs, animals, flowers, paintings'. 'Show more pictures' should open up the
@@ -984,11 +1004,12 @@ game's file, and so does anything where a game departs from these rules on purpo
     leave the cards to find them): the score ("Us 120") and, once play starts, under it the
     tricks the team has won of those it bid ("3 of 5 won"). On tablets and computers the score
     line also says the team's bags once it has any ("Us 120 · 2 bags"); a phone leaves them out,
-    since they're on the score sheet, one tap away behind Scores. **You bid on a sheet over the
+    since they're on the score sheet, one tap away behind Scores. (With no penalty for bags,
+    neither counts them, and the sheet says "No penalty for bags.") **You bid on a sheet over the
     table** (user, 2026-12-15: "For the bidding on Spades, can we pop that up as a modal dialog?
     I'm realizing we spent a lot of time trying to make it fit the game board, but popping it out
     allows us to make the space a little less cramped."): on your turn to bid, "How many tricks
-    will you take?" over Nil (still first: user, 2026-12-05) and 1 to 13, plain white buttons,
+    will you take?" over Nil (still first: user, 2026-12-05; gone with Nil off) and 1 to 13, plain white buttons,
     and who has bid so far; everything but your cards dims behind it, and it closes when you've
     bid. How it looks and behaves, and where it departs from the sheets' rules, is in
     [its file](docs/design/spades.md).
@@ -1007,9 +1028,10 @@ game's file, and so does anything where a game departs from these rules on purpo
     file](docs/design/three-thirteen.md).
   - **Dominoes** (2026-11-30): the middle is the board, which takes the spare height too (it's
     felt, so a taller table just gives the tiles more room); under it, only when there's news,
-    the line and Draw a tile. A tag says the player's points and tiles ("120 pts · 7 tiles"),
+    the line and Draw a tile, or Pass in the same place when the table taps it (Additional Rules).
+    A tag says the player's points and tiles ("120 pts · 7 tiles"),
     yours only your points. Ends add up to is a chip 136 px wide, with the boneyard on a second
-    line when there is one: held upright, phone or tablet, at the foot of the middle over your
+    line when there is one to draw from: held upright, phone or tablet, at the foot of the middle over your
     tag; on a computer, left of your tag and as tall as it; on a phone held sideways, right of
     your tiles, which are a size smaller there. Your tiles stand in a row and shrink evenly once
     more than fit. On a tablet or computer the board takes the whole width between the side
@@ -1168,4 +1190,5 @@ game's file, and so does anything where a game departs from these rules on purpo
     `scripts/art/freecell-icon.webp` (more in `docs/design/solitaire.md`). An icon is cut out (a transparent background), trimmed to the felt, and fitted inside 172 px,
     centred on the 176 px square.
 - **`docs/design/`:** one file per game, for that game's own decisions, and
-  `computer-levels.md` for the computer players in all of them.
+  `computer-levels.md` for the computer players in all of them. `optional-rules.md` has the
+  optional rules: the ten built, and the ideas not picked.

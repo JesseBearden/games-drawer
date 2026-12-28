@@ -69,6 +69,33 @@ them lost to one Medium, because they overreached. Look at both.)
 Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
 (50%). One Hard against three of him wins 10%.
 
+## By a table's Additional Rules
+
+The optional rules of Hearts, Spades, Dominoes and Three Thirteen (2026-12-28,
+[optional-rules.md](optional-rules.md)) reach the computers at every level: they read them off the hand
+they're playing. With the usual rules they play exactly as they did, card for card
+(`levelsDefault.test.ts`).
+
+- **Shorter games:** how close someone is to winning, which Hard (and Uncle Matt) plays by, is measured
+  against the table's number.
+- **Hearts, They lose 26:** Hard goes for the moon more, as it can't lose the game by it.
+- **Spades, No penalty for bags:** nobody ducks a trick to save a bag; past their bid they keep taking them.
+- **Spades, Nil off:** nobody bids 0, however bad the hand.
+- **Dominoes, Pass:** nobody draws, so all there is to learn is from who passed at what. The tiles left over
+  could be any that haven't been seen.
+- **Three Thirteen, No jokers:** Hard never imagines one in the pile or a hand.
+
+| Changed | Even | Hard against Medium | Medium against Easy | Medium against Hard |
+| --- | --- | --- | --- | --- |
+| Hearts: 50, no passing, They lose 26 | 25% | 53% | 39% | 10% |
+| Spades: 250, no penalty, Nil off | 50% | 95% | 56% | |
+| Dominoes, two play: 100, Pass | 50% | 57% | 76% | |
+| Dominoes, three play: 100, Pass | 33% | 36% | 56% | |
+
+Uncle Matt against Hard, passing to 100: 64% with two playing (50% would be even), 49% with three (33%). In
+Three Thirteen without jokers, Hard ends a game 5.5 points better off than Medium, and Medium 26 better than
+Easy.
+
 ## Hearts
 
 - **Easy** passes its three highest cards, whatever they are. Two times in five it slips as a
