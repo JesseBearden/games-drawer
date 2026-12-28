@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, isFlower, MahjongHand, mjComputerClaim, mjComputerTurn, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, type Card, type DominoesSkill, type MjClaim, type TrickCard, type TTCard } from '../src';
+import { deal, dealDominoes, dominoesComputerMove, DominoesRound, HeartsRound, heartsComputerPass, heartsComputerPlay, isFlower, MahjongHand, mjComputerClaim, mjComputerTurn, passDirFor, passTarget, Rng, spadesComputerBid, spadesComputerPlay, SpadesRound, suitOf, ThreeThirteenRound, ttComputerDiscard, ttComputerTakesDiscard, COMPUTER_LEVELS, DOMINOES_USUAL, HEARTS_USUAL, SPADES_USUAL, THREE_THIRTEEN_USUAL, type Card, type DominoesSkill, type MjClaim, type TrickCard, type TTCard } from '../src';
 
 /**
  * The computers never cheat, at any level (user, 2026-12-28): they use only what a person in that
@@ -30,6 +30,9 @@ export function redeal<T>(cards: T[], sizes: number[], may: (seat: number, card:
   return null;
 }
 
+/** Each game is checked by its usual rules, and by all the others at once (tableRules.ts). */
+const OTHER = ', by the other rules';
+
 /** `random` for one choice, the same each time it's asked for with the same `n`. */
 const dice = (n: number) => {
   const rng = new Rng(n);
@@ -41,13 +44,14 @@ const showedOut = (tricks: TrickCard[][]) => [0, 1, 2, 3].map((s) => new Set(tri
 
 describe('Hearts’ computers choose from what their seat can see', () => {
   for (const level of COMPUTER_LEVELS) {
-    it(level, () => {
+    for (const rules of [HEARTS_USUAL, { target: 50, passing: false, moon: 'self' as const }]) it(`${level}${rules === HEARTS_USUAL ? '' : OTHER}`, () => {
       let swapped = 0;
       for (let seed = 1; seed <= 12; seed++) {
         const rng = new Rng(seed);
         const r = new HeartsRound(
           deal((n) => rng.int(0, n - 1)),
-          passDirFor(seed),
+          rules.passing ? passDirFor(seed) : 'none',
+          rules,
         );
         const scores = [10, 40, 25, 60];
         /** The same choice, with the others' hands swapped round. */
@@ -91,13 +95,14 @@ describe('Hearts’ computers choose from what their seat can see', () => {
 
 describe('Spades’ computers choose from what their seat can see', () => {
   for (const level of COMPUTER_LEVELS) {
-    it(level, () => {
+    for (const rules of [SPADES_USUAL, { target: 250, bags: false, nil: false }]) it(`${level}${rules === SPADES_USUAL ? '' : OTHER}`, () => {
       let swapped = 0;
       for (let seed = 1; seed <= 12; seed++) {
         const rng = new Rng(seed);
         const r = new SpadesRound(
           deal((n) => rng.int(0, n - 1)),
           seed % 4,
+          rules,
         );
         const before = { scores: [120, 310], bags: [8, 3] };
         const same = <T>(seat: number, choose: () => T): T => {
@@ -127,14 +132,14 @@ describe('Spades’ computers choose from what their seat can see', () => {
 
 describe('Dominoes’ computers choose from what their seat can see, Uncle Matt too', () => {
   for (const skill of [...COMPUTER_LEVELS, 'uncle'] as DominoesSkill[]) {
-    it(skill, () => {
+    for (const rules of [DOMINOES_USUAL, { target: 100, draw: false, tapPass: true }]) it(`${skill}${rules === DOMINOES_USUAL ? '' : OTHER}`, () => {
       let swapped = 0;
       for (let seed = 1; seed <= 24; seed++) {
         const rng = new Rng(seed);
         const players = 2 + (seed % 3);
         const r = new DominoesRound(
           dealDominoes((n) => rng.int(0, n - 1), players),
-          {},
+          { rules },
         );
         const scores = [180, 95, 140, 220];
         while (r.phase === 'playing') {
@@ -169,11 +174,11 @@ describe('Dominoes’ computers choose from what their seat can see, Uncle Matt 
 
 describe('Three Thirteen’s computers choose from what their seat can see', () => {
   for (const level of COMPUTER_LEVELS) {
-    it(level, () => {
+    for (const rules of [THREE_THIRTEEN_USUAL, { jokers: false }]) it(`${level}${rules.jokers ? '' : OTHER}`, () => {
       let swapped = 0;
       for (let seed = 1; seed <= 22; seed++) {
         const rng = new Rng(seed);
-        const r = new ThreeThirteenRound(1 + (seed % 11), seed % 4, (n) => rng.int(0, n - 1));
+        const r = new ThreeThirteenRound(1 + (seed % 11), seed % 4, (n) => rng.int(0, n - 1), [0, 1, 2, 3], rules);
         const same = <T>(seat: number, choose: () => T): T => {
           const chosen = choose();
           const { hands: real, stock } = r;

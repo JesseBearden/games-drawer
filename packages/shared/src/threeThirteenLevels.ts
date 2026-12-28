@@ -192,8 +192,10 @@ function look(round: ThreeThirteenRound, seat: number): Look {
   let wildLeft = 0;
   const wildRank = wildRankOf(round.round);
   for (let s = 0; s < 4; s++) left[s * 13 + wildRank - 1] = 0;
-  wildLeft = 12;
-  let unseen = 108;
+  // (Eight of the round's rank, and the jokers if they're in.)
+  const jokers = round.rules.jokers ? 4 : 0;
+  wildLeft = 8 + jokers;
+  let unseen = 104 + jokers;
   // Its own hand, the discards (each seen as it was thrown), and what others took from them.
   const held = new Map<TTCard, number>();
   for (const { seat: s, did, card } of round.seen) {
@@ -206,6 +208,12 @@ function look(round: ThreeThirteenRound, seat: number): Look {
     else left[idOf(c)]--;
   }
   return { round: round.round, left, wildLeft, unseen };
+}
+
+/** How many cards Hard thinks it hasn't seen, and how many of them are wild. For the tests. */
+export function ttNotSeen(round: ThreeThirteenRound, seat: number): { cards: number; wild: number; natural: number } {
+  const { unseen, wildLeft, left } = look(round, seat);
+  return { cards: unseen, wild: wildLeft, natural: left.reduce((a, b) => a + b, 0) };
 }
 
 interface Hand {

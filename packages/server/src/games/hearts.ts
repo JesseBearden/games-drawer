@@ -1,7 +1,7 @@
 import {
   freshBotName,
   deal,
-  HEARTS_TARGET,
+  HEARTS_USUAL,
   heartsComputerPass,
   heartsComputerPlay,
   HeartsRound,
@@ -10,6 +10,7 @@ import {
   type ComputerLevel,
   type GameInput,
   type HandResult,
+  type HeartsRules,
   type HeartsView,
 } from '@tank/shared';
 import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
@@ -53,10 +54,11 @@ export class HeartsGame implements ServerGame {
   /** The host's random numbers, in the shape the name picker wants. */
   private dice = { int: (min: number, max: number) => min + this.host.randomInt(max - min + 1) };
 
-  /** `level`: how good the computers are, the ones covering for someone included. */
+  /** `level`: how good the computers are, the ones covering for someone included. `rules`: the table's (tableRules.ts). */
   constructor(
     private host: GameHost,
     readonly level: ComputerLevel = 'medium',
+    readonly rules: Readonly<HeartsRules> = HEARTS_USUAL,
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -174,7 +176,8 @@ export class HeartsGame implements ServerGame {
     this.handNumber++;
     this.round = new HeartsRound(
       deal((n) => this.host.randomInt(n)),
-      passDirFor(this.handNumber),
+      this.rules.passing ? passDirFor(this.handNumber) : 'none',
+      this.rules,
     );
     this.phase = this.round.phase === 'passing' ? 'passing' : 'playing';
     this.result = null;
@@ -205,7 +208,7 @@ export class HeartsGame implements ServerGame {
     this.history.push(this.seats.map((s) => s.score));
     if (result.moon !== null) this.host.systemChat(`${this.nameOf(result.moon)} shot the moon!`);
     this.host.log('hearts_hand', { hand: this.handNumber, points: result.points, moon: result.moon });
-    if (this.seats.some((s) => s.score >= HEARTS_TARGET)) {
+    if (this.seats.some((s) => s.score >= this.rules.target)) {
       const low = Math.min(...this.seats.map((s) => s.score));
       this.winners = this.seats.flatMap((s, i) => (s.score === low ? [i] : []));
       this.phase = 'gameOver';
@@ -333,7 +336,8 @@ export class HeartsGame implements ServerGame {
       history: this.history.map((h) => [...h]),
       result: this.result,
       winners: [...this.winners],
-      target: HEARTS_TARGET,
+      target: this.rules.target,
+      rules: this.rules,
     };
   }
 

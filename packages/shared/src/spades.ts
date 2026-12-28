@@ -13,10 +13,14 @@
  *   no tricks and loses 100 if they take any (their tricks count as bags for the team).
  * - Every 10 bags a team collects costs it 100 points.
  * - First team to 500 wins (higher score if both get there); a team at -200 loses.
+ * The table can change how long it is, the bags' penalty and whether there's nil (tableRules.ts).
  */
 import { rankOf, suitOf, type Card, type Suit, type TrickCard } from './hearts';
+import { SPADES_USUAL, type SpadesRules } from './tableRules';
 
-export const SPADES_TARGET = 500;
+/** The usual length of a game. */
+export const SPADES_TARGET = SPADES_USUAL.target;
+/** A team that falls this far loses, however long the game is. */
 export const SPADES_FLOOR = -200;
 export const BAG_LIMIT = 10;
 export const BAG_PENALTY = 100;
@@ -62,8 +66,8 @@ export interface TeamHandResult {
   nils: { seat: number; made: boolean }[];
 }
 
-/** Score one hand for both teams. `bagsBefore` is each team's running bag count. */
-export function scoreSpadesHand(bids: number[], tricks: number[], bagsBefore: number[]): TeamHandResult[] {
+/** Score one hand for both teams. `bagsBefore` is each team's running bag count (it only grows with no penalty). */
+export function scoreSpadesHand(bids: number[], tricks: number[], bagsBefore: number[], rules: Readonly<SpadesRules> = SPADES_USUAL): TeamHandResult[] {
   return [0, 1].map((team) => {
     const seats = [team, team + 2];
     let bid = 0;
@@ -96,7 +100,7 @@ export function scoreSpadesHand(bids: number[], tricks: number[], bagsBefore: nu
     }
     let bagsAfter = bagsBefore[team] + bags;
     let bagPenalty = false;
-    while (bagsAfter >= BAG_LIMIT) {
+    while (rules.bags && bagsAfter >= BAG_LIMIT) {
       bagsAfter -= BAG_LIMIT;
       points -= BAG_PENALTY;
       bagPenalty = true;
@@ -117,9 +121,9 @@ export function tricksTowardBid(bids: readonly (number | null)[], tricks: readon
 }
 
 /** Which teams have won once scores are in, or null if the game goes on. */
-export function spadesWinners(scores: number[]): number[] | null {
+export function spadesWinners(scores: number[], rules: Readonly<SpadesRules> = SPADES_USUAL): number[] | null {
   const [a, b] = scores;
-  if (a >= SPADES_TARGET || b >= SPADES_TARGET || a <= SPADES_FLOOR || b <= SPADES_FLOOR) {
+  if (a >= rules.target || b >= rules.target || a <= SPADES_FLOOR || b <= SPADES_FLOOR) {
     if (a === b) return [0, 1];
     return [a > b ? 0 : 1];
   }
@@ -145,14 +149,20 @@ export class SpadesRound {
   constructor(
     dealt: Card[][],
     readonly dealer: number,
+    readonly rules: Readonly<SpadesRules> = SPADES_USUAL,
   ) {
     this.hands = dealt.map((h) => sortSpadesHand(h));
     this.turn = (dealer + 1) % 4;
   }
 
+  /** The lowest anyone may bid: 0 is nil, where the table plays with it. */
+  get lowestBid() {
+    return this.rules.nil ? 0 : 1;
+  }
+
   /** Bid 0 (nil) to 13 tricks, in turn. */
   bid(seat: number, n: number): boolean {
-    if (this.phase !== 'bidding' || this.turn !== seat || !Number.isInteger(n) || n < 0 || n > 13) return false;
+    if (this.phase !== 'bidding' || this.turn !== seat || !Number.isInteger(n) || n < this.lowestBid || n > 13) return false;
     this.bids[seat] = n;
     if (this.bids.every((b) => b !== null)) {
       this.phase = 'playing';
@@ -224,9 +234,10 @@ const highest = (cards: Card[]) => cards.reduce((a, b) => (rankOf(b) > rankOf(a)
 /**
  * How many tricks a hand should take: aces and protected kings in the side suits, high and
  * long spades, and a little for being short in a suit (room to trump). Bids nil with a hand
- * that has no aces or kings and only a few low spades, unless the partner already bid nil.
+ * that has no aces or kings and only a few low spades, unless the partner already bid nil (or
+ * the table plays without it: `nil`).
  */
-export function spadesBotBid(hand: Card[], partnerBid: number | null): number {
+export function spadesBotBid(hand: Card[], partnerBid: number | null, nil = true): number {
   let est = 0;
   let ruffs = 0;
   for (const s of ['C', 'D', 'H'] as Suit[]) {
@@ -256,13 +267,16 @@ export function spadesBotBid(hand: Card[], partnerBid: number | null): number {
   const bid = Math.round(est + 0.3);
   const strongCards = hand.some((c) => c[0] === 'A' || c[0] === 'K');
   const topSpade = n ? Math.max(...spades.map(rankOf)) : -1;
-  if (bid <= 1 && !strongCards && n <= 3 && topSpade <= rankOf('TS') && partnerBid !== 0) return 0;
+  if (nil && bid <= 1 && !strongCards && n <= 3 && topSpade <= rankOf('TS') && partnerBid !== 0) return 0;
   let b = Math.max(1, bid);
   if (partnerBid !== null && partnerBid + b > 13) b = Math.max(1, 13 - partnerBid);
   return b;
 }
 
-/** A playable card for this seat. Aims to make the team's bid, cover a nil partner, and avoid bags. */
+/**
+ * A playable card for this seat. Aims to make the team's bid, cover a nil partner, and avoid bags
+ * (or, where they cost nothing, take every trick it can: each is a point).
+ */
 export function spadesBotPlay(round: SpadesRound, seat: number): Card {
   const legal = round.legal(seat);
   if (legal.length === 1) return legal[0];
@@ -273,7 +287,7 @@ export function spadesBotPlay(round: SpadesRound, seat: number): Card {
   const partnerNil = partnerBid === 0;
   const teamBid = (myBid > 0 ? myBid : 0) + (partnerBid > 0 ? partnerBid : 0);
   const teamTricks = (myBid > 0 ? round.tricks[seat] : 0) + (partnerBid > 0 ? round.tricks[partner] : 0);
-  const needTricks = teamBid - teamTricks > 0;
+  const needTricks = teamBid - teamTricks > 0 || !round.rules.bags;
   const nonSpades = (cs: Card[]) => cs.filter((c) => suitOf(c) !== 'S');
   const lowDiscard = (cs: Card[]) => {
     const side = nonSpades(cs);
@@ -370,4 +384,5 @@ export interface SpadesView {
   /** Winning team(s) once the game is over. */
   winners: number[];
   target: number;
+  rules: SpadesRules;
 }

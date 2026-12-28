@@ -1,10 +1,10 @@
 import {
   deal,
   dealDominoes,
-  DOMINOES_RULES,
+  DOMINOES_USUAL,
   dominoesComputerMove,
   DominoesRound,
-  HEARTS_TARGET,
+  HEARTS_USUAL,
   HeartsRound,
   heartsComputerPass,
   heartsComputerPlay,
@@ -16,25 +16,32 @@ import {
   scoreSpadesHand,
   spadesComputerBid,
   spadesComputerPlay,
+  SPADES_USUAL,
   SpadesRound,
   spadesWinners,
+  THREE_THIRTEEN_USUAL,
   ThreeThirteenRound,
   TT_ROUNDS,
   ttComputerDiscard,
   ttComputerTakesDiscard,
   type ComputerLevel,
   World,
+  type DominoesRules,
   type DominoesSkill,
+  type HeartsRules,
   type MjRules,
   type MjClaim,
   type MjResult,
   type Rng,
+  type SpadesRules,
   type TeamHandResult,
+  type ThreeThirteenRules,
 } from '../src';
 
 /**
  * Whole games between computers of different levels, for the tests and scripts/levels-sim.ts. Each
- * takes the level in each seat and gives who won (a tie shares it) and the final scores.
+ * takes the level in each seat and gives who won (a tie shares it) and the final scores. `rules`:
+ * the table's (the usual ones unless given).
  */
 export interface Played {
   /** Each seat's share of the win: 1, or 1/2 each for a tie. */
@@ -62,11 +69,12 @@ const timed = <T>(timer: Timer | undefined, level: string, f: () => T): T => {
 };
 
 /** One hand of Hearts. */
-export function heartsHand(levels: ComputerLevel[], hand: number, scores: number[], rng: Rng, timer?: Timer) {
+export function heartsHand(levels: ComputerLevel[], hand: number, scores: number[], rng: Rng, timer?: Timer, rules: HeartsRules = HEARTS_USUAL) {
   const random = () => rng.next();
   const r = new HeartsRound(
     deal((n) => rng.int(0, n - 1)),
-    passDirFor(hand),
+    rules.passing ? passDirFor(hand) : 'none',
+    rules,
   );
   if (r.phase === 'passing') {
     const passes = [0, 1, 2, 3].map((s) => timed(timer, levels[s], () => heartsComputerPass(r, s, levels[s], scores, random)));
@@ -79,60 +87,63 @@ export function heartsHand(levels: ComputerLevel[], hand: number, scores: number
   return r.result();
 }
 
-export function heartsGame(levels: ComputerLevel[], rng: Rng, timer?: Timer): Played {
+export function heartsGame(levels: ComputerLevel[], rng: Rng, timer?: Timer, rules: HeartsRules = HEARTS_USUAL): Played {
   const scores = [0, 0, 0, 0];
-  for (let hand = 1; Math.max(...scores) < HEARTS_TARGET; hand++) {
-    const { points } = heartsHand(levels, hand, scores, rng, timer);
+  for (let hand = 1; Math.max(...scores) < rules.target; hand++) {
+    const { points } = heartsHand(levels, hand, scores, rng, timer, rules);
     for (let i = 0; i < 4; i++) scores[i] += points[i];
   }
   return { won: share(scores, Math.min(...scores)), scores };
 }
 
 /** One hand of Spades. */
-export function spadesHand(levels: ComputerLevel[], dealer: number, scores: number[], bags: number[], rng: Rng, timer?: Timer): TeamHandResult[] {
+export function spadesHand(levels: ComputerLevel[], dealer: number, scores: number[], bags: number[], rng: Rng, timer?: Timer, rules: SpadesRules = SPADES_USUAL): TeamHandResult[] {
   const random = () => rng.next();
   const before = { scores, bags };
   const r = new SpadesRound(
     deal((n) => rng.int(0, n - 1)),
     dealer,
+    rules,
   );
   while (r.phase !== 'done') {
     const s = r.turn;
     if (r.trickComplete) r.collect();
-    else if (r.phase === 'bidding') r.bid(s, timed(timer, levels[s], () => spadesComputerBid(r, s, levels[s], before, random)));
+    else if (r.phase === 'bidding') {
+      if (!r.bid(s, timed(timer, levels[s], () => spadesComputerBid(r, s, levels[s], before, random)))) throw new Error('not allowed');
+    }
     else if (!r.play(s, timed(timer, levels[s], () => spadesComputerPlay(r, s, levels[s], before, random)))) throw new Error('not allowed');
   }
-  return scoreSpadesHand(r.bids as number[], r.tricks, bags);
+  return scoreSpadesHand(r.bids as number[], r.tricks, bags, rules);
 }
 
 /** A game of Spades: `won` and `scores` are by team (seats 0 and 2, then 1 and 3). `hands` counts each team's hands and the ones it was set on. */
-export function spadesGame(levels: ComputerLevel[], rng: Rng, timer?: Timer): Played & { hands: number; set: number[] } {
+export function spadesGame(levels: ComputerLevel[], rng: Rng, timer?: Timer, rules: SpadesRules = SPADES_USUAL): Played & { hands: number; set: number[] } {
   const scores = [0, 0];
   let bags = [0, 0];
   const set = [0, 0];
   let hands = 0;
   for (let dealer = rng.int(0, 3); ; dealer = (dealer + 1) % 4) {
-    const r = spadesHand(levels, dealer, scores, bags, rng, timer);
+    const r = spadesHand(levels, dealer, scores, bags, rng, timer, rules);
     hands++;
     r.forEach((t, i) => ((scores[i] += t.points), (set[i] += t.set ? 1 : 0)));
     bags = r.map((t) => t.bagsAfter);
-    const winners = spadesWinners(scores);
+    const winners = spadesWinners(scores, rules);
     if (winners) return { won: [0, 1].map((t) => (winners.includes(t) ? 1 / winners.length : 0)), scores, hands, set };
   }
 }
 
 /** A game of Dominoes for two, three or four (as server/games/dominoes.ts plays it). */
-export function dominoesGame(skills: DominoesSkill[], rng: Rng, timer?: Timer): Played {
+export function dominoesGame(skills: DominoesSkill[], rng: Rng, timer?: Timer, rules: DominoesRules = DOMINOES_USUAL): Played {
   const n = skills.length;
   const seats = Array.from({ length: n }, (_, i) => i);
   const scores = [0, 0, 0, 0];
   const random = () => rng.next();
-  const done = () => Math.max(...scores) >= DOMINOES_RULES.target;
+  const done = () => Math.max(...scores) >= rules.target;
   let leader: number | undefined;
   while (!done()) {
     const r = new DominoesRound(
       dealDominoes((k) => rng.int(0, k - 1), seats),
-      { leader },
+      { leader, rules },
     );
     const led = r.turn;
     while (r.phase === 'playing' && !done()) {
@@ -154,10 +165,10 @@ export function dominoesGame(skills: DominoesSkill[], rng: Rng, timer?: Timer): 
 }
 
 /** One round of Three Thirteen: each seat's points, and who went out. */
-export function ttRound(levels: ComputerLevel[], round: number, rng: Rng, timer?: Timer) {
+export function ttRound(levels: ComputerLevel[], round: number, rng: Rng, timer?: Timer, rules: ThreeThirteenRules = THREE_THIRTEEN_USUAL) {
   const seats = levels.map((_, i) => i);
   const random = () => rng.next();
-  const r = new ThreeThirteenRound(round, round % seats.length, (n) => rng.int(0, n - 1), seats);
+  const r = new ThreeThirteenRound(round, round % seats.length, (n) => rng.int(0, n - 1), seats, rules);
   let turns = 0;
   while (r.phase === 'playing') {
     const s = r.turn;

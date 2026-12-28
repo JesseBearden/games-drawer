@@ -9,7 +9,9 @@
  * - Hearts can't be led until a heart has been played, unless you only have hearts.
  * - Each heart is 1 point, the queen of spades 13. Take all 26 ("shoot the moon") and everyone
  *   else gets 26 instead. The game ends when someone reaches 100; lowest score wins.
+ * The table can change how long it is, the passing and what the moon does (tableRules.ts).
  */
+import { HEARTS_USUAL, type HeartsRules } from './tableRules';
 
 export type Suit = 'C' | 'D' | 'S' | 'H';
 /** A card is rank + suit, e.g. "2C", "TD" (ten of diamonds), "QS", "AH". */
@@ -20,7 +22,8 @@ export const RANKS = '23456789TJQKA';
 export const SUIT_ORDER: Suit[] = ['C', 'D', 'S', 'H'];
 export const QUEEN_OF_SPADES = 'QS';
 export const TWO_OF_CLUBS = '2C';
-export const HEARTS_TARGET = 100;
+/** The usual length of a game. */
+export const HEARTS_TARGET = HEARTS_USUAL.target;
 
 export function isCard(v: unknown): v is Card {
   return typeof v === 'string' && v.length === 2 && RANKS.includes(v[0]) && 'CDHS'.includes(v[1]);
@@ -89,6 +92,9 @@ export interface HandResult {
   moon: number | null;
 }
 
+/** What everyone scores when `moon` takes all 26: the others 26 each, or 26 off their own score. */
+export const moonPoints = (moon: number, rules: Readonly<HeartsRules>): number[] => [0, 1, 2, 3].map((i) => (rules.moon === 'self' ? (i === moon ? -26 : 0) : i === moon ? 0 : 26));
+
 /** One hand of Hearts, from the deal to the last trick. */
 export class HeartsRound {
   hands: Card[][];
@@ -109,6 +115,7 @@ export class HeartsRound {
   constructor(
     dealt: Card[][],
     readonly passDir: PassDir,
+    readonly rules: Readonly<HeartsRules> = HEARTS_USUAL,
   ) {
     this.hands = dealt.map((h) => sortHand(h));
     this.phase = passDir === 'none' ? 'playing' : 'passing';
@@ -205,7 +212,7 @@ export class HeartsRound {
   result(): HandResult {
     const taken = this.takenPoints();
     const moon = taken.findIndex((p) => p === 26);
-    if (moon >= 0) return { taken, points: taken.map((_, i) => (i === moon ? 0 : 26)), moon };
+    if (moon >= 0) return { taken, points: moonPoints(moon, this.rules), moon };
     return { taken, points: taken, moon: null };
   }
 
@@ -340,4 +347,5 @@ export interface HeartsView {
   result: HandResult | null;
   winners: number[];
   target: number;
+  rules: HeartsRules;
 }

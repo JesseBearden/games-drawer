@@ -2,6 +2,7 @@ import {
   CARD_BACK_COUNT,
   freshBotName,
   seatsInPlay,
+  THREE_THIRTEEN_USUAL,
   ThreeThirteenRound,
   TT_ROUNDS,
   TT_SEATS,
@@ -10,6 +11,7 @@ import {
   wildRankOf,
   type ComputerLevel,
   type GameInput,
+  type ThreeThirteenRules,
   type ThreeThirteenView,
 } from '@tank/shared';
 import { botPlays, colourSeats, computerDice, leftLongAgo, TIMER_GAME_TICKS, watchersTakeSeats, type GameHost, type Member, type ServerGame } from './types';
@@ -60,6 +62,8 @@ export class ThreeThirteenGame implements ServerGame {
     table?: { players: number; seats: (string | null)[] },
     /** How good the computers are, the ones covering for someone included. */
     readonly level: ComputerLevel = 'medium',
+    /** The table's rules (tableRules.ts). */
+    readonly rules: Readonly<ThreeThirteenRules> = THREE_THIRTEEN_USUAL,
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -185,7 +189,7 @@ export class ThreeThirteenGame implements ServerGame {
     const n = this.active.length;
     const first = (this.roundNumber - 1) % n;
     const dealer = this.active[(first - 1 + n) % n];
-    this.round = new ThreeThirteenRound(this.roundNumber, dealer, (k) => this.host.randomInt(k), this.active);
+    this.round = new ThreeThirteenRound(this.roundNumber, dealer, (k) => this.host.randomInt(k), this.active, this.rules);
     this.phase = 'playing';
     this.nextRoundAt = null;
     this.ready.clear();
@@ -353,6 +357,7 @@ export class ThreeThirteenGame implements ServerGame {
       history: this.history.map((h) => [...h]),
       ready: [...this.ready].sort((x, y) => x - y),
       winners: [...this.winners],
+      rules: this.rules,
     };
   }
 

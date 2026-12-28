@@ -17,6 +17,7 @@ export * from './threeThirteenLevels';
 export * from './mahjongLevels';
 export * from './games';
 export * from './levels';
+export * from './tableRules';
 export * from './spades';
 export * from './chatFilter';
 export * from './chatModes';

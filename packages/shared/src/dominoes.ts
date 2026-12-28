@@ -16,13 +16,15 @@
  * - Play your last tile and you score everyone else's leftover pips, rounded to the nearest 5.
  *   If nobody can play (blocked), the lowest hand scores the others' pips the same way.
  * - First to `target` wins, even in the middle of a hand.
+ * The table can change how long it is, and pass instead of drawing (tableRules.ts).
  */
+import { DOMINOES_USUAL, type DominoesRules } from './tableRules';
 
 export const DOMINOES_RULES = {
   /** Tiles each player draws at the start of a hand. 7 each with 4 players deals all 28. */
   tilesEach: 7,
-  /** Points to win. */
-  target: 250,
+  /** Points to win, unless the table chooses fewer. */
+  target: DOMINOES_USUAL.target,
 };
 
 /** A tile is "a-b" with a <= b, e.g. "3-5" or "6-6". */
@@ -272,8 +274,10 @@ export class DominoesRound {
 
   /** The seats playing this hand, in turn order (the ones dealt tiles). */
   readonly active: number[];
+  readonly rules: Readonly<DominoesRules>;
 
-  constructor(dealt: { hands: TileId[][]; boneyard: TileId[] }, opts: { leader?: number }) {
+  constructor(dealt: { hands: TileId[][]; boneyard: TileId[] }, opts: { leader?: number; rules?: Readonly<DominoesRules> }) {
+    this.rules = opts.rules ?? DOMINOES_USUAL;
     this.hands = dealt.hands.map((h) => [...h]);
     this.boneyard = [...dealt.boneyard];
     this.active = this.hands.flatMap((h, i) => (h.length ? [i] : []));
@@ -309,14 +313,19 @@ export class DominoesRound {
     return this.mustLead ? all.filter((m) => m.tile === this.mustLead) : all;
   }
 
-  /** Nothing fits, but there's something to draw. */
-  mustDraw(seat: number) {
-    return this.phase === 'playing' && this.turn === seat && this.moves(seat).length === 0 && this.boneyard.length > 0;
+  /** How many tiles are left to draw: none where the table passes instead. */
+  get drawable() {
+    return this.rules.draw ? this.boneyard.length : 0;
   }
 
-  /** Nothing fits and the boneyard is empty. */
+  /** Nothing fits, but there's something to draw. */
+  mustDraw(seat: number) {
+    return this.phase === 'playing' && this.turn === seat && this.moves(seat).length === 0 && this.drawable > 0;
+  }
+
+  /** Nothing fits, and there's nothing to draw. */
   mustPass(seat: number) {
-    return this.phase === 'playing' && this.turn === seat && this.moves(seat).length === 0 && this.boneyard.length === 0;
+    return this.phase === 'playing' && this.turn === seat && this.moves(seat).length === 0 && this.drawable === 0;
   }
 
   /** Play a tile; returns the points it scored, or null if it isn't allowed. */
@@ -354,7 +363,7 @@ export class DominoesRound {
     return tile;
   }
 
-  /** Pass (only when nothing fits and the boneyard is empty). */
+  /** Pass (only when nothing fits and there's nothing to draw). */
   pass(seat: number): boolean {
     if (!this.mustPass(seat)) return false;
     this.seen.push({ seat, did: 'pass', ends: this.needed() });
@@ -440,6 +449,8 @@ export interface DominoesView {
   /** Your moves, when it's your turn. */
   moves: Move[];
   mustDraw: boolean;
+  /** Your turn: nothing fits, and there's nothing to draw. */
+  mustPass: boolean;
   turn: number | null;
   lastPlay: { seat: number; tile: TileId; arm: string; points: number } | null;
   result: DominoesHandResult | null;
@@ -449,4 +460,5 @@ export interface DominoesView {
   ready: number[];
   winners: number[];
   target: number;
+  rules: DominoesRules;
 }

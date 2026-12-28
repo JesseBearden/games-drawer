@@ -42,6 +42,12 @@ import {
   type SolRules,
   type SolSuitCount,
   type SolVariant,
+  changedRules,
+  isRuledGame,
+  rulesFor,
+  type RuledGame,
+  type RulesOf,
+  type RuleValue,
   READY_COUNTDOWN_MS,
   photoImageId,
   PHOTOS_PER_TABLE,
@@ -90,6 +96,7 @@ import { leftLongAgo, outOfSight, type Conn, type GameHost, type Member, type Ou
 import { LOBBY, personKey, type CensusEntry } from './metrics';
 import type { TablePhoto } from './photos';
 import type { ProblemFeed } from './problems';
+import { ruleChosen } from './ruleLines';
 
 export type { Conn } from './games/types';
 
@@ -146,7 +153,7 @@ export const RECENT_MESSAGES = 200;
  * puzzle that won't start ends at once, so a script looping Start on its own filled the logs.)
  */
 export const TABLE_ACTS = { max: 12, windowMs: 10_000 };
-const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'level', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
+const TABLE_ACT_TYPES: ReadonlySet<string> = new Set(['pick', 'start', 'sit', 'players', 'level', 'rule', 'mj-rules', 'rv-rules', 'sp-rules', 'sol-rules', 'puzzle', 'ready', 'lobby', 'filter', 'voice', 'step-out', 'step-in', 'propose', 'answer', 'withdraw', 'swap-ask', 'swap-withdraw', 'swap-answer']);
 /**
  * Votes one person may start, at most, in a window. Each puts a sheet over everyone's game, and
  * Cancel turns Propose on again at once (user, 2026-12-14), so proposing and cancelling again and
@@ -364,6 +371,8 @@ export class Room {
   private riverMinutes: number = RIVER.defaultRoundMinutes;
   /** How good the computers are, each game's own (its default until someone chooses). Kept between games. */
   private levels: Partial<Record<GameId, ComputerLevel>> = {};
+  /** The rules under Additional Rules, each game's own (the usual ones until someone chooses). Kept between games. */
+  private rules: Partial<RulesOf> = {};
   /**
    * Spider's suits, picked on its page. One to start with, and from Spider's own page (user,
    * 2026-12-13: "If they come in from the URL, start at 1").
@@ -471,10 +480,10 @@ export class Room {
 
   /** `table`: how many play and who sat where, for games that let the table choose how many. */
   private makeGame(id: GameId, table?: { players: number; seats: (string | null)[] }): ServerGame {
-    if (id === 'hearts') return new HeartsGame(this.host, this.levelOf(id));
-    if (id === 'spades') return new SpadesGame(this.host, this.levelOf(id));
-    if (id === 'dominoes') return new DominoesGame(this.host, table, this.levelOf(id));
-    if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table, this.levelOf(id));
+    if (id === 'hearts') return new HeartsGame(this.host, this.levelOf(id), this.rulesOf(id));
+    if (id === 'spades') return new SpadesGame(this.host, this.levelOf(id), this.rulesOf(id));
+    if (id === 'dominoes') return new DominoesGame(this.host, table, this.levelOf(id), this.rulesOf(id));
+    if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table, this.levelOf(id), this.rulesOf(id));
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules }, this.levelOf(id));
     if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players }, this.levelOf(id));
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
@@ -485,6 +494,11 @@ export class Room {
   /** How good the computers are in this game at this table. */
   private levelOf(id: GameId): ComputerLevel {
     return this.levels[id] ?? defaultLevel(id);
+  }
+
+  /** This game's rules at this table (a copy: a game keeps the ones it started with). */
+  private rulesOf<G extends RuledGame>(id: G): RulesOf[G] {
+    return rulesFor(id, this.rules[id]);
   }
 
   private makeHost(): GameHost {
@@ -1101,6 +1115,7 @@ export class Room {
   private applyChoices(id: GameId, c: GameChoices) {
     if (c.players !== undefined && choosesPlayers(id) && c.players >= fewestPlayers(id) && c.players <= SEAT_COUNT) this.setup.players = c.players;
     if (c.level && choosesLevel(id)) this.levels[id] = c.level;
+    if (c.rules && isRuledGame(id)) this.keepRules(id, rulesFor(id, c.rules));
     if (c.mahjong && id === 'mahjong') {
       const learning = !!c.mahjong.learning;
       const points = c.mahjong.points && !learning;
@@ -1259,6 +1274,21 @@ export class Room {
     this.broadcastTable();
   }
 
+  private keepRules<G extends RuledGame>(id: G, rules: RulesOf[G]) {
+    (this.rules as Record<RuledGame, RulesOf[RuledGame]>)[id] = rules;
+  }
+
+  /** One of the rules under Additional Rules (tableRules.ts), for the game picked. */
+  private setRule(p: Player, id: RuledGame, rule: string, value: RuleValue) {
+    if (this.game || this.setup.pick !== id) return;
+    const was = this.rulesOf(id) as unknown as Record<string, RuleValue>;
+    if (was[rule] === value) return;
+    this.keepRules(id, rulesFor(id, { ...was, [rule]: value }));
+    this.lineAbout(p, `${p.name} chose ${ruleChosen(id, rule, value)}.`);
+    this.restartCountdown();
+    this.broadcastTable();
+  }
+
   /** Mahjong: Learning Mode or not; play with points or not, and with points, one round or all four. */
   private setMahjongRules(p: Player, rules: MjRules) {
     if (this.game || this.setup.pick !== 'mahjong') return;
@@ -1400,7 +1430,7 @@ export class Room {
     this.game.seated?.();
     for (const m of members) if (m.conn && m.welcomed) this.game.sendInit(m, false);
     if (note) this.systemChat(note);
-    this.log('game_start', { game: id, humans: this.humansConnected(), ...(this.game.level && { level: this.game.level }) });
+    this.log('game_start', { game: id, humans: this.humansConnected(), ...(this.game.level && { level: this.game.level }), ...this.rulesLogged(id) });
     // Jigsaw starts on the puzzle the table picked, by whoever picked it (or anyone here now).
     if (this.game instanceof JigsawGame) {
       const starter = (by ? this.players.get(by) : undefined)?.conn ? this.players.get(by!)! : members.find((m) => m.conn);
@@ -1411,6 +1441,14 @@ export class Room {
     }
   }
 
+  /** For the log: the rules a game starts with that aren't its usual ones, if any. */
+  private rulesLogged(id: GameId) {
+    if (!isRuledGame(id)) return {};
+    const rules = this.rulesOf(id) as unknown as Record<string, RuleValue>;
+    const changed = changedRules(id, rules, 2);
+    return changed.length ? { rules: Object.fromEntries(changed.map((r) => [r, rules[r]])) } : {};
+  }
+
   tableSetup(): TableSetup {
     const alias = (s: string | null) => (s ? (this.players.get(s)?.alias ?? null) : null);
     return {
@@ -1419,6 +1457,7 @@ export class Room {
       ready: [...this.setup.ready].map((s) => this.players.get(s)?.alias).filter((a): a is string => !!a),
       players: this.setup.players,
       ...(this.setup.pick && choosesLevel(this.setup.pick) ? { level: this.levelOf(this.setup.pick) } : {}),
+      ...(isRuledGame(this.setup.pick) ? { rules: { ...this.rulesOf(this.setup.pick) } } : {}),
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
       ...(this.setup.pick === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
@@ -1861,6 +1900,9 @@ export class Room {
         return;
       case 'level':
         this.setLevel(p, msg.level);
+        return;
+      case 'rule':
+        this.setRule(p, msg.game, msg.rule, msg.value);
         return;
       case 'mj-rules':
         this.setMahjongRules(p, msg);

@@ -16,7 +16,9 @@
  *   one last turn. No adding to someone else's melds.
  * - Scoring: whatever isn't in a meld. Ace 1, 2-10 their number, J/Q/K 10, jokers 20 (a wild of
  *   the round's rank counts its own value). Lowest total after 11 rounds wins.
+ * The table can leave the jokers out (tableRules.ts).
  */
+import { THREE_THIRTEEN_USUAL, type ThreeThirteenRules } from './tableRules';
 
 /**
  * A card: rank, suit, then which of the two decks it's from: "QS0", "TD1" (ten of diamonds).
@@ -51,12 +53,12 @@ export function ttPoints(c: TTCard): number {
   return Math.min(10, ttRank(c));
 }
 
-/** Two decks and their four jokers, in order. */
-export function ttDeck(): TTCard[] {
+/** Two decks and their four jokers (unless the table leaves them out), in order. */
+export function ttDeck(jokers = true): TTCard[] {
   const deck: TTCard[] = [];
   for (const copy of [0, 1]) {
     for (const s of TT_SUITS) for (const r of TT_RANKS) deck.push(`${r}${s}${copy}`);
-    deck.push(`XR${copy}`, `XB${copy}`);
+    if (jokers) deck.push(`XR${copy}`, `XB${copy}`);
   }
   return deck;
 }
@@ -272,8 +274,9 @@ export class ThreeThirteenRound {
     readonly dealer: number,
     private randomInt: (n: number) => number,
     readonly players: number[] = [0, 1, 2, 3],
+    readonly rules: Readonly<ThreeThirteenRules> = THREE_THIRTEEN_USUAL,
   ) {
-    const deck = shuffled(ttDeck(), randomInt);
+    const deck = shuffled(ttDeck(rules.jokers), randomInt);
     const n = cardsInRound(round);
     this.hands = [];
     for (let s = 0; s < TT_SEATS; s++) this.hands.push(players.includes(s) ? ttSortHand(deck.splice(0, n), round) : []);
@@ -497,7 +500,7 @@ export interface ThreeThirteenView {
   /** 1 to 11. */
   round: number;
   rounds: number;
-  /** The wild rank this round (3 … 13; jokers are always wild). */
+  /** The wild rank this round (3 … 13; jokers, if they're in, are always wild). */
   wild: number;
   /** Which card back this game's deck has (1 to CARD_BACK_COUNT), the same for everyone. */
   back: number;
@@ -525,4 +528,5 @@ export interface ThreeThirteenView {
   /** Between rounds: seats whose player is ready for the next one. */
   ready: number[];
   winners: number[];
+  rules: ThreeThirteenRules;
 }

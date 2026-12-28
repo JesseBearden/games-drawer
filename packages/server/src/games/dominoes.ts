@@ -2,7 +2,7 @@ import {
   cloneLayout,
   dealDominoes,
   DOMINO_SEATS,
-  DOMINOES_RULES,
+  DOMINOES_USUAL,
   dominoesComputerMove,
   DominoesRound,
   endCount,
@@ -11,6 +11,7 @@ import {
   seatsInPlay,
   UNCLE_MATT,
   type ComputerLevel,
+  type DominoesRules,
   type DominoesView,
   type GameInput,
 } from '@tank/shared';
@@ -21,8 +22,8 @@ import { HAND_END_MS } from './hearts';
 const BOT_PLAY_MS: [number, number] = [900, 1700];
 /** Drawing from the boneyard is quicker, one tile at a time. */
 const BOT_DRAW_MS: [number, number] = [350, 650];
-/** Someone stuck with an empty boneyard passes by themselves after this long. */
-const PASS_MS = 1300;
+/** Someone stuck with nothing to draw passes by themselves after this long (unless the table taps Pass). */
+export const PASS_MS = 1300;
 /** With Hard computers, one game in this many has Uncle Matt in it. */
 export const UNCLE_MATT_ONE_IN = 10;
 
@@ -65,6 +66,8 @@ export class DominoesGame implements ServerGame {
     table?: { players: number; seats: (string | null)[] },
     /** How good the computers are, the ones covering for someone included. */
     readonly level: ComputerLevel = 'medium',
+    /** The table's rules (tableRules.ts). */
+    readonly rules: Readonly<DominoesRules> = DOMINOES_USUAL,
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -224,7 +227,7 @@ export class DominoesGame implements ServerGame {
   /** `leader` undefined: the first hand, led by the highest double. */
   private startHand(leader: number | undefined) {
     this.handNumber++;
-    this.round = new DominoesRound(dealDominoes((n) => this.host.randomInt(n), this.active), { leader });
+    this.round = new DominoesRound(dealDominoes((n) => this.host.randomInt(n), this.active), { leader, rules: this.rules });
     this.lastLeader = this.round.turn;
     this.phase = 'playing';
     this.nextHandAt = null;
@@ -266,7 +269,7 @@ export class DominoesGame implements ServerGame {
   /** After any points: reaching the target ends the game, even mid-hand. */
   private checkWin(): boolean {
     const top = Math.max(...this.seats.map((s) => s.score));
-    if (top < DOMINOES_RULES.target) return false;
+    if (top < this.rules.target) return false;
     this.winners = this.seats.flatMap((s, i) => (s.score === top ? [i] : []));
     this.phase = 'gameOver';
     this.history.push(this.seats.map((s) => s.score));
@@ -296,7 +299,7 @@ export class DominoesGame implements ServerGame {
     if (points === null) return false;
     if (points) {
       this.seats[seat].score += points;
-      if (this.seats[seat].score >= DOMINOES_RULES.target) {
+      if (this.seats[seat].score >= this.rules.target) {
         // The game is won on this tile. Going out with it scores the others' tiles as well. A
         // board it happened to block scores nothing more (the game was already over), so the
         // sheet mustn't claim points for that.
@@ -338,7 +341,22 @@ export class DominoesGame implements ServerGame {
         this.schedule();
         this.sync();
       }
+    } else if (input.t === 'dm-pass') {
+      if (this.rules.tapPass && this.round.pass(seat)) {
+        this.afterMove();
+        this.sync();
+      }
     }
+  }
+
+  /**
+   * With Tap Pass, is the table waiting for this seat to tap it? Only for someone who's here:
+   * anyone whose connection has dropped, or who has stepped out to look at the other games, passes
+   * by themselves as quickly as they do without the rule, and so do the computers.
+   */
+  private tapsPass(seat: number) {
+    const m = this.memberAt(seat);
+    return this.rules.tapPass && !!m?.conn && m.outSince == null && !this.botControls(seat);
   }
 
   // ------------------------------------------------------------------ time
@@ -352,8 +370,8 @@ export class DominoesGame implements ServerGame {
     if (this.phase === 'playing' && r.phase === 'playing' && now >= this.botAt) {
       const seat = r.turn;
       if (r.mustPass(seat)) {
-        // Nobody can do anything else here, person or bot.
-        if (now >= this.botAt + (this.botControls(seat) ? 0 : PASS_MS - BOT_PLAY_MS[0])) {
+        // Nobody can do anything else here, person or bot (but the table may let them say so).
+        if (!this.tapsPass(seat) && now >= this.botAt + (this.botControls(seat) ? 0 : PASS_MS - BOT_PLAY_MS[0])) {
           r.pass(seat);
           this.afterMove();
           changed = true;
@@ -401,13 +419,15 @@ export class DominoesGame implements ServerGame {
       tiles: seat !== null ? [...r.hands[seat]] : [],
       moves: seat !== null && playing ? r.moves(seat) : [],
       mustDraw: seat !== null && playing && r.mustDraw(seat),
+      mustPass: seat !== null && playing && r.mustPass(seat),
       turn: playing && r.turn >= 0 ? r.turn : null,
       lastPlay: r.lastPlay,
       result: r.result,
       history: this.history.map((h) => [...h]),
       ready: [...this.ready].sort((x, y) => x - y),
       winners: [...this.winners],
-      target: DOMINOES_RULES.target,
+      target: this.rules.target,
+      rules: this.rules,
     };
   }
 

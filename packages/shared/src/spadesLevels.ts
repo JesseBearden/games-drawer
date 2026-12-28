@@ -1,7 +1,8 @@
 import { bitCount, bottom, cardOf, dealUnseen, H, idOf, S, suitIndex, top, whatItSaw } from './cardBits';
 import { rankOf, suitOf, type Card, type Suit } from './hearts';
 import type { ComputerLevel } from './levels';
-import { BAG_LIMIT, BAG_PENALTY, NIL_POINTS, partnerOf, SPADES_FLOOR, SPADES_TARGET, spadesBotBid, spadesBotPlay, spadesTrickWinner, teamOf, type SpadesRound } from './spades';
+import { BAG_LIMIT, BAG_PENALTY, NIL_POINTS, partnerOf, SPADES_FLOOR, spadesBotBid, spadesBotPlay, spadesTrickWinner, teamOf, type SpadesRound } from './spades';
+import type { SpadesRules } from './tableRules';
 
 /**
  * Spades' computers at each level (user, 2026-12-28). Medium is `spadesBotBid` and `spadesBotPlay`
@@ -13,6 +14,7 @@ import { BAG_LIMIT, BAG_PENALTY, NIL_POINTS, partnerOf, SPADES_FLOOR, SPADES_TAR
  * - Hard remembers every card. It deals itself hands the others could be holding, given all it has
  *   seen, plays each bid or card out in them, and takes the one that comes out best for its team's
  *   score, bags and nils and all.
+ * With Nil off nobody bids 0, and with no penalty for bags Medium and Hard take every trick they can.
  * Every level is given the round, but reads only its own hand and what the whole table has seen:
  * test/fairLevels.test.ts swaps the hidden cards round and checks nothing changes.
  * `random` gives a number from 0 up to 1.
@@ -28,7 +30,7 @@ export function spadesComputerBid(round: SpadesRound, seat: number, level: Compu
   const partnerBid = round.bids[partnerOf(seat)];
   if (level === 'easy') return easyBid(hand, partnerBid, random);
   if (level === 'hard') return hardBid(round, seat, before, random);
-  return spadesBotBid(hand, partnerBid);
+  return spadesBotBid(hand, partnerBid, round.rules.nil);
 }
 
 export function spadesComputerPlay(round: SpadesRound, seat: number, level: ComputerLevel, before: SpadesScores, random: () => number): Card {
@@ -98,10 +100,14 @@ interface Spot {
   bids: number[];
   broken: boolean;
   tricksPlayed: number;
+  /** Do ten bags cost 100? */
+  bags: boolean;
 }
 
 const h = new Int32Array(16);
 const got = new Int32Array(4);
+/** In the hand being played out, extra tricks cost nothing: everyone wants every trick. */
+let bagsFree = false;
 
 /**
  * Plays `card` for `seat` (or nothing yet, for -1: `seat` leads) and then the rest of the hand,
@@ -111,6 +117,7 @@ function playOut(from: Spot, seat: number, card: number) {
   h.set(from.hands);
   for (let i = 0; i < 4; i++) got[i] = from.tricks[i];
   const bids = from.bids;
+  bagsFree = !from.bags;
   let broken = from.broken;
   let played = 0;
   let led = -1;
@@ -142,8 +149,9 @@ function playOut(from: Spot, seat: number, card: number) {
   }
 }
 
-/** Does this seat's team still need tricks for its bid? */
+/** Does this seat's team still need tricks for its bid (or want them anyway, where bags are free)? */
 function needs(p: number, bids: readonly number[]): boolean {
+  if (bagsFree) return true;
   const q = (p + 2) & 3;
   return (bids[p] ? bids[p] - got[p] : 0) + (bids[q] ? bids[q] - got[q] : 0) > 0;
 }
@@ -254,7 +262,7 @@ function follow(p: number, bids: readonly number[], led: number, best: number, b
 const BAG_WORTH = 8;
 
 /** How well a hand ended for a team, from `got`: its points less the other team's, and whether it wins or loses the game. */
-function worthTo(team: number, bids: readonly number[], before: SpadesScores): number {
+function worthTo(team: number, bids: readonly number[], before: SpadesScores, rules: Readonly<SpadesRules>): number {
   let value = 0;
   let mine = 0;
   let theirs = 0;
@@ -271,14 +279,14 @@ function worthTo(team: number, bids: readonly number[], before: SpadesScores): n
       if (won >= bid) (points += 10 * bid + won - bid), (bags += won - bid);
       else points -= 10 * bid;
     }
-    let after = before.bags[t] + bags;
-    while (after >= BAG_LIMIT) (after -= BAG_LIMIT), (points -= BAG_PENALTY);
+    let after = rules.bags ? before.bags[t] + bags : before.bags[t];
+    while (rules.bags && after >= BAG_LIMIT) (after -= BAG_LIMIT), (points -= BAG_PENALTY);
     const score = before.scores[t] + points;
     if (t === team) mine = score;
     else theirs = score;
     value += (t === team ? 1 : -1) * (points - BAG_WORTH * (after - before.bags[t]));
   }
-  if (mine >= SPADES_TARGET || theirs >= SPADES_TARGET || mine <= SPADES_FLOOR || theirs <= SPADES_FLOOR) value += mine > theirs ? 150 : mine < theirs ? -150 : 0;
+  if (mine >= rules.target || theirs >= rules.target || mine <= SPADES_FLOOR || theirs <= SPADES_FLOOR) value += mine > theirs ? 150 : mine < theirs ? -150 : 0;
   return value;
 }
 
@@ -308,7 +316,10 @@ function hardBid(round: SpadesRound, seat: number, before: SpadesScores, random:
   const partnerBid = round.bids[partnerOf(seat)];
   const usual = Math.max(1, spadesBotBid(round.hands[seat], 0));
   const most = partnerBid === null ? 13 : Math.max(1, 13 - partnerBid);
-  const choices = [0, usual - 1, usual, usual + 1, usual + 2].filter((n, i) => n >= 0 && n <= most && (i === 0 || n > 0));
+  const { nil } = round.rules;
+  const choices = [0, usual - 1, usual, usual + 1, usual + 2].filter((n, i) => n >= 0 && n <= most && (i === 0 ? nil : n > 0));
+  // (With its partner's bid leaving fewer than all of those, and no nil: what's left.)
+  if (!choices.length) return most;
   const values = new Array<number>(choices.length).fill(0);
   const hands = new Int32Array(16);
   for (const c of round.hands[seat]) hands[seat * 4 + suitIndex(c)] |= 1 << rankOf(c);
@@ -318,11 +329,11 @@ function hardBid(round: SpadesRound, seat: number, before: SpadesScores, random:
     const bids = round.bids.map((b, s) => b ?? (s === seat ? 0 : Math.max(1, spadesBotBid(cardsOf(hands, s), 0))));
     for (let i = 0; i < choices.length; i++) {
       bids[seat] = choices[i];
-      playOut({ hands, trick: [], leader, tricks: [0, 0, 0, 0], bids, broken: false, tricksPlayed: 0 }, leader, -1);
-      values[i] += worthTo(teamOf(seat), bids, before);
+      playOut({ hands, trick: [], leader, tricks: [0, 0, 0, 0], bids, broken: false, tricksPlayed: 0, bags: round.rules.bags }, leader, -1);
+      values[i] += worthTo(teamOf(seat), bids, before, round.rules);
     }
   }
-  values[0] -= NIL_MARGIN * BID_DEALS;
+  if (nil) values[0] -= NIL_MARGIN * BID_DEALS;
   let best = 0;
   for (let i = 1; i < choices.length; i++) if (values[i] > values[best]) best = i;
   return choices[best];
@@ -335,7 +346,7 @@ function hardPlay(round: SpadesRound, seat: number, before: SpadesScores, random
   const hands = new Int32Array(16);
   for (const c of round.hands[seat]) hands[seat * 4 + suitIndex(c)] |= 1 << rankOf(c);
   const bids = round.bids.map((b) => b ?? 1);
-  const spot: Spot = { hands, trick: round.trick.map((t) => idOf(t.card)), leader: round.leader, tricks: round.tricks, bids, broken: round.spadesBroken, tricksPlayed: round.tricksPlayed };
+  const spot: Spot = { hands, trick: round.trick.map((t) => idOf(t.card)), leader: round.leader, tricks: round.tricks, bids, broken: round.spadesBroken, tricksPlayed: round.tricksPlayed, bags: round.rules.bags };
   // Cards next to each other with none between still to come are the same play: one of them will do.
   const between = new Set([...known.unseen, ...spot.trick]);
   const choices: number[] = [];
@@ -352,7 +363,7 @@ function hardPlay(round: SpadesRound, seat: number, before: SpadesScores, random
     dealUnseen(known, hands, seat, random);
     for (let i = 0; i < choices.length; i++) {
       playOut(spot, seat, choices[i]);
-      values[i] += worthTo(teamOf(seat), bids, before);
+      values[i] += worthTo(teamOf(seat), bids, before, round.rules);
     }
   }
   let best = 0;

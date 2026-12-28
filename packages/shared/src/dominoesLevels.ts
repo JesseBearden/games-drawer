@@ -1,5 +1,6 @@
-import { DOMINOES_RULES, dominoesBotMove, endCount, fullSet, isDouble, place, cloneLayout, pipsOf, pointsFor, roundToFive, tileWeight, type DominoesRound, type Layout, type Move } from './dominoes';
+import { dominoesBotMove, endCount, fullSet, isDouble, place, cloneLayout, pipsOf, pointsFor, roundToFive, tileWeight, type DominoesRound, type Layout, type Move } from './dominoes';
 import type { ComputerLevel } from './levels';
+import { DOMINOES_USUAL, type DominoesRules } from './tableRules';
 
 /**
  * Dominoes' computers at each level (user, 2026-12-28). Medium is `dominoesBotMove` in dominoes.ts,
@@ -133,16 +134,16 @@ const ends = new Int8Array(4);
 
 /**
  * Plays `tile` on `slot` for `seat`, then the rest of the hand, everyone taking points when they
- * can and getting rid of heavy tiles. Leaves what each seat scored in `gain`, and gives the first
+ * can and getting rid of heavy tiles, and drawing or passing as the table plays it. Leaves what each seat scored in `gain`, and gives the first
  * seat to reach the target (or -1).
  */
-function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active: readonly number[], seat: number, tile: number, slot: number, scores: readonly number[], skill: Skill): number {
+function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active: readonly number[], seat: number, tile: number, slot: number, scores: readonly number[], skill: Skill, rules: Readonly<DominoesRules>): number {
   hands.set(dealt);
   gain.fill(0);
   ends.set(from.ends);
   let spinner = from.spinner;
   let empty = from.empty;
-  let left = pile.length;
+  let left = rules.draw ? pile.length : 0;
   let passes = 0;
   let turn = active.indexOf(seat);
   let t = tile;
@@ -193,9 +194,9 @@ function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active
       let pips = 0;
       for (const o of active) for (let m = hands[o]; m; m &= m - 1) pips += WEIGHT[31 - Math.clz32(m & -m)];
       gain[p] += roundToFive(pips);
-      return scores[p] + gain[p] >= DOMINOES_RULES.target ? p : -1;
+      return scores[p] + gain[p] >= rules.target ? p : -1;
     }
-    if (scores[p] + gain[p] >= DOMINOES_RULES.target) return p;
+    if (scores[p] + gain[p] >= rules.target) return p;
     t = -1;
     turn = (turn + 1) % active.length;
   }
@@ -212,7 +213,7 @@ function playOut(from: Board, dealt: Int32Array, pile: readonly number[], active
   }
   if (who < 0) return -1;
   gain[who] += roundToFive(all - low);
-  return scores[who] + gain[who] >= DOMINOES_RULES.target ? who : -1;
+  return scores[who] + gain[who] >= rules.target ? who : -1;
 }
 
 // ------------------------------------------------------------------ Hard, and Uncle Matt
@@ -234,8 +235,8 @@ interface Skill {
 const HARD: Skill = { deals: 8, game: false, weight: 1.5, double: 4, follow: 0 };
 const UNCLE: Skill = { deals: 100, game: true, weight: 0.4, double: 3, follow: 4 };
 
-/** Which pips each seat can't have: what the ends needed when it last had to draw or pass. */
-function cantHave(round: DominoesRound): boolean[][] {
+/** Which pips each seat can't have: what the ends needed when it last had to draw or pass. (Out here for the tests.) */
+export function dominoesCantHave(round: DominoesRound): boolean[][] {
   const out = round.hands.map(() => new Array<boolean>(7).fill(false));
   let drew = 0;
   for (const { seat, did, ends: at } of round.seen) {
@@ -263,14 +264,16 @@ function thinkMove(round: DominoesRound, seat: number, moves: Move[], scores: re
   const unseen = TILES.map((_, i) => i).filter((i) => !seen.has(i));
   const others = active.filter((s) => s !== seat);
   const sizes = others.map((s) => round.hands[s].length);
-  const out = cantHave(round);
+  const out = dominoesCantHave(round);
   const may = others.map((s) => TILES.map((_, i) => !(out[s][LOW[i]] || out[s][HIGH[i]])));
   const could = (i: number) => may.reduce((n, m) => n + (m[i] ? 1 : 0), 0);
   unseen.sort((a, b) => could(a) - could(b));
   const slots = moves.map((m) => slotOf(round.layout, m.arm));
   const tiles = moves.map((m) => INDEX.get(m.tile)!);
-  // How much each of the others matters: the nearer the target, the more.
-  const weights = others.map((s) => (skill.game ? Math.exp(scores[s] / 80) : 1));
+  // How much each of the others matters: the nearer the target, the more (sooner, in a shorter game).
+  const { rules } = round;
+  const near = (80 * rules.target) / DOMINOES_USUAL.target;
+  const weights = others.map((s) => (skill.game ? Math.exp(scores[s] / near) : 1));
   const total = weights.reduce((a, b) => a + b, 0);
   const values = new Array<number>(moves.length).fill(0);
   const dealt = new Int32Array(4);
@@ -279,7 +282,7 @@ function thinkMove(round: DominoesRound, seat: number, moves: Move[], scores: re
   for (let n = 0; n < skill.deals; n++) {
     deal(unseen, others, sizes, may, dealt, pile, random);
     for (let i = 0; i < moves.length; i++) {
-      const won = playOut(board, dealt, pile, active, seat, tiles[i], slots[i], scores, skill);
+      const won = playOut(board, dealt, pile, active, seat, tiles[i], slots[i], scores, skill, rules);
       let v = gain[seat];
       for (let k = 0; k < others.length; k++) v -= (gain[others[k]] * weights[k]) / total;
       if (skill.game && won >= 0) v += won === seat ? 100 : -60;

@@ -1,6 +1,7 @@
 import { bitCount, bottom, cardOf, dealUnseen, H, idOf, S, suitIndex, top, whatItSaw, type Unseen } from './cardBits';
 import { botPass, botPlay, cardPoints, passTarget, QUEEN_OF_SPADES, rankOf, suitOf, TWO_OF_CLUBS, trickWinner, type Card, type HeartsRound } from './hearts';
 import type { ComputerLevel } from './levels';
+import type { HeartsRules } from './tableRules';
 
 /**
  * Hearts' computers at each level (user, 2026-12-28). Medium is `botPass` and `botPlay` in
@@ -242,17 +243,18 @@ function shoot(p: number, led: number, best: number, played: number, broken: boo
 /**
  * How well a hand ended for `seat`, from `pts` and the scores before it: its own points against
  * the others', the ones doing best counting most (hold back the leader); and once someone reaches
- * 100, whether it won.
+ * the end (100, or what the table chose), whether it won.
  */
-function worthTo(seat: number, scores: readonly number[], weights: readonly number[]): number {
+function worthTo(seat: number, scores: readonly number[], weights: readonly number[], rules: Readonly<HeartsRules>): number {
   let moon = -1;
   for (let i = 0; i < 4; i++) if (pts[i] === 26) moon = i;
   let most = 0;
   let least = Infinity;
   let mine = 0;
   let value = 0;
+  const own = rules.moon === 'self';
   for (let i = 0; i < 4; i++) {
-    const got = moon < 0 ? pts[i] : i === moon ? 0 : 26;
+    const got = moon < 0 ? pts[i] : own ? (i === moon ? -26 : 0) : i === moon ? 0 : 26;
     const after = scores[i] + got;
     if (after > most) most = after;
     if (i === seat) (mine = after), (value -= got);
@@ -261,13 +263,13 @@ function worthTo(seat: number, scores: readonly number[], weights: readonly numb
       value += got * weights[i];
     }
   }
-  if (most >= 100) value += mine < least ? 40 : mine === least ? 15 : -25;
+  if (most >= rules.target) value += mine < least ? 40 : mine === least ? 15 : -25;
   return value;
 }
 
-/** How much each of the others matters: the lower their score, the more. */
-function rivals(seat: number, scores: readonly number[]): number[] {
-  const w = scores.map((s, i) => (i === seat ? 0 : Math.exp(-s / 25)));
+/** How much each of the others matters: the lower their score, the more (sooner, in a shorter game). */
+function rivals(seat: number, scores: readonly number[], rules: Readonly<HeartsRules>): number[] {
+  const w = scores.map((s, i) => (i === seat ? 0 : Math.exp(-s / (rules.target / 4))));
   const sum = w.reduce((a, b) => a + b, 0);
   return w.map((x) => x / sum);
 }
@@ -326,7 +328,7 @@ function hardPlay(round: HeartsRound, seat: number, scores: readonly number[], r
     else choices.push(ids[i]);
   }
   if (choices.length === 1) return cardOf(choices[0]);
-  const weights = rivals(seat, scores);
+  const weights = rivals(seat, scores, round.rules);
   // Going for the moon is only worth thinking about while nobody else has a point.
   const mayShoot = points.every((p, i) => i === seat || p === 0);
   const runner = moonRunner(points, seat);
@@ -337,11 +339,11 @@ function hardPlay(round: HeartsRound, seat: number, scores: readonly number[], r
     for (let i = 0; i < choices.length; i++) {
       // (Someone who looks to be after the moon plays for it in half the deals.)
       playOut(spot, seat, choices[i], n & 1 ? runner : -1, runner >= 0);
-      plain[i] += worthTo(seat, scores, weights);
+      plain[i] += worthTo(seat, scores, weights, round.rules);
       if (mayShoot) {
         // (They'll often see it coming, as they should.)
         playOut(spot, seat, choices[i], seat, n % GUARDED[1] < GUARDED[0]);
-        moon[i] += worthTo(seat, scores, weights);
+        moon[i] += worthTo(seat, scores, weights, round.rules);
       }
     }
   }
@@ -372,7 +374,7 @@ function hardPass(round: HeartsRound, seat: number, scores: readonly number[], r
   const sets: Card[][] = [];
   for (let a = 0; a < PASS_CARDS; a++) for (let b = a + 1; b < PASS_CARDS; b++) for (let c = b + 1; c < PASS_CARDS; c++) sets.push([likely[a], likely[b], likely[c]]);
   const known = whatItKnows(round, seat);
-  const weights = rivals(seat, scores);
+  const weights = rivals(seat, scores, round.rules);
   const to = passTarget(seat, round.passDir);
   const from = [0, 1, 2, 3].find((s) => passTarget(s, round.passDir) === seat)!;
   const plain = new Array<number>(sets.length).fill(0);
@@ -392,9 +394,9 @@ function hardPass(round: HeartsRound, seat: number, scores: readonly number[], r
       const leader = [0, 1, 2, 3].find((s) => hands[s * 4] & 1)!;
       const spot: Spot = { hands, trick: [], leader, points: [0, 0, 0, 0], heartsBroken: false, queenGone: false, tricksPlayed: 0 };
       playOut(spot, leader, idOf(TWO_OF_CLUBS), -1, false);
-      plain[i] += worthTo(seat, scores, weights);
+      plain[i] += worthTo(seat, scores, weights, round.rules);
       playOut(spot, leader, idOf(TWO_OF_CLUBS), seat, n % GUARDED[1] < GUARDED[0]);
-      moon[i] += worthTo(seat, scores, weights);
+      moon[i] += worthTo(seat, scores, weights, round.rules);
     }
     dealt.fill(0);
   }

@@ -7,11 +7,12 @@ import {
   SpadesRound,
   spadesTrickWinner,
   spadesWinners,
-  SPADES_TARGET,
+  SPADES_USUAL,
   teamOf,
   tricksTowardBid,
   type ComputerLevel,
   type GameInput,
+  type SpadesRules,
   type SpadesView,
   type TeamHandResult,
 } from '@tank/shared';
@@ -53,10 +54,11 @@ export class SpadesGame implements ServerGame {
   private botAt = 0;
   private dice = { int: (min: number, max: number) => min + this.host.randomInt(max - min + 1) };
 
-  /** `level`: how good the computers are, the ones covering for someone included. */
+  /** `level`: how good the computers are, the ones covering for someone included. `rules`: the table's (tableRules.ts). */
   constructor(
     private host: GameHost,
     readonly level: ComputerLevel = 'medium',
+    readonly rules: Readonly<SpadesRules> = SPADES_USUAL,
   ) {
     const used = new Set(host.members().map((m) => m.name.toLowerCase()));
     const colors = new Set(host.members().map((m) => m.color));
@@ -170,6 +172,7 @@ export class SpadesGame implements ServerGame {
     this.round = new SpadesRound(
       deal((n) => this.host.randomInt(n)),
       dealer,
+      this.rules,
     );
     this.phase = 'bidding';
     this.result = null;
@@ -199,6 +202,7 @@ export class SpadesGame implements ServerGame {
       r.bids.map((b) => b ?? 0),
       r.tricks,
       this.bags,
+      this.rules,
     );
     this.result = result;
     for (const t of [0, 1]) {
@@ -208,7 +212,7 @@ export class SpadesGame implements ServerGame {
     this.history.push([...this.scores]);
     for (const t of result) for (const n of t.nils) if (n.made) this.host.systemChat(`${this.nameOf(n.seat)} made nil!`);
     this.host.log('spades_hand', { hand: this.handNumber, bids: r.bids, tricks: r.tricks, scores: this.scores });
-    const winners = spadesWinners(this.scores);
+    const winners = spadesWinners(this.scores, this.rules);
     if (winners) {
       this.winners = winners;
       this.phase = 'gameOver';
@@ -328,7 +332,8 @@ export class SpadesGame implements ServerGame {
       history: this.history.map((h) => [...h]),
       result: this.result,
       winners: [...this.winners],
-      target: SPADES_TARGET,
+      target: this.rules.target,
+      rules: this.rules,
     };
   }
 

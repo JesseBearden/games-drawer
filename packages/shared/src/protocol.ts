@@ -20,8 +20,9 @@ import { isChatFilterMode, type ChatFilterMode } from './chatModes';
 import { isGameId, type GameId } from './games';
 import { isComputerLevel, type ComputerLevel } from './levels';
 import { isBrowserProblem, isProblemWhere, type BrowserProblem } from './problems';
+import { isRule, isRuledGame, parseTableRules, type RuledGame, type RuleValue, type TableRules } from './tableRules';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Private room codes: consonants only (they never spell words), this many letters. */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -83,12 +84,14 @@ export const isDeviceKind = (v: unknown): v is DeviceKind => (DEVICE_KINDS as re
 /**
  * A game page's choices, as they were when Start (or Play <game> with everyone) was pressed: how
  * many play (games in CHOOSE_PLAYERS), how good the computers are (`level`, games in LEVEL_GAMES),
+ * the rules under Additional Rules (`rules`, tableRules.ts: the ones left out are the usual),
  * Mahjong's type, River Game's minutes, Spider's suits, the solitaire games' optional rules
  * (`sol`), Jigsaw's puzzle. Each is left out when the game doesn't have it.
  */
 export interface GameChoices {
   players?: number;
   level?: ComputerLevel;
+  rules?: TableRules;
   mahjong?: MjRules;
   river?: number;
   spider?: number;
@@ -140,9 +143,9 @@ export type SpadesInput = { t: 'bid'; bid: number } | { t: 'play'; card: string 
 
 /**
  * Input for Dominoes: put a tile on a line, draw from the boneyard, say you're ready for the
- * next hand, or deal a new game.
+ * next hand, or deal a new game. `dm-pass`: pass, where the table taps Pass itself (tableRules.ts).
  */
-export type DominoesInput = { t: 'place'; tile: string; arm: string } | { t: 'draw' } | { t: 'ready' } | { t: 'again' };
+export type DominoesInput = { t: 'place'; tile: string; arm: string } | { t: 'draw' } | { t: 'dm-pass' } | { t: 'ready' } | { t: 'again' };
 
 /**
  * Input for Three Thirteen: take the top of the pile or the discards, throw a card away (which
@@ -265,6 +268,8 @@ export type ClientMessage =
   | { t: 'players'; n: number }
   /** At the table: how good the computers are, for games that have them (levels.ts). */
   | { t: 'level'; level: ComputerLevel }
+  /** At the table: one of the picked game's rules under Additional Rules (tableRules.ts). */
+  | { t: 'rule'; game: RuledGame; rule: string; value: RuleValue }
   /** At the table, for Mahjong: play with points or not, and (with points) one round or all four. */
   | { t: 'mj-rules'; points: boolean; full: boolean; learning?: boolean }
   /** At the table, for River Game: how long a timed round lasts (2, 3 or 5 minutes). */
@@ -545,6 +550,8 @@ export interface TableSetup {
   players: number;
   /** How good the computers are (only while a game that has them is picked: levels.ts). */
   level?: ComputerLevel;
+  /** Its rules under Additional Rules (only while a game that has some is picked: tableRules.ts). */
+  rules?: TableRules;
   /** Mahjong's choices: points or not, and with points, one round or a full game. */
   mahjong: MjRules;
   /** River Game's round length (only while River Game is picked). */
@@ -856,6 +863,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 4 ? { t: 'players', n: o.n as number } : null;
     case 'level':
       return isComputerLevel(o.level) ? { t: 'level', level: o.level } : null;
+    case 'rule':
+      if (!isGameId(o.game) || !isRuledGame(o.game) || !isRule(o.game, o.rule, o.value)) return null;
+      return { t: 'rule', game: o.game, rule: o.rule as string, value: o.value as RuleValue };
     case 'mj-rules':
       if (typeof o.points !== 'boolean' || typeof o.full !== 'boolean' || (o.learning !== undefined && typeof o.learning !== 'boolean')) return null;
       return { t: 'mj-rules', points: o.points, full: o.full, learning: o.learning === true };
@@ -926,6 +936,11 @@ export function parseGameChoices(v: unknown): GameChoices | null {
   if (o.level !== undefined) {
     if (!isComputerLevel(o.level)) return null;
     c.level = o.level;
+  }
+  if (o.rules !== undefined) {
+    const rules = parseTableRules(o.rules);
+    if (!rules) return null;
+    c.rules = rules;
   }
   if (o.mahjong !== undefined) {
     const m = o.mahjong as Record<string, unknown> | null;
@@ -1007,6 +1022,8 @@ export function parseGameInput(v: unknown): GameInput | null {
       return isTileId(o.tile) && typeof o.arm === 'string' && /^[ewns][+-]?$/.test(o.arm) ? { t: 'place', tile: o.tile, arm: o.arm } : null;
     case 'draw':
       return { t: 'draw' };
+    case 'dm-pass':
+      return { t: 'dm-pass' };
     case 'ready':
       return { t: 'ready' };
     case 'tt-draw':

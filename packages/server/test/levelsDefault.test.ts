@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { Rng, type GameServerMessage, type MjRules } from '@tank/shared';
+import { COMPUTER_LEVELS, Rng, rulesFor, type ComputerLevel, type GameServerMessage, type MjRules, type RuledGame, type RulesOf } from '@tank/shared';
 import { DominoesGame } from '../src/games/dominoes';
 import { HeartsGame } from '../src/games/hearts';
 import { MahjongGame } from '../src/games/mahjong';
@@ -118,4 +118,56 @@ describe('the default level plays as the computers did before there was a choice
       expect(play()).toBe(BEFORE[name]);
     });
   }
+});
+
+/**
+ * The same for the rules under Additional Rules (user, 2026-12-28): the usual ones, which every
+ * table starts with, are how each game played before there was a choice, at every level. These
+ * prints were taken at 979ce83, the last commit before the rules.
+ */
+const BEFORE_RULES: Record<string, string> = {
+  'hearts, easy': '601 e3b9626843d27eac68217b37',
+  'spades, easy': '902 d73538b6d090f5649b0ca116',
+  'dominoes, 4 play, easy': '120 ba0681c7a375fe8acca2fc4d',
+  'dominoes, 3 play, easy': '170 33574c07404a66c274d7a8f9',
+  'three thirteen, 3 play, easy': '341 105417216239424a88b89199',
+  'hearts, medium': '868 4a3174fb2d5b8ff52396f72f',
+  'spades, medium': '907 dc7f2a03b09ab049752c65c2',
+  'dominoes, 4 play, medium': '128 017435fb24795f10c96bc8d7',
+  'dominoes, 3 play, medium': '176 fbfd61dd57eb6674a0f5e759',
+  'three thirteen, 3 play, medium': '213 9f3d98fb75231bb713742aed',
+  'hearts, hard': '801 09eaaf9b26b8d5ccbc456794',
+  'spades, hard': '770 8470fb557ccb294cf6143f1e',
+  'dominoes, 4 play, hard': '222 a743b90b61a07a2cd559c089',
+  'dominoes, 3 play, hard': '190 07b9f6258bb14176ac92f636',
+  'three thirteen, 3 play, hard': '261 1c9acca4e6e510519565d7e4',
+  'Uncle Matt': '137 f2699d1be4afd8dac5e7bdd6',
+};
+
+const levelled = (level: ComputerLevel): Record<string, () => string> => ({
+  hearts: () => hearts(3, (h) => new HeartsGame(h, level, ...usual('hearts'))),
+  spades: () => spades(3, (h) => new SpadesGame(h, level, ...usual('spades'))),
+  'dominoes, 4 play': () => dominoes(3, 4, (h) => new DominoesGame(h, seated(4), level, ...usual('dominoes'))),
+  'dominoes, 3 play': () => dominoes(4, 3, (h) => new DominoesGame(h, seated(3), level, ...usual('dominoes'))),
+  'three thirteen, 3 play': () => threeThirteen(3, 3, (h) => new ThreeThirteenGame(h, seated(3), level, ...usual('threethirteen'))),
+});
+const seated = (players: number) => ({ players, seats: [null, null, null, null] });
+/** What a table that has changed nothing gives the game. */
+const usual = <G extends RuledGame>(game: G): [RulesOf[G]] => [rulesFor(game, {})];
+
+describe('the usual rules play as each game did before there was a choice', () => {
+  for (const level of COMPUTER_LEVELS) {
+    for (const [name, play] of Object.entries(levelled(level))) {
+      it(`${name}, ${level}`, () => expect(play()).toBe(BEFORE_RULES[`${name}, ${level}`]), 60_000);
+    }
+  }
+
+  it('Uncle Matt too', () => {
+    const matt = (h: GameHost) => {
+      const g = new DominoesGame(h, seated(2), 'hard', ...usual('dominoes'));
+      g.uncleMatt = g.active[0];
+      return g;
+    };
+    expect(dominoes(5, 2, matt)).toBe(BEFORE_RULES['Uncle Matt']);
+  }, 60_000);
 });
