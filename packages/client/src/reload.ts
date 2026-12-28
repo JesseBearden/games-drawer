@@ -1,3 +1,5 @@
+import { slotOfCode, type Slot } from '@tank/shared';
+
 /** The site gets this long to answer before we decide it can't be reached. */
 const ANSWER_WAIT_MS = 5000;
 
@@ -31,6 +33,48 @@ export function reloadForUpdate(): boolean {
   } catch {
     return false;
   }
+  location.reload();
+  return true;
+}
+
+/** What this page's address asked for as it loaded: noted now, as main.ts (showRoute) tidies it right after. */
+const LOADED_WITH = (() => {
+  try {
+    return location.search;
+  } catch {
+    return '';
+  }
+})();
+
+/**
+ * This page's address, asked for from the box a table is on; null if the page came from there and
+ * going again can't help. `?page=` is only for the web server (deploy/fleetMap.ts): an old page
+ * opened with `?slot=` would open its next tables there too (net.ts PAGE_SLOT), where a box that's
+ * finishing up says no every time. A box from before 2026-12-28 doesn't know `?page=`, and it's the
+ * front door for part of the first update after that: refused once more, the page tries `?slot=`,
+ * which every box knows. The address alone says what's been tried, so it can't go round and round
+ * (even with storage off), and any number of reloads each get back.
+ */
+export function boxPage(slot: Slot, path: string, search: string, loadedWith: string): string | null {
+  const tried = new URLSearchParams(loadedWith);
+  if (tried.get('slot') === slot) return null;
+  const q = new URLSearchParams(search);
+  q.delete('page');
+  q.delete('slot');
+  q.set(tried.get('page') === slot ? 'slot' : 'page', slot);
+  return `${path}?${q}`;
+}
+
+/**
+ * This page is from after an update, and the table is still going on the box from before it, which
+ * can't talk to it. Load it again from that box, which has the page its tables talk to (Claude's
+ * call, 2026-12-28: a page always came from the newest box, so a reload lost your table). The same
+ * step of the browser's history, so Back is as it was. False if that has been tried.
+ */
+export function loadFromBox(code: string): boolean {
+  const to = boxPage(slotOfCode(code), location.pathname, location.search, LOADED_WITH);
+  if (!to) return false;
+  history.replaceState(history.state, '', to);
   location.reload();
   return true;
 }

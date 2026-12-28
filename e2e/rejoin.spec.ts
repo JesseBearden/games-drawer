@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
+import { PROTOCOL_VERSION, slotOfCode } from '../packages/shared/src/protocol';
 import { expect, newPlayer, test } from './fixtures';
 import { at, createTable, joinByInvite, notNow, openPage, pickGame, ready, start, tableCode, tapBar, toLobby, watchErrors } from './helpers';
 import { gameWith, openGame, saved } from './solGames';
@@ -71,6 +71,29 @@ test('close the tab, open the home page, and the button comes without moving any
   expect(await hand(tab)).toEqual(mine);
   await expect(tab.locator('#reconnect')).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('an update left your table on its old box: a reload gets that box’s page, and you’re back in your game', async ({ page }) => {
+  await openPage(page, 'hearts');
+  await start(page, 'hearts');
+  await expect(page.locator('#hearts-view .ct-hand .card[data-card]')).toHaveCount(13);
+  const mine = await hand(page);
+  const { code } = JSON.parse((await remembered(page))!) as { code: string };
+  const loads: string[] = [];
+  page.on('request', (r) => {
+    if (r.isNavigationRequest()) loads.push(r.url().replace(/^https?:\/\/[^/]+/, ''));
+  });
+  // The old box refuses the newest page, which a plain load gets; the page from the box itself gets in.
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    if (loads[loads.length - 1].includes('page=')) ws.connectToServer();
+    else ws.onMessage(() => ws.send(JSON.stringify({ t: 'error', code: 'version', message: 'The game was updated. Please reload.' })));
+  });
+  await page.reload();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'hearts');
+  await expect.poll(() => hand(page)).toEqual(mine);
+  await expect(page.locator('#reconnect')).toBeHidden();
+  expect(loads).toEqual(['/hearts', `/hearts?page=${slotOfCode(code)}`]);
+  expect(new URL(page.url()).search).toBe('');
 });
 
 test('Solitaire is saved: the tab closed and its table gone, it’s the same deal, moves to take back and all', async ({ page }) => {

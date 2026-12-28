@@ -25,6 +25,11 @@ players ──HTTPS──▶ the front door (below) ──▶ any box ──▶ 
 - **A table lives on one box** (in that server's memory), and **its code says which**: every box
   has a slot letter (a–d), and room codes are made so they map to their box's letter
   (`slotOfCode` in the shared protocol). The page adds `?slot=` to its requests for a table.
+- **A page a table can't talk to loads itself again from the table's box.** Pages come from the
+  box taking new tables. After an update that changes the messages (`PROTOCOL_VERSION`), someone who
+  reloads at a table still on an old box, or joins it by link, gets the newest page, which that
+  table refuses. The page then asks for `?page=<slot>`, gets that box's own page, and goes straight
+  in ([reload.ts](../packages/client/src/reload.ts)).
 - **Every box can answer any request.** Caddy on each box sends a table's requests to that
   table's box over the private network, staging to the newest box, and new tables wherever the
   fleet map says ([fleetMap.ts](fleetMap.ts)). So the front door can point at any one box, and

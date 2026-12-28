@@ -7,7 +7,9 @@
  * box's slot, sent as ?slot=) is passed to that box over the private network, and new tables
  * go wherever the map says. So the front door (CloudFront, or the domain's DNS while CloudFront
  * isn't available) can point at any one box, and moving it to a new box never cuts off a game
- * on an old one.
+ * on an old one. A page can be asked for from one box too (?page=): after an update a table on an
+ * old box may not understand the newest page, which then loads itself again from there
+ * (packages/client/src/reload.ts).
  */
 import { SLOTS, type Slot } from '@tank/shared';
 
@@ -100,10 +102,10 @@ export function routesSnippet(map: FleetMap, self: Slot, domain: string): string
   lines.push(`@www host www.${domain}`, 'handle @www {', `\tredir https://${domain}{uri} permanent`, '}', '');
   lines.push('# Passed on by another box: always served here.', `@hop header ${HOP_HEADER} 1`, 'handle @hop {', ...indent(proxyTo(self, map, self)), '}', '');
   if (map.staging) lines.push('# Staging is the newest box.', `@staging host staging.${domain}`, 'handle @staging {', ...indent(proxyTo(map.staging, map, self)), '}', '');
-  lines.push("# A table's own box (its code says which; the page adds ?slot=).");
+  lines.push("# A table's own box (its code says which; the page adds ?slot=, or ?page= to load itself from there).");
   for (const slot of SLOTS) {
     if (!map.boxes[slot]) continue;
-    lines.push(`@slot_${slot} query slot=${slot}`, `handle @slot_${slot} {`, ...indent(proxyTo(slot, map, self)), '}');
+    for (const name of ['slot', 'page']) lines.push(`@${name}_${slot} query ${name}=${slot}`, `handle @${name}_${slot} {`, ...indent(proxyTo(slot, map, self)), '}');
   }
   lines.push('', '# Everything else: new tables and page loads.', 'handle {', ...indent(proxyNewTables(map, self)), '}', '');
   return lines.join('\n');

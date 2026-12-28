@@ -37,7 +37,7 @@ import { onStaging } from './staging';
 import type { Device } from './views';
 import { Sfx } from './audio';
 import { Gamepads, moveFocus, watchPadMode } from './gamepad';
-import { reloadForUpdate, reloadIfSiteAnswers } from './reload';
+import { loadFromBox, reloadForUpdate, reloadIfSiteAnswers } from './reload';
 import { forgetTable, noteTable, Rejoin } from './rejoin';
 import { newestSaved, openInATab, tabGame } from './solSaved';
 import { readActive, resumesTable, type Active, type AsItWas } from './resume';
@@ -151,6 +151,9 @@ function showRoute(offer = true) {
   else if (shown === 'faq') document.title = 'FAQ · Games Drawer';
   else if (route.kind === 'join') {
     document.title = 'Join a table · Games Drawer';
+    // (An invite link this page loaded again from its table's own box: reload.ts.)
+    const link = `${location.pathname}${route.token ? `?i=${route.token}` : ''}`;
+    if (/[?&](page|slot)=/.test(location.search)) history.replaceState(history.state, '', link);
     void loadJoin(route);
   }
 }
@@ -901,10 +904,18 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
         // it: the page reloads once it's over (soloOver).
         const soloAlone = !!app?.playsHere && app.alone() && (thisNet === net || !!opts.quiet);
         if (err.code === 'version' && soloAlone) updateWaits = true;
-        else if (err.code === 'version' && reloadForUpdate()) return;
+        const at: RoomRequest = table ?? room;
+        if (err.code === 'version' && !soloAlone) {
+          // The table goes on where it is: this page loads again from there, and goes back in (or
+          // in, if you were just joining: that page takes it for your table).
+          if (at.kind === 'private' && loadFromBox(at.code)) {
+            if (!table) setActive({ room: at, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople });
+            return;
+          }
+          if (at.kind !== 'private' && reloadForUpdate()) return;
+        }
         const why = inTableWords(err.message);
         const closed = err.code === 'not-found' || err.code === 'room-closed';
-        const at: RoomRequest = table ?? room;
         if (closed && at.kind === 'private') forgetTable(at.code);
         if (thisNet !== net) {
           // Never got in.

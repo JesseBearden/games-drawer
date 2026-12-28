@@ -299,6 +299,21 @@ describe('routes from the fleet map', () => {
     }
   });
 
+  it('a page asked for from a table’s own box comes from there, and one that has gone falls through to the newest', () => {
+    for (const self of ['a', 'b'] as const) {
+      const r = routesSnippet(two, self, 'games.example');
+      for (const slot of ['a', 'b'] as const) {
+        const [byPage, bySlot] = ['page', 'slot'].map((name) => new RegExp(`@${name}_${slot} query ${name}=${slot}\\nhandle @${name}_${slot} (\\{[\\s\\S]*?\\n\\})`).exec(r)?.[1]);
+        expect(byPage).toBeTruthy();
+        expect(byPage).toBe(bySlot);
+      }
+      // (Before the rest, and after the rule that keeps a passed-on request where it is.)
+      expect(r.indexOf('handle @page_a')).toBeLessThan(r.indexOf('handle {'));
+      expect(r.indexOf('handle @hop')).toBeLessThan(r.indexOf('handle @page_a'));
+      expect(r).not.toContain('page=c');
+    }
+  });
+
   it('on a retiring box: its own tables still here, everything new goes to the current box', () => {
     const r = routesSnippet(two, 'a', 'games.example');
     expect(r).toMatch(/handle @slot_a \{\n\treverse_proxy 127\.0\.0\.1:8801/);
