@@ -99,6 +99,11 @@ export const pile = (page: Page) => page.locator('#solitaire-view .sol-card[data
 export async function losable(page: Page) {
   let off: 'silent' | 'closed' | null = null;
   const live = new Set<{ close(): unknown }>();
+  // What's still on its way to the page, and when that last changed.
+  const coming = new Set<unknown>();
+  let changed = Date.now();
+  page.on('request', (r) => (coming.add(r), (changed = Date.now())));
+  for (const done of ['requestfinished', 'requestfailed'] as const) page.on(done as 'requestfinished', (r) => (coming.delete(r), (changed = Date.now())));
   await page.routeWebSocket(/\/ws/, (ws) => {
     if (off) return void ws.close();
     const server = ws.connectToServer();
@@ -115,6 +120,14 @@ export async function losable(page: Page) {
     });
   });
   return {
+    /**
+     * Everything the page asked for has come, the pictures it keeps for playing with no service
+     * too. (Playwright's own 'networkidle' has been and gone by the time a game opens from the
+     * home page, so it waits for nothing: on a slow computer the signal went while they were coming.)
+     */
+    async loaded() {
+      await expect.poll(() => coming.size === 0 && Date.now() - changed > 700, { message: 'everything has loaded', timeout: 30_000 }).toBe(true);
+    },
     async cut(how: 'silent' | 'closed' = 'silent') {
       off = how;
       await page.context().setOffline(true);

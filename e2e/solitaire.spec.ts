@@ -639,7 +639,7 @@ test('no service: play, take back, deal again and start another game, with nothi
   await page.locator('.lobby-games [data-game="klondike"]').click();
   await start(page, 'klondike');
   await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
-  await page.waitForLoadState('networkidle');
+  await signal.loaded();
   await signal.cut();
   const overlay = page.locator('#reconnect');
   const dealt = await faceUp(page);
