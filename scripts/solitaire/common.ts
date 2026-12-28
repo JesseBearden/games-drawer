@@ -7,7 +7,7 @@ import { solCanMove, solDeal, solDraw, solMove, solPicked, solToFoundation, solW
  * through the pile (user, 2026-12-15: optional rules), as a deal winnable with no limit may not be
  * with one; Solitaire's for each draw too. With no limit, Solitaire turning one deals from
  * `klondike` (proved turning three: turning one can do all that can, so those win too), and Pyramid
- * from `pyramid` (proved three times through) for the same reason (packages/server's winnableSeeds).
+ * from `pyramid` (proved three times through) for the same reason (packages/client's winnableSeeds).
  */
 export const DEAL_KEYS = ['klondike', 'spider1', 'spider2', 'spider4', 'freecell', 'pyramid', 'klondike-d1-t1', 'klondike-d1-t3', 'klondike-d3-t1', 'klondike-d3-t3', 'pyramid-t1'] as const;
 export type DealKey = (typeof DEAL_KEYS)[number];

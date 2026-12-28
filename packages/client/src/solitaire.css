@@ -268,6 +268,32 @@
   width: 100%;
   height: 100%;
 }
+/* Out of touch with them (the game goes on): crossed-out signal on a chip at the end, their tags faded. */
+#game .sol-lost {
+  flex: none;
+  margin: 0;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--corner-m);
+  --fc: var(--paper);
+  background: var(--paper) var(--paper-img) 0 0 / var(--paper-size);
+  box-shadow: var(--lift-1);
+  color: var(--ink);
+  font: 400 var(--type-note) / 1.1 var(--font);
+}
+#game .sol-watching ~ .sol-lost {
+  height: 100%;
+}
+#game .sol-lost svg {
+  flex: none;
+  width: 20px;
+  height: 16px;
+}
+#game .is-lost .sol-who {
+  opacity: 0.6;
+}
 /* Watching someone: who, and the way back. */
 #game .sol-strip.is-watching {
   justify-content: space-between;

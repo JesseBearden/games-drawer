@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_TABLE_MS, GAMES, Rng, SOL_KEEP_LEFT_MS, type GameId, type ServerMessage } from '@tank/shared';
+import { EMPTY_TABLE_MS, GAMES, isSolVariant, Rng, SOL_KEEP_LEFT_MS, solNewGame, solShownOf, type GameId, type ServerMessage } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { RoomManager } from '../src/manager';
@@ -9,7 +9,8 @@ import { readSettings } from '../src/settings';
 /**
  * Coming back to a table after a phone dies or a tab closes (user, 2026-12-28): once everyone has
  * left, a table waits 5 minutes, or 10 for the solitaire games, and whoever comes back on the same
- * device gets their own seat, hand or deal, in every game.
+ * device gets their own seat or hand, in every game. (A solitaire game is on their own device: what
+ * the table keeps is how it last looked, for anyone watching.)
  */
 
 class FakeConn implements Conn {
@@ -91,12 +92,20 @@ function placeOf(room: Room, session: string): unknown {
     case 'spider':
     case 'freecell':
     case 'pyramid':
-      return g.deals.get(session).board;
+      return { playing: g.games.has(session), shown: g.games.get(session) };
     default:
       return { seat, round: g.round };
   }
 }
 const now = (x: unknown) => JSON.stringify(x);
+
+/** Someone's page says how their solitaire game looks (nothing in any other game). */
+function showDeal(room: Room, session: string, seed = 3) {
+  const game = room.game!.id;
+  if (!isSolVariant(game)) return;
+  const g = solNewGame(game, 4, { draw: 1, trips: 0, undo: true }, { seed, swap: 0, id: seed, back: 1, n: 1 });
+  room.handle(session, { t: 'g', m: { t: 'sol-show', view: solShownOf(g) } });
+}
 
 describe('a table waits for people to come back', () => {
   it('five minutes, or ten for the solitaire games', () => {
@@ -123,6 +132,7 @@ describe('a table waits for people to come back', () => {
     const g = room.game as unknown as Record<string, any>;
     if (game === 'tanks') g.world.tanks.get(g.seats.get('tab-1')).kills = 3;
     if (game === 'river') g.scores.get(g.boats.get('tab-1')).score = 12;
+    showDeal(room, 'tab-1');
     drop(room, 'tab-1');
     const left = now(placeOf(room, 'tab-1'));
     pass(stays(game) - 10_000);
@@ -139,6 +149,7 @@ describe('a table waits for people to come back', () => {
     const { pass, open, come, drop } = setup();
     const { room } = open('tab-1', 'my-phone', game);
     pass(5000);
+    showDeal(room, 'tab-1');
     drop(room, 'tab-1');
     const left = now(placeOf(room, 'tab-1'));
     pass(stays(game) - 10_000);
@@ -152,6 +163,7 @@ describe('a table waits for people to come back', () => {
       const { room } = open('liz-1', 'liz-phone', game, {}, false);
       expect(come(room.code, 'mia-1', 'mia-phone', 'Mia', false).ok).toBe(true);
       pass(2000);
+      showDeal(room, 'mia-1');
       drop(room, 'mia-1');
       drop(room, 'liz-1');
       const mias = now(placeOf(room, 'mia-1'));
@@ -178,10 +190,11 @@ describe('a table waits for people to come back', () => {
     expect(now(placeOf(room, 'me'))).toBe(left);
   });
 
-  it('while friends play on, a solitaire deal waits for someone whose tab closed as long as they need', () => {
+  it('while friends play on, a solitaire player whose tab closed has their place as long as they need', () => {
     const { pass, open, come, drop } = setup();
     const { room } = open('liz-1', 'liz-phone', 'klondike', {}, false);
     come(room.code, 'mia-1', 'mia-phone', 'Mia', false);
+    showDeal(room, 'mia-1');
     drop(room, 'mia-1');
     const mias = now(placeOf(room, 'mia-1'));
     pass(9 * MIN);

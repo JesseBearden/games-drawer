@@ -1,6 +1,7 @@
 import './solitaire.css';
 import {
   freecellSteps,
+  isSolSuitCount,
   PYRAMID_CARDS,
   pyramidFree,
   pyramidSpot,
@@ -9,7 +10,11 @@ import {
   solBoardOf,
   solCanMove,
   solMove,
+  solRulesFor,
+  solShownOf,
   solTurnsLeft,
+  type GameChoices,
+  type GameInput,
   type GameServerMessage,
   type MemberInfo,
   type SolBoard,
@@ -24,15 +29,32 @@ import { fitNameLines } from './fitName';
 import { personFelt } from './felts';
 import { GAME_RULES } from './gameRules';
 import { AWAY_SVG, escapeHtml } from './html';
+import { OUT_OF_TOUCH } from './net';
 import { cardFaceSvg, phoneFaceSvg, type Rank, type Suit } from './paperArt';
+import { artUrl, backArt, faceArt, keepArt, keepBacks, keepFelts, withArt } from './solArt';
+import { SolPlayer, type SolDealt, type SolDid } from './solPlayer';
+import { holdOpen, solSaveKey } from './solSaved';
 import type { ShellApi, View } from './views';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** How far a press has to move (on screen) before it's a drag rather than a tap. */
 const DRAG_PX = 8;
-/** A move sent and not yet shown back: after this long, put the cards back where the page last knew them. */
-const ECHO_MS = 1500;
+/** A game that plays its last cards home by itself puts one there this often. */
+const FINISH_MS = 100;
+/** Deal again pressed twice by mistake deals once. */
+const DEAL_GAP_MS = 600;
+/** With friends here, the table is told how your game looks at most this often (the server passes it on to anyone watching). */
+const TELL_MS = 200;
+/** Asked to watch someone, and their game hasn't come. */
+const WATCH_WAIT_MS = 2500;
+
+/**
+ * Deals and wins the table hasn't been told of yet, as there was no reaching it: told once there
+ * is, the latest few. Kept while this page is open, whichever solitaire game is on the screen.
+ */
+const untoldTallies: GameInput[] = [];
+const TALLIES_MOST = 20;
 
 /**
  * FreeCell: a run moving plays out a card at a time (freecellSteps), each this far apart, the whole
@@ -285,11 +307,20 @@ interface Placed {
   home?: number;
 }
 
+/** Bars of signal, crossed out: the people at your table can't be reached just now. */
+const NO_SIGNAL_SVG =
+  '<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M3 13.5v-2M7.5 13.5V9M12 13.5V6M16.5 13.5V3M2.5 2l15 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+/** Two looks at the same person's game. (Your alias changes as the table opens: "mine" is enough for yours.) */
+const sameOwner = (a: SolitaireView, b: SolitaireView) => (a.mine || b.mine ? a.mine === b.mine : a.owner === b.owner);
+
 const rankOf = (c: SolCard) => (c[0] === 'T' ? '10' : c[0]) as Rank;
 const suitOf = (c: SolCard) => c[1] as Suit;
 
 /**
- * Solitaire, Spider and FreeCell (user, 2026-12-13): everyone at the table plays their own deal.
+ * Solitaire, Spider and FreeCell (user, 2026-12-13): everyone at the table plays their own deal, on
+ * their own page (solPlayer.ts), which saves it after every move and needs no service (user,
+ * 2026-12-28). The table hears how it looks, for anyone watching.
  * The board is drawn at a fixed size for each of the card table's four designs and scaled to fit
  * (CardStage), on the green card table. Tap a card to send it where it goes best (home first), or
  * drag it (and what's on it) where you want; tap the pile to turn cards over (Spider: to deal a
@@ -303,7 +334,21 @@ export class SolitaireTable implements View {
   private stageEl: HTMLElement;
   private stage: CardStage;
   private observer = new ResizeObserver(() => this.layout());
+  /** Your own game: it's this page's, whether or not it's what's on screen. */
+  private player: SolPlayer;
+  /** What's on screen: your game, or the one you're watching. */
   private view: SolitaireView | null = null;
+  /** Whose game you're watching (their alias), or have asked to. */
+  private watching: string | null = null;
+  private watchTimer = 0;
+  private finishTimer = 0;
+  private dealtAt = -Infinity;
+  /** Your game has changed since the table was told how it looks (tell). */
+  private untold = true;
+  private toldAt = -Infinity;
+  private tellTimer = 0;
+  /** Lets go of "a solitaire game is on in this tab" (solSaved.ts). */
+  private release = holdOpen();
   /** A view that came in mid-drag, drawn when the drag ends. */
   private waiting: SolitaireView | null = null;
   private members: MemberInfo[] = [];
@@ -313,7 +358,6 @@ export class SolitaireTable implements View {
   private where = new Map<string, Spot>();
   /** A press on a card: a tap, or once it moves, a drag of it and what's on it. */
   private press: { id: number; pile: string; at: number; keys: string[]; x: number; y: number; dragging: boolean } | null = null;
-  private echoTimer = 0;
   private cheerTimer = 0;
   /** Just won: the cards hop before the sheet comes up. */
   private cheering = false;
@@ -359,8 +403,22 @@ export class SolitaireTable implements View {
     this.stageEl.addEventListener('pointerup', this.onUp);
     this.stageEl.addEventListener('pointercancel', this.onCancel);
     this.stageEl.addEventListener('lostpointercapture', this.onCancel);
-    shell.sfx.preloadSounds(['cardDeal', 'cardPlay', 'trickTake', 'handEnd']);
+    // Everything a new deal or a win needs comes with the game, for when there's no service.
+    shell.sfx.preloadSounds(['cardDeal', 'cardPlay', 'trickTake', 'win']);
+    void keepFelts(this.el);
+    window.addEventListener('storage', this.onStorage);
+    window.addEventListener('pageshow', this.onBack);
+    document.addEventListener('visibilitychange', this.onBack);
+    const deal = shell.solo.takeDeal();
+    const had = shell.solo.chosen(v);
+    this.player = new SolPlayer(v, deal && this.dealt(deal), this.dealt(had));
+    if (had?.sol) this.player.setUndo(solRulesFor(v, had.sol).undo);
     this.layout();
+    // A game you're coming back to is just there; a new one is dealt out.
+    const kept = this.player.game.moves > 0;
+    if (this.player.isNew) this.tally('sol-dealt');
+    this.take(this.mineNow(), kept);
+    this.afterChange();
     // The strip's names were measured in the font that was there; fitted again in the site's own.
     void document.fonts?.ready.then(() => {
       if (!this.disposed) this.renderStrip(true);
@@ -379,20 +437,142 @@ export class SolitaireTable implements View {
 
   // ------------------------------------------------------------------ messages
 
+  /** The only thing that comes: the game of someone you're watching. */
   onGameMessage(m: GameServerMessage) {
-    if (m.t === 'sol-note') {
-      if (m.note === 'gap') this.shell.toast('Fill every empty column before dealing more cards.');
-      return;
-    }
-    if (m.t !== 'solitaire') return;
-    if (this.press?.dragging) {
-      this.waiting = m.view;
-      return;
-    }
-    this.take(m.view);
+    if (m.t !== 'solitaire' || m.view.owner !== this.watching) return;
+    clearTimeout(this.watchTimer);
+    this.take({ ...m.view, mine: false });
   }
 
-  private take(v: SolitaireView) {
+  /** The table can be told things again, or can't (views.ts, SoloApi). */
+  onLink() {
+    if (this.shell.solo.linked) {
+      this.untold = true;
+      for (const t of untoldTallies.splice(0)) this.shell.sendGame(t);
+      if (this.watching) this.shell.sendGame({ t: 'sol-watch', who: this.watching });
+      this.tell();
+    }
+    this.renderStrip(true);
+  }
+
+  // ------------------------------------------------------------------ your game
+
+  get saved() {
+    return this.player.saved;
+  }
+
+  /** Your own game, as it's drawn. */
+  private mineNow(): SolitaireView {
+    return { ...solShownOf(this.player.game), owner: this.shell.alias, mine: true };
+  }
+
+  /** What to deal: the choices made on the game's page, and what they leave out as the last deal had it. */
+  private dealt(c: GameChoices | null): SolDealt {
+    const v = this.variant();
+    const last = this.player?.game;
+    const rules = last && { draw: last.board.draw, trips: last.board.trips, undo: last.undo };
+    return { suits: v !== 'spider' ? 4 : isSolSuitCount(c?.spider) ? c.spider : (last?.board.suits ?? 1), rules: solRulesFor(v, c?.sol ?? rules) };
+  }
+
+  /** After your game changed: shown (unless you're watching someone), told to the table, and played home if it can be. */
+  private changed() {
+    if (!this.watching || this.view?.mine) this.take(this.mineNow());
+    this.afterChange();
+  }
+
+  private afterChange() {
+    const g = this.player.game;
+    this.untold = true;
+    this.tell();
+    if (g.won && this.player.ours) this.tally('sol-won');
+    void keepBacks(g.back);
+    clearTimeout(this.finishTimer);
+    if (g.finishing) {
+      this.finishTimer = window.setTimeout(() => {
+        this.player.finish();
+        this.changed();
+      }, FINISH_MS);
+    }
+  }
+
+  /** Do something in your game, and show what came of it. False if nothing changed. */
+  private act(did: SolDid): boolean {
+    if (did === 'no') return false;
+    this.changed();
+    if (did === 'done') this.shell.solo.played();
+    return did === 'done';
+  }
+
+  /** The table's count of deals and wins (the log, and Messages for a win): when it can be told. */
+  private tally(t: 'sol-dealt' | 'sol-won') {
+    const g = this.player.game;
+    const m: GameInput = { t, game: g.board.variant, suits: g.board.suits, n: g.n };
+    if (this.shell.solo.linked) return this.shell.sendGame(m);
+    untoldTallies.push(m);
+    if (untoldTallies.length > TALLIES_MOST) untoldTallies.shift();
+  }
+
+  /** Tells the table how your game looks, for anyone watching it: only with someone here, and not too often. */
+  private tell() {
+    if (!this.untold || this.tellTimer || !this.shell.solo.linked || !this.others().length) return;
+    const wait = this.toldAt + TELL_MS - performance.now();
+    if (wait > 0) {
+      this.tellTimer = window.setTimeout(() => {
+        this.tellTimer = 0;
+        this.tell();
+      }, wait);
+      return;
+    }
+    this.untold = false;
+    this.toldAt = performance.now();
+    this.shell.sendGame({ t: 'sol-show', view: solShownOf(this.player.game) });
+  }
+
+  /** The same game played on in another tab (or this page is back after a while): it's the same here. */
+  private catchUp() {
+    if (this.press?.dragging || !this.player.look()) return;
+    this.changed();
+  }
+  private onStorage = (e: StorageEvent) => {
+    if (e.key === solSaveKey(this.variant())) this.catchUp();
+  };
+  private onBack = () => {
+    if (document.visibilityState === 'visible') this.catchUp();
+  };
+
+  // ------------------------------------------------------------------ watching someone
+
+  private watch(who: string) {
+    if (!this.shell.solo.linked) return this.shell.toast(OUT_OF_TOUCH);
+    this.watching = who;
+    this.shell.sendGame({ t: 'sol-watch', who });
+    clearTimeout(this.watchTimer);
+    this.watchTimer = window.setTimeout(() => {
+      if (this.watching !== who || this.view?.owner === who) return;
+      this.shell.toast(`${this.nameOf(who)}’s game hasn’t come through yet. Try again in a moment.`);
+      this.backToMine();
+    }, WATCH_WAIT_MS);
+  }
+
+  private backToMine() {
+    clearTimeout(this.watchTimer);
+    this.watching = null;
+    if (this.shell.solo.linked) this.shell.sendGame({ t: 'sol-watch', who: null });
+    if (!this.view?.mine) this.take(this.mineNow());
+  }
+
+  private nameOf(alias: string) {
+    return this.members.find((m) => m.id === alias)?.name ?? 'Someone';
+  }
+
+  // ------------------------------------------------------------------ on screen
+
+  /** Shows a game: yours, or the one you're watching. `kept`: one you've come back to, not a new deal. */
+  private take(v: SolitaireView, kept = false) {
+    if (this.press?.dragging) {
+      this.waiting = v;
+      return;
+    }
     if (this.play) {
       this.queued.push(v);
       return;
@@ -401,9 +581,8 @@ export class SolitaireTable implements View {
     this.view = v;
     this.picked = null;
     if (!prev || prev.undo !== v.undo || prev.mine !== v.mine) this.measureUndo();
-    clearTimeout(this.echoTimer);
     // Watching someone, or back to your own: their game just shows, without dealing it out.
-    const switched = !!prev && prev.owner !== v.owner;
+    const switched = kept || (!!prev && !sameOwner(prev, v));
     const fresh = !prev || prev.deal !== v.deal || switched;
     if (v.mine && !switched) this.sounds(prev, v, fresh);
     if (prev && !prev.won && v.won && !fresh) this.cheer();
@@ -419,7 +598,7 @@ export class SolitaireTable implements View {
    * nor with less motion asked for.
    */
   private stepsBetween(prev: SolitaireView, v: SolitaireView): SolitaireView[] | null {
-    if (v.variant !== 'freecell' || prev.owner !== v.owner || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    if (v.variant !== 'freecell' || !sameOwner(prev, v) || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
     const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
     if (!same(prev.cells, v.cells) || prev.foundations.some((f, i) => !same(f, v.foundations[i] ?? []))) return null;
     let from = -1;
@@ -480,8 +659,11 @@ export class SolitaireTable implements View {
   onMembers(members: MemberInfo[]) {
     const had = this.others().length > 0;
     this.members = members;
+    // (Whoever you were watching has left: back to your own.)
+    if (this.watching && !members.some((m) => m.id === this.watching)) this.backToMine();
     if (had !== this.others().length > 0) this.layout();
     else this.renderStrip();
+    this.tell();
   }
 
   onSpeaking(aliases: Set<string>) {
@@ -502,7 +684,16 @@ export class SolitaireTable implements View {
   }
 
   private dealAgain() {
-    this.shell.sendGame({ t: 'sol-new' });
+    if (performance.now() - this.dealtAt < DEAL_GAP_MS) return;
+    this.dealtAt = performance.now();
+    this.endPlay();
+    this.player.deal(this.dealt(this.shell.solo.chosen(this.variant())));
+    this.tally('sol-dealt');
+    // Back to your own game, to see the new deal.
+    if (this.watching) this.backToMine();
+    else this.take(this.mineNow());
+    this.afterChange();
+    this.shell.solo.played();
   }
 
   /** The others here to watch: someone gone a minute isn't shown (user, 2026-12-15). */
@@ -527,6 +718,7 @@ export class SolitaireTable implements View {
     this.lay = solLayout(this.variant(), d, H, this.others().length > 0, scale, under, tabs);
     this.stageEl.style.setProperty('--cw', `${this.lay.cw}px`);
     this.stageEl.style.setProperty('--ch', `${this.lay.ch}px`);
+    void keepArt(faceArt(this.lay.phone));
     this.renderSlots();
     this.renderStrip(true);
     this.measureUndo();
@@ -623,6 +815,13 @@ export class SolitaireTable implements View {
         })
         .join('');
     }
+    // Out of touch with them: a small sign, and their tags fade. The game goes on (user, 2026-12-28).
+    const lost = this.shell.solo.lost;
+    if (lost) {
+      const tight = !this.stage.design?.large && (others.length > 2 || (!!v && !v.mine));
+      html += `<p class="sol-lost" role="status"${tight ? ' aria-label="Reconnecting…"' : ''}>${NO_SIGNAL_SVG}${tight ? '' : '<span>Reconnecting…</span>'}</p>`;
+    }
+    strip.classList.toggle('is-lost', lost);
     strip.classList.toggle('is-watching', !!v && !v.mine);
     if (patchHtml(strip, html) || refit) this.fitStrip();
   }
@@ -767,8 +966,8 @@ export class SolitaireTable implements View {
       if (el.dataset.look !== look) {
         el.dataset.look = look;
         el.className = p.card ? `card sol-card s-${suitOf(p.card)}` : 'card sol-card sol-down';
-        el.innerHTML = p.card ? (this.lay.phone ? phoneFaceSvg : cardFaceSvg)(rankOf(p.card), suitOf(p.card)) : '';
-        if (!p.card) el.style.backgroundImage = `url(/art/backs/back-${String(v.back).padStart(2, '0')}.webp)`;
+        el.innerHTML = p.card ? withArt((this.lay.phone ? phoneFaceSvg : cardFaceSvg)(rankOf(p.card), suitOf(p.card))) : '';
+        if (!p.card) el.style.backgroundImage = `url(${artUrl(backArt(v.back))})`;
         else el.style.backgroundImage = '';
       }
       // Something that changes place rides over the rest on its way.
@@ -921,14 +1120,9 @@ export class SolitaireTable implements View {
     const b = this.board();
     const to = first && b ? this.dropOn({ x: first.x + (e.clientX - p.x) / s + this.lay!.cw / 2, y: first.y + (e.clientY - p.y) / s + this.lay!.ch / 2 }, p.pile) : null;
     const move = to && b ? { from: p.pile, at: p.at, to } : null;
-    if (move && solCanMove(b!, move)) {
-      this.send(move);
-      this.carried = (p.keys[0] as SolCard | undefined) ?? null;
-      // (The cards stay where they were dropped until the server's answer slides them home.)
-      this.drawWaiting();
-      return;
-    }
-    this.drawWaiting(true);
+    // (From where they were dropped, the cards slide the rest of the way.)
+    if (move && solCanMove(b!, move) && this.send(move, (p.keys[0] as SolCard | undefined) ?? null)) this.waiting = null;
+    else this.drawWaiting(true);
   };
 
   private onCancel = (e: PointerEvent) => {
@@ -945,6 +1139,8 @@ export class SolitaireTable implements View {
     this.waiting = null;
     if (w) this.take(w);
     else if (back) this.render(false);
+    // (Played on in another tab while a card was held.)
+    this.catchUp();
   }
 
   /** Which pile a card dropped with its middle at `pt` lands on (in the design's px). */
@@ -1001,19 +1197,19 @@ export class SolitaireTable implements View {
     const king = solBestMove(b, pile, 0);
     const was = this.picked;
     this.picked = null;
-    if (king) return this.send(king);
-    if (was && was !== pile && solCanMove(b, { from: was, at: 0, to: pile })) return this.send({ from: was, at: 0, to: pile });
+    if (king) return void this.send(king);
+    if (was && was !== pile && solCanMove(b, { from: was, at: 0, to: pile })) return void this.send({ from: was, at: 0, to: pile });
     if (was !== pile) this.picked = pile;
     this.render(false);
   }
 
   /** A tap: the pile turns cards over (or deals); a card goes where it goes best, or shakes its head. */
   private tap(pile: string, at: number) {
-    if (pile === 'stock') return this.shell.sendGame({ t: 'sol-draw' });
+    if (pile === 'stock') return this.draw();
     if (this.view?.variant === 'pyramid') return this.pickPyramid(pile);
     const b = this.board();
     const move = b ? solBestMove(b, pile, at) : null;
-    if (move) return this.send(move);
+    if (move) return void this.send(move);
     const el = this.els.get(this.pickedKeys(pile, at)[0] ?? '');
     if (!el) return;
     el.classList.remove('sol-nope');
@@ -1022,31 +1218,46 @@ export class SolitaireTable implements View {
     setTimeout(() => el.classList.remove('sol-nope'), 400);
   }
 
-  private send(move: SolMove) {
+  /** Makes a move in your game. `carried`: the first card of a run you dragged there. False if it couldn't be made. */
+  private send(move: SolMove, carried: SolCard | null = null): boolean {
+    this.carried = carried;
+    const did = this.act(this.player.move(move));
     this.carried = null;
-    this.shell.sendGame({ t: 'sol-move', from: move.from, at: move.at, to: move.to });
-    clearTimeout(this.echoTimer);
-    this.echoTimer = window.setTimeout(() => this.render(false), ECHO_MS);
+    return did;
+  }
+
+  /** Turns cards over from the pile (Spider: deals a row). */
+  private draw() {
+    const did = this.player.draw();
+    if (did === 'gap') this.shell.toast('Fill every empty column before dealing more cards.');
+    else if (did === 'done' || did === 'elsewhere') this.act(did);
   }
 
   private onClick = (e: Event) => {
     const t = e.target as HTMLElement;
     const watch = t.closest<HTMLElement>('[data-watch]')?.dataset.watch;
-    if (watch) return this.shell.sendGame({ t: 'sol-watch', who: watch });
+    if (watch) return this.watch(watch);
     const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
-    if (act === 'mine') return this.shell.sendGame({ t: 'sol-watch', who: null });
+    if (act === 'mine') return this.backToMine();
     if (act === 'deal') return this.dealAgain();
-    if (act === 'undo' && this.view?.mine && this.view.canUndo) {
+    if (!this.view?.mine) return;
+    if (act === 'undo') {
+      this.endPlay();
       this.picked = null;
-      return this.shell.sendGame({ t: 'sol-undo' });
+      this.act(this.player.undo());
+    } else if (act === 'draw') {
+      this.endPlay();
+      this.draw();
     }
-    if (act === 'draw' && this.view?.mine && !this.view.won) this.shell.sendGame({ t: 'sol-draw' });
   };
 
   dispose() {
     this.disposed = true;
-    clearTimeout(this.echoTimer);
-    clearTimeout(this.cheerTimer);
+    this.release();
+    for (const t of [this.cheerTimer, this.finishTimer, this.watchTimer, this.tellTimer]) clearTimeout(t);
+    window.removeEventListener('storage', this.onStorage);
+    window.removeEventListener('pageshow', this.onBack);
+    document.removeEventListener('visibilitychange', this.onBack);
     if (this.play) clearTimeout(this.play.timer);
     this.play = null;
     this.observer.disconnect();

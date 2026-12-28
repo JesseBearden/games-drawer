@@ -13,7 +13,33 @@ their own deal; the table is for talking. All four are under construction.
   is one tap away). With no name on the device yet, it makes one of a card word and a snack
   ("Ace Pancake", `randomCardName`) and keeps it until they pick their own. Someone invited goes
   through the join page as usual. From its address a game has its first rules (below: Spider
-  one suit); its page has the choices.
+  one suit), or goes on with the one you have saved; its page has the choices.
+- **It runs on your device** (user, 2026-12-28: "Build it all"): the page deals, plays and saves
+  your game, by the rules in shared/solitaire.ts and solPlay.ts (`SolPlayer` in solPlayer.ts). The
+  server decides nothing: it passes on what a page says its game looks like, to anyone watching,
+  and counts deals and wins. So with no service you can play, take back, win and deal again. What
+  that needs comes with the game: the bank of deals (its own file, 98 KB zipped, only with these
+  four), the faces, the felts of the win's sheet, and three card backs nobody has seen yet
+  (solArt.ts holds them; a browser asks for a picture's file again after ten minutes, and with no
+  signal that left holes). A deal with no signal picks from the backs that are here.
+- **Saved after every move** (`solSaved.ts`), one place for each of the four: the cards, the
+  rules it was dealt with, and up to 200 moves to take back. No time limit. **Deal again**, and
+  **New game** on its page, take its place; winning clears it. Junk, a full disk or storage that's
+  off is "not saved", and the game lasts as long as the page does. Nearly full, it saves fewer moves
+  to take back. The saved form has a version (`SOL_SAVE_VERSION`), and each step is a whole
+  board, so an update can't make a saved game come back wrong.
+  - Two tabs with the same game: each looks at what's saved before it changes anything. The one
+    that's behind shows the newer game first, and your next tap plays on from there.
+  - On its page, a saved game gives the strip **New game** and **Rejoin your game** (the main
+    one). Choices made there are for the next deal, and the page says so when they differ. Undo
+    is the exception: On or Off applies to the game you go back to.
+  - It's only in that browser on that device. On an iPhone, Safari and the home screen icon are
+    separate, Safari can clear it after about 7 days of use without a visit, and private browsing
+    doesn't keep it (the user knew all this before saying yes).
+- **The table behind it:** one still opens as you play, for Invite. If it closes, nothing is said
+  and the next move opens another. With friends there, their row has a small chip with
+  crossed-out signal bars and "Reconnecting…" while they can't be reached (the bars alone where
+  the row is tight), and their tags fade. On your own nothing shows.
 - **Everyone's own deal:** Deal again (in the menu, on the win sheet and on the no-moves strip)
   deals only you. Each deal has its own random card back (DESIGN.md says one per table, a new one
   each game; here every deal is its own game). Deals come from a bank the deal finder proved can
@@ -70,8 +96,8 @@ their own deal; the table is for talking. All four are under construction.
   that gets nowhere by itself counts if it makes room for one that does (FreeCell, cells full: a
   card onto its twin so the one under it can move on its own; Spider: a run onto another of its
   rank so the card under it can come off a face-down one; Solitaire: a card back down off its
-  foundation so one from the pile can go on it). Deal again is ignored for a second after the last
-  one, so a double tap deals once (`SOL_DEAL_GAP_MS`).
+  foundation so one from the pile can go on it). Deal again is ignored for a moment after the last
+  one, so a double tap deals once (`DEAL_GAP_MS`).
 - **FreeCell runs play out** (user, 2026-12-14: "the version I'm used to playing shows each card
   moving really quickly"): a run tapped across a card at a time, as the rules count it
   (`freecellSteps`): the top cards into the free cells, the bottom one across, the rest back onto
@@ -128,13 +154,14 @@ their own deal; the table is for talking. All four are under construction.
   outside column almost at the edge started one; Safari has no way to turn it off. A long column
   closes up its cards to fit (`columnSteps`). Sizes are in `SPEC` and `solLayout` in
   `solitaireView.ts`.
-- **Leaving by mistake** (user, 2026-12-14; 10 minutes, and Rejoin, 2026-12-28): a table with
-  nobody at it stays open 10 minutes (`SOL_KEEP_LEFT_MS` in shared/tableTimes.ts; 5 for the other
-  games), after a phone dies, a tab closes, or Back on an iPhone or iPad, which keeps your place
-  too (main.ts `stepAway`). The home page's **Rejoin your Solitaire game?** goes back to it, and
-  so does the table's link: the same tab or the same device gets its own deal as it was. A deal
-  also waits that long for someone who chose Leave table while others play on. The deal is on the
-  server only, never saved on the device (user, 2026-12-28).
+- **Leaving, by mistake or not** (user, 2026-12-14 and 2026-12-28): the game is saved, so nothing is
+  lost. The home page's **Rejoin your Solitaire game?** offers the one you last played, days later
+  too, and the others wait on their own pages. If its table is still open (10 minutes with nobody
+  there, `SOL_KEEP_LEFT_MS` in shared/tableTimes.ts; 5 for the other games) you're back at that
+  as well, with the game as this device has it; if not, you play on your own. Friends at a table come
+  first: then the button is for their game. It isn't offered while a solitaire game is open in
+  another tab. Back asks **Leave your game?** with **Leave game** (Claude's call: "End" would say
+  it's lost), and Leave table says "Your game is saved on this device." Both keep it.
 - **Card faces** (user, 2026-12-14, from their own design): on phones (the two small designs)
   the phone face, `phoneFaceSvg`: the rank big in the top-left corner with its flat suit right
   beside it, all in the top fifth of the card, the user's papercraft suit big in the middle (a

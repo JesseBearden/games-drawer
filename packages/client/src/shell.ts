@@ -1,14 +1,15 @@
-import { CHAT_FILTER_LABELS, choosesPlayers, cleanName, CONTACT_NOTE, defaultPlayers, fewestPlayers, GAME_NAMES, gameInfo, MAX_CHAT_LENGTH, PROTOCOL_VERSION, SEAT_COUNT, seatsInPlay, type ChatFilterMode, type ChatMessage, type ClientMessage, type GameChoices, type GameId, type GameServerMessage, type GameVote, type MemberInfo, type ServerMessage, type SwapAsk, type TablePhotoInfo, type TableSetup, type VoicePeer, VOTE_MS } from '@tank/shared';
+import { CHAT_FILTER_LABELS, choosesPlayers, cleanName, CONTACT_NOTE, defaultPlayers, fewestPlayers, GAME_NAMES, gameInfo, isSolo, isSolVariant, MAX_CHAT_LENGTH, PROTOCOL_VERSION, SEAT_COUNT, seatsInPlay, type ChatFilterMode, type ChatMessage, type ClientMessage, type GameChoices, type GameId, type GameServerMessage, type GameVote, type MemberInfo, type ServerMessage, type SolVariant, type SwapAsk, type TablePhotoInfo, type TableSetup, type VoicePeer, VOTE_MS } from '@tank/shared';
 import { SOUND_NAMES, type PlayOptions, type Sfx, type SoundName } from './audio';
 import { fetchGameView, gameViewNow } from './gameViews';
 import { defaultChoices, inviteTagHtml, LobbyView, memberTagHtml, YOU } from './lobby';
-import { PING_MS, type Net } from './net';
+import { OUT_OF_TOUCH, PING_MS, type Net } from './net';
 import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
 import { colorCss, escapeHtml } from './html';
 import { reloadIfSiteAnswers } from './reload';
 import type { RejoinButton } from './rejoin';
 import type { AsItWas } from './resume';
+import { noteTabGame, savedGame } from './solSaved';
 import type { Device, MicMark, ShellApi, View } from './views';
 import { micUnsupportedText, Voice } from './voice';
 import { savedVoiceLevel, saveVoiceLevel } from './voiceLevels';
@@ -27,6 +28,15 @@ export interface ShellHooks {
    * open the shell is a table of one on this page alone: nothing is sent anywhere.
    */
   open(start: { game: GameId; choices: GameChoices } | null): void;
+  /**
+   * The same behind a solitaire game that's already on this page (it needs no table: user,
+   * 2026-12-28): nothing shows, and with no service it keeps trying.
+   */
+  openQuietly(game: GameId, choices: GameChoices): void;
+  /** A solitaire game has left the screen. */
+  soloOver(): void;
+  /** The landing is about to show as a game ends: Rejoin has a look first, so its place is kept. */
+  landing(): void;
   /** Leave the table (Leave table, or Back's answer): back to the landing, on your own. */
   leave(): void;
   /** Go to a page between games (null: the landing), as a step in the browser's history. */
@@ -131,6 +141,14 @@ const COMPACT_PX = 500;
 
 /** Game messages that are each the whole table (every card and tile game's only kind). */
 const WHOLE_TABLE = new Set<string>(['hearts', 'spades', 'dominoes', 'threethirteen', 'mahjong', 'rv-init']);
+/** What someone asks of the table by tapping something: with no way to reach it, they're told. */
+const NEEDS_TABLE = new Set<string>(['pick', 'start', 'sit', 'ready', 'propose', 'swap-ask', 'filter']);
+/** A table that closed behind a solitaire game opens again as it's played, this long after the last try. */
+const REOPEN_MS = 30_000;
+/** The table takes this long at the most to say it's playing what it was told. */
+const TOLD_MS = 5000;
+/** Invite waits this long for a table that's opening behind a solitaire game. */
+const OPEN_WAIT_MS = 10_000;
 /** At most this many game messages wait for a screen still downloading... */
 const WAITING_MAX = 1000;
 /** ...always keeping the first few (a game's start-up messages). */
@@ -159,6 +177,27 @@ export class RoomApp {
   private friendsSeen = false;
   /** Where a game that ends goes: the landing (Switch game), or its page (ending it on your own). */
   private afterGame: GameId | null = null;
+  /**
+   * What the table on the server is playing, as it last said. A solitaire game is played on this
+   * page, with or without the table (user, 2026-12-28), so while the two are out of touch it isn't
+   * always what's on here (gameId).
+   */
+  private tableGame: GameId | null;
+  /** What this page has told the table to play, or (null) to stop playing, until it says so too. */
+  private toldTable: { game: GameId | null } | null = null;
+  private toldTimer: number | undefined;
+  /** The table can't be reached just now; the connection keeps trying. */
+  private outOfTouch = false;
+  /** A table is opening, or being gone back to, behind the solitaire game on this page (ShellHooks.openQuietly). */
+  private coming = false;
+  /** When one was last opened that way: one that couldn't be isn't tried again at once. */
+  private openedAt = -Infinity;
+  /** Not to be opened again: this tab was taken over by another, or needs an update. */
+  private onItsOwn = false;
+  /** A solitaire game ended here, and the table hasn't been told. */
+  private soloEnded = false;
+  /** New game was pressed: what the solitaire screen deals as it opens, once. */
+  private solDeal: GameChoices | null = null;
   /** Which question the "leave" sheet is asking. */
   private asks: 'leave' | 'end' = 'leave';
   /** End game was pressed: the sheet closes without counting as staying. */
@@ -259,6 +298,8 @@ export class RoomApp {
     this.room = welcome.room;
     this.membersList = welcome.members;
     this.tableState = welcome.table;
+    this.tableGame = welcome.game;
+    this.noteSolChoices(welcome.game);
     // A table with a game picked brings you to its page (user, 2026-12-14).
     this.page = welcome.table.pick && !welcome.game ? welcome.table.pick : page;
     this.chatFilter = welcome.chatFilter;
@@ -307,8 +348,8 @@ export class RoomApp {
         return shell.page;
       },
       goTo: (page) => this.hooks.goTo(page),
-      start: (game, choices) => this.start(game, choices),
-      choices: (game) => this.choices.get(game) ?? defaultChoices(game),
+      start: (game, choices, deal) => this.start(game, choices, deal),
+      choices: (game) => this.choicesOf(game),
       setChoices: (game, c) => void this.choices.set(game, c),
       get opening() {
         return shell.opening;
@@ -352,7 +393,7 @@ export class RoomApp {
       get running() {
         return shell.out ? shell.gameId : null;
       },
-      backToGame: () => this.send({ t: 'step-in' }),
+      backToGame: () => this.backToGame(),
       propose: (game, choices) => this.send({ t: 'propose', game, choices }),
       get voting() {
         return shell.voteNow !== null;
@@ -362,6 +403,21 @@ export class RoomApp {
       },
       get proposeAgainKept() {
         return shell.proposeAgainKept;
+      },
+      solo: {
+        takeDeal: () => {
+          const deal = this.solDeal;
+          this.solDeal = null;
+          return deal;
+        },
+        chosen: (game) => this.choices.get(game) ?? null,
+        get linked() {
+          return shell.linked;
+        },
+        get lost() {
+          return shell.outOfTouch;
+        },
+        played: () => this.soloPlayed(),
       },
       toast: (t) => this.toast(t),
       stillHere: () => this.markActive(),
@@ -389,6 +445,8 @@ export class RoomApp {
 
   /** To the table on the server; nothing, on a table of one (it has nowhere to go). */
   private send(m: ClientMessage) {
+    // (A solitaire game goes on with no service, and the pages with it: what does need the table says so.)
+    if (this.outOfTouch && NEEDS_TABLE.has(m.t)) this.toast(OUT_OF_TOUCH);
     this.net?.send(m);
   }
 
@@ -469,11 +527,22 @@ export class RoomApp {
     return this.page;
   }
 
-  /** Start on a game's page, on your own: on a table of one, the real table opens with it. */
-  start(game: GameId, choices: GameChoices) {
+  /**
+   * Start on a game's page, on your own: on a table of one, the real table opens with it. A
+   * solitaire game starts here at once, and the table hears of it. `deal`: a new game (false: your
+   * saved one goes on, if there is one).
+   */
+  start(game: GameId, choices: GameChoices, deal = true) {
+    if (isSolo(game) && !this.gameId && this.alone()) {
+      this.solDeal = deal ? choices : null;
+      this.showGame(game);
+      this.tellTable();
+      return;
+    }
     if (this.opening) return;
     if (!this.net) {
       this.opening = true;
+      this.coming = false;
       this.view?.onPage?.();
       this.hooks.open({ game, choices });
       return;
@@ -484,6 +553,7 @@ export class RoomApp {
   /** Opening the real table didn't work: stay a table of one, and say why. */
   openFailed(why: string | null) {
     this.opening = false;
+    this.coming = false;
     $('reconnect').hidden = true;
     for (const w of this.openWaiters.splice(0)) w(false);
     if (!$('invite').hidden) this.openSheet(null);
@@ -498,8 +568,164 @@ export class RoomApp {
    */
   resuming() {
     this.opening = true;
-    this.showReconnecting();
+    $('reconnect').hidden = false;
     this.view?.onPage?.();
+  }
+
+  // ------------------------------------------------------------------ a solitaire game, played on this page
+
+  /** A solitaire game is on: it's this page's own, and goes on with or without the table (solitaireView.ts). */
+  get playsHere() {
+    return isSolo(this.gameId);
+  }
+
+  /** The table is playing it too, and hears how it stands. */
+  private get linked() {
+    return this.net !== null && !this.outOfTouch && !this.toldTable && this.playsHere && this.tableGame === this.gameId;
+  }
+
+  /** Straight into your saved game, or with none a new one, while the table this tab or browser was at is gone back to (or `found` says there isn't one). */
+  comeBack(game: SolVariant) {
+    this.coming = true;
+    this.start(game, this.choicesOf(game), false);
+  }
+
+  /** There was no table to go back to behind the solitaire game on this page: a new one opens. */
+  noTable() {
+    this.coming = false;
+    if (this.playsHere) this.tellTable();
+  }
+
+  /** A game's choices: as you've made them while this page is open, else as your saved game has them, else its usual ones. */
+  private choicesOf(game: GameId): GameChoices {
+    const chosen = this.choices.get(game);
+    if (chosen) return chosen;
+    const saved = isSolVariant(game) ? savedGame(game) : null;
+    if (!saved) return defaultChoices(game);
+    return { ...defaultChoices(game), sol: saved.rules, ...(game === 'spider' && { spider: saved.suits }) };
+  }
+
+  /** The table's rules for the solitaire game it's playing, which this page deals by. (`over`: the ones picked with everyone, in place of your own.) */
+  private noteSolChoices(game: GameId | null, over = false) {
+    const t = this.tableState;
+    if (!game || !isSolVariant(game) || !t.sol || (!over && this.choices.has(game))) return;
+    this.choices.set(game, { sol: t.sol, ...(t.spider && { spider: t.spider.suits }) });
+  }
+
+  /**
+   * On your own, the table on the server plays what's on this page: it's told when a solitaire game
+   * starts or ends here. With no table yet, one opens behind the game. With no way to reach it,
+   * it's told as it comes back (settle).
+   */
+  private tellTable() {
+    const game = this.playsHere ? this.gameId : null;
+    if (!this.net) {
+      if (!game || this.opening || this.coming || this.onItsOwn) return;
+      this.coming = true;
+      this.openedAt = Date.now();
+      this.hooks.openQuietly(game, this.choicesOf(game));
+      return;
+    }
+    if (this.outOfTouch) return;
+    this.soloEnded = false;
+    clearTimeout(this.toldTimer);
+    this.toldTable = null;
+    if (this.tableGame === game) return;
+    if (this.tableGame) this.send({ t: 'lobby' });
+    if (game) this.send({ t: 'start', game, choices: this.choicesOf(game) });
+    this.toldTable = { game };
+    // (It didn't: a friend came just then, say. The table has the last word.)
+    this.toldTimer = window.setTimeout(() => {
+      this.toldTable = null;
+      if (this.net && !this.outOfTouch && this.tableGame !== this.gameId) this.showGame(this.tableGame);
+    }, TOLD_MS);
+  }
+
+  /**
+   * In touch with the table again: whether what's on this page stays, rather than going to what the
+   * table is playing. It does if they're the same, or you're on your own: then the table is told
+   * (tellTable). With friends there, everyone goes where the table has gone; your game is saved.
+   */
+  private staysPut(theirs: GameId | null) {
+    if (this.playsHere) return theirs === this.gameId || this.alone();
+    return this.soloEnded && this.gameId === null && this.alone();
+  }
+
+  /** What's on this page stays (staysPut): the page hears who's here, and the table what's on. */
+  private settle(w: Welcome) {
+    if (this.playsHere && w.game === this.gameId && !!w.out !== this.out) this.send({ t: this.out ? 'step-out' : 'step-in' });
+    this.view?.onMembers?.(this.shownMembers());
+    this.view?.onTable?.(w.table);
+    this.tellTable();
+    this.view?.onLink?.();
+  }
+
+  /** A move in the solitaire game on this page: a table that closed behind it opens again, quietly. */
+  private soloPlayed() {
+    this.markActive();
+    if (!this.net && Date.now() - this.openedAt > REOPEN_MS) this.tellTable();
+  }
+
+  /** The solitaire game on this page ends, on your own: it's saved, and `page` shows. */
+  private endHere(page: GameId | null) {
+    this.afterGame = page;
+    this.soloEnded = true;
+    this.showGame(null);
+    this.tellTable();
+  }
+
+  /**
+   * The table has gone (closed, or this page can't talk to it any more) while your solitaire game
+   * is on: the game goes on without it. `why` is said if there were friends there. `forGood`: no
+   * table opens behind it again.
+   */
+  detach(why: string | null, forGood = false) {
+    const friends = this.othersHere();
+    const me = this.membersList.find((m) => m.id === this.alias);
+    const alone = localWelcome(me?.name ?? '');
+    this.net = null;
+    this.room = alone.room;
+    this.alias = alone.alias;
+    this.membersList = me ? [{ ...me, id: alone.alias }] : alone.members;
+    this.tableState = alone.table;
+    this.tablePhotos = { on: false, photos: [] };
+    this.tableGame = null;
+    clearTimeout(this.toldTimer);
+    this.toldTable = null;
+    this.outOfTouch = false;
+    this.coming = false;
+    this.openedAt = -Infinity;
+    this.onItsOwn = forGood;
+    clearInterval(this.pingTimer);
+    this.voteNow = null;
+    this.stopVoteTimer();
+    this.swapNow = null;
+    if (!$('vote').hidden || !$('swap').hidden || !$('idle').hidden) this.openSheet(null);
+    this.idleWarning = false;
+    this.voice.teardown();
+    this.voice = this.makeVoice(alone);
+    this.renderReconnecting();
+    this.renderMic();
+    this.renderMenuPeople();
+    this.renderMenuVoices();
+    this.updateRoomInfo();
+    // Looking at another game's page, with nobody to go on without you: the game ends, and the page stays.
+    if (this.out) this.endHere(this.page);
+    else {
+      this.view?.onMembers?.(this.shownMembers());
+      this.view?.onLink?.();
+      this.afterTableChange();
+    }
+    if (why && friends) this.toast(why);
+  }
+
+  /** Back into the game you stepped out of. A solitaire game is here already: it's just shown. */
+  private backToGame() {
+    if (this.playsHere && this.out) {
+      this.out = false;
+      this.showGame(this.gameId);
+    }
+    this.send({ t: 'step-in' });
   }
 
   /**
@@ -511,11 +737,16 @@ export class RoomApp {
     this.net = net;
     this.entry = entry;
     this.opening = false;
+    this.coming = false;
+    this.outOfTouch = false;
+    this.tableGame = w.game;
     this.alias = w.alias;
     this.room = w.room;
     this.membersList = w.members;
     this.tableState = w.table;
-    if (w.table.pick && !w.game) this.page = w.table.pick;
+    const stays = this.staysPut(w.game);
+    if (!stays) this.noteSolChoices(w.game);
+    if (w.table.pick && !w.game && !stays) this.page = w.table.pick;
     this.chatFilter = w.chatFilter;
     for (const [alias, name] of entry.mutedPeople) this.mutedPlayers.set(alias, name);
     this.voice.teardown();
@@ -528,7 +759,7 @@ export class RoomApp {
     this.liveChat = true;
     this.renderFilterSetting();
     this.updateChatInput();
-    $('reconnect').hidden = true;
+    this.renderReconnecting();
     clearInterval(this.pingTimer);
     this.pingTimer = window.setInterval(() => this.send({ t: 'ping', at: performance.now() }), PING_MS);
     void this.fetchFilter();
@@ -538,12 +769,15 @@ export class RoomApp {
     this.renderMic();
     this.renderMenuPeople();
     // (Back after a reload while you'd stepped out of the game: still out.)
-    const outBefore = this.out;
-    this.out = !!w.out && w.game !== null;
-    if (w.game !== this.gameId || !this.view || this.out !== outBefore) this.showGame(w.game);
+    if (stays) this.settle(w);
     else {
-      this.view.onMembers?.(this.shownMembers());
-      this.view.onTable?.(w.table);
+      const outBefore = this.out;
+      this.out = !!w.out && w.game !== null;
+      if (w.game !== this.gameId || !this.view || this.out !== outBefore) this.showGame(w.game);
+      else {
+        this.view.onMembers?.(this.shownMembers());
+        this.view.onTable?.(w.table);
+      }
     }
     this.afterTableChange();
     if (entry.mic && this.voice.available && this.voice.supported) void this.voice.join({ auto: true, stream: entry.micStream, ctx: entry.audioCtx, muted: entry.muted });
@@ -602,6 +836,7 @@ export class RoomApp {
     this.fillHelp();
     this.renderBar();
     this.setTitle();
+    this.fetchPicked();
   }
 
   /** The address for what's on screen: the game, the game picked, the page, or the landing. */
@@ -681,6 +916,7 @@ export class RoomApp {
   /** The game you were playing on your own ends, and its page shows (Back's End game). */
   endAlone() {
     if (!this.gameId) return;
+    if (this.playsHere) return this.endHere(this.gameId);
     this.afterGame = this.gameId;
     this.send({ t: 'lobby' });
   }
@@ -701,12 +937,18 @@ export class RoomApp {
       this.afterGame = null;
     }
     if (id === null) this.out = false;
+    const wasSolo = this.playsHere;
+    if (id === null && this.gameId && this.page === null) this.hooks.landing();
     this.gameId = id;
+    if (id !== null) this.soloEnded = false;
     const screen = ++this.screen;
     this.waitingForView = [];
     // Stepped out of the game: the pages show while it goes on (its messages aren't needed:
     // coming back, the server sends it all again).
     const shown = this.out ? null : id;
+    // (A reload goes straight back into a solitaire game: main.ts.)
+    noteTabGame(shown !== null && isSolVariant(shown) ? shown : null);
+    this.renderReconnecting();
     $('game').dataset.view = shown ?? 'lobby';
     // Game Rules: how to play the game on screen (fillHelp, once its view is up).
     $('help-body').innerHTML = '';
@@ -721,6 +963,7 @@ export class RoomApp {
     if (shown === null) {
       this.mountView(new LobbyView(this.api));
       this.fetchPicked();
+      if (wasSolo && id === null) this.hooks.soloOver();
       return;
     }
     const ready = gameViewNow(shown);
@@ -796,10 +1039,12 @@ export class RoomApp {
     if (over > 0) this.waitingForView.splice(WAITING_KEEP_FIRST, over);
   }
 
-  /** Once a game's picked, its screen downloads while everyone's getting ready. */
+  /**
+   * Once a game's picked, its screen downloads while everyone's getting ready; and a solitaire
+   * game's as its page opens, so it starts there even if the signal goes first (user, 2026-12-28).
+   */
   private fetchPicked() {
-    const pick = this.tableState.pick;
-    if (pick) void fetchGameView(pick).catch(() => {}); // (starting it tries again)
+    for (const id of [this.tableState.pick, isSolo(this.page) ? this.page : null]) if (id) void fetchGameView(id).catch(() => {}); // (starting it tries again)
   }
 
   // ------------------------------------------------------------------ messages
@@ -810,6 +1055,18 @@ export class RoomApp {
         this.rewelcome(msg);
         return;
       case 'game':
+        this.tableGame = msg.game;
+        // What this page told it to play, or on the way there (a game ends before the next starts).
+        if (this.toldTable) {
+          if (msg.game === this.toldTable.game) {
+            clearTimeout(this.toldTimer);
+            this.toldTable = null;
+            this.view?.onLink?.();
+          }
+          return;
+        }
+        // (Everyone's rules, for the deal you're about to get.)
+        if (msg.game !== this.gameId) this.noteSolChoices(msg.game, this.tableState.pick === msg.game);
         // Jigsaw's New puzzle: nothing is picked, but everyone lands on its page, with the last
         // puzzle still marked in the picker (user, 2026-12-15).
         if (msg.game === null && msg.page && this.gameId) {
@@ -821,6 +1078,7 @@ export class RoomApp {
           this.out = false;
           this.showGame(msg.game);
         }
+        this.view?.onLink?.();
         return;
       case 'vote':
         this.onVote(msg);
@@ -949,8 +1207,12 @@ export class RoomApp {
     this.room = w.room;
     this.membersList = w.members;
     this.noteFriends();
+    this.outOfTouch = false;
+    this.tableGame = w.game;
+    this.toldTable = null;
+    const stays = this.staysPut(w.game);
     // A game picked while this page was away: its page.
-    if (w.table.pick && w.table.pick !== this.tableState.pick && !w.game) this.page = w.table.pick;
+    if (w.table.pick && w.table.pick !== this.tableState.pick && !w.game && !stays) this.page = w.table.pick;
     // What's in Messages stays: a phone reconnects at every lock and unlock, and the welcome only
     // has the last few. Whatever came while it was away is added, as unread.
     for (const m of w.chat) this.addChat(m, true);
@@ -958,8 +1220,9 @@ export class RoomApp {
     this.chatFilter = w.chatFilter;
     this.renderFilterSetting();
     this.updateChatInput();
-    $('reconnect').hidden = true;
-    this.toast(w.reclaimed ? 'Reconnected. You have your place back.' : 'Reconnected.');
+    // (Only if it had been in the way: a solitaire game just went on.)
+    if (!$('reconnect').hidden) this.toast(w.reclaimed ? 'Reconnected. You have your place back.' : 'Reconnected.');
+    this.renderReconnecting();
     // Voice rejoins by itself (the mic is still open), as whoever the table says we are now.
     this.voice.rejoin(w.voice, w.alias);
     this.renderMic();
@@ -967,19 +1230,38 @@ export class RoomApp {
     // A game's screen is made again: the game sends a fresh start-up message. Between games the
     // page stays as it is (what you picked, a fold open, how far down, a photo on its way: a phone
     // reconnects at every unlock), and is told what's new, as attach does (review 2026-12-15).
-    const outBefore = this.out;
-    this.out = !!w.out && w.game !== null;
-    if (w.game !== this.gameId || !this.view || this.out !== outBefore || (w.game !== null && !this.out)) this.showGame(w.game);
-    else {
-      this.view.onMembers?.(this.shownMembers());
-      this.view.onTable?.(w.table);
-      this.view.onSwap?.();
+    // A solitaire game is this page's own, and stays as it is (settle).
+    if (stays) {
+      this.settle(w);
+      this.view?.onSwap?.();
+    } else {
+      this.noteSolChoices(w.game);
+      const outBefore = this.out;
+      this.out = !!w.out && w.game !== null;
+      if (w.game !== this.gameId || !this.view || this.out !== outBefore || (w.game !== null && !this.out)) this.showGame(w.game);
+      else {
+        this.view.onMembers?.(this.shownMembers());
+        this.view.onTable?.(w.table);
+        this.view.onSwap?.();
+      }
     }
     this.afterTableChange();
   }
 
-  showReconnecting() {
-    $('reconnect').hidden = false;
+  /** The connection has gone, and is being tried again. */
+  lostTouch() {
+    this.outOfTouch = true;
+    clearTimeout(this.toldTimer);
+    this.renderReconnecting();
+    this.view?.onLink?.();
+  }
+
+  /**
+   * "Reconnecting…" covers a game that needs the table. A solitaire game doesn't (user, 2026-12-28),
+   * nor do the pages on your own, where the next one starts.
+   */
+  private renderReconnecting() {
+    $('reconnect').hidden = !this.outOfTouch || this.playsHere || (this.gameId === null && this.alone());
   }
 
   // ------------------------------------------------------------------ voice chat
@@ -1950,6 +2232,7 @@ export class RoomApp {
         this.stepOut();
         return;
       }
+      if (this.playsHere) return this.endHere(null);
       this.afterGame = null;
       this.send({ t: 'lobby' });
     });
@@ -2015,6 +2298,8 @@ export class RoomApp {
         this.updateChatInput();
         return;
       }
+      // (Kept in the box, to send once there's a table to send it to.)
+      if (!this.net || this.outOfTouch) return this.toast(OUT_OF_TOUCH);
       this.send({ t: 'chat', text });
       input.value = '';
       this.updateChatInput();
@@ -2146,7 +2431,7 @@ export class RoomApp {
    * table opens now (user, 2026-12-14: "Inviting also opens the table on the server").
    */
   private share() {
-    if (!this.net && !this.opening) {
+    if (!this.net && !this.opening && !this.coming) {
       this.opening = true;
       this.hooks.open(null);
     }
@@ -2168,7 +2453,7 @@ export class RoomApp {
 
   /** The real table, opened now if this is a table of one (adding a photo for a jigsaw). */
   private openTable(): Promise<boolean> {
-    if (!this.net && !this.opening) {
+    if (!this.net && !this.opening && !this.coming) {
       this.opening = true;
       this.hooks.open(null);
     }
@@ -2178,8 +2463,12 @@ export class RoomApp {
   /** The real table, once it's open: at once if it is, or when Invite's opening of it is done. */
   private opened(): Promise<boolean> {
     if (this.net) return Promise.resolve(true);
-    if (!this.opening) return Promise.resolve(false);
-    return new Promise((resolve) => this.openWaiters.push(resolve));
+    if (!this.opening && !this.coming) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      this.openWaiters.push(resolve);
+      // (One opening behind a solitaire game may be waiting for service: that isn't waited for long.)
+      if (this.coming) setTimeout(() => resolve(false), OPEN_WAIT_MS);
+    });
   }
 
   /** A note under Invite's name box (why Send didn't send), with the box ready to type in. */
@@ -2268,6 +2557,7 @@ export class RoomApp {
     const named = await this.sendYourName();
     if (!named || !(await this.opened())) {
       btn.disabled = false;
+      if (named && this.coming) this.toast("Couldn't reach Games Drawer. Check your internet connection and try again.");
       return;
     }
     // The name as the server cleans it. A late answer to an earlier invite (for Sam, after its
@@ -2341,11 +2631,18 @@ export class RoomApp {
   askLeave(back = true) {
     if (this.disposed || this.asking()) return;
     const end = back && this.gameId !== null && this.alone();
+    // A solitaire game is saved in this browser, so going back doesn't end it (user, 2026-12-28).
+    const saved = this.playsHere && !!this.view?.saved;
     this.asks = end ? 'end' : 'leave';
-    $('leave-title').textContent = end ? 'End your game?' : 'Leave the table?';
-    $('leave-text').textContent = end ? `Going back ends this game of ${gameInfo(this.gameId!).name}.` : back ? 'Going back takes you away from this table.' : 'Everyone else stays at the table.';
+    $('leave-title').textContent = !end ? 'Leave the table?' : saved ? 'Leave your game?' : 'End your game?';
+    const kept = saved ? ' Your game is saved on this device.' : '';
+    $('leave-text').textContent = end
+      ? saved
+        ? 'It’s saved on this device, so you can rejoin it any time.'
+        : `Going back ends this game of ${gameInfo(this.gameId!).name}.`
+      : (back ? 'Going back takes you away from this table.' : 'Everyone else stays at the table.') + kept;
     $('leave-stay').textContent = end ? 'Keep playing' : 'Stay at the table';
-    $('leave-go').textContent = end ? 'End game' : 'Leave table';
+    $('leave-go').textContent = !end ? 'Leave table' : saved ? 'Leave game' : 'End game';
     this.openSheet('leave');
   }
 
@@ -2483,6 +2780,7 @@ export class RoomApp {
     this.view = null;
     this.voice.teardown();
     clearInterval(this.pingTimer);
+    clearTimeout(this.toldTimer);
     // (Or this table's chat pause keeps switching off the next table's message box.)
     clearInterval(this.pauseTimer);
     this.stopVoteTimer();

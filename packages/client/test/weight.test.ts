@@ -23,6 +23,21 @@ describe('the first visit’s weight', () => {
     expect(html).not.toContain('src="/sprites/windsock.png"');
   });
 
+  it('the solitaire games’ deals and rules come with their screen, not with the home page', () => {
+    // Every file the page itself brings in, by its own imports (a game's screen is import()ed: gameViews.ts).
+    const seen = new Set<string>();
+    const follow = (file: string) => {
+      if (seen.has(file) || !fs.existsSync(file)) return;
+      seen.add(file);
+      const src = fs.readFileSync(file, 'utf8').replace(/^import type [^;]+;/gm, '');
+      for (const [, to] of src.matchAll(/^(?:import|export)\b[^;]*?from '(\.[^']+)';/gm)) follow(`${file.slice(0, file.lastIndexOf('/'))}/${to.replace(/^\.\//, '')}${/\.\w+$/.test(to) ? '' : '.ts'}`);
+    };
+    follow(`${client}/src/main.ts`);
+    const names = [...seen].map((f) => f.slice(f.lastIndexOf('/') + 1));
+    expect(names).toEqual(expect.arrayContaining(['shell.ts', 'lobby.ts', 'solSaved.ts']));
+    expect(names.filter((n) => /^(solitaireDeals|solitaireView|solPlayer|solArt)/.test(n))).toEqual([]);
+  });
+
   it('the Jigsaw picker’s thumbnails are 240 px, and light', async () => {
     let total = 0;
     for (const img of PUZZLE_IMAGES) {

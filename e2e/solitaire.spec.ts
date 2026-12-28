@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
-import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
-import type { SolitaireView } from '../packages/shared/src/solitaire';
+import type { SolCard } from '../packages/shared/src/solitaire';
 import { expect, newPlayer, test } from './fixtures';
-import { at, enterName, joinByInvite, notNow, tableCode, watchErrors } from './helpers';
+import { at, joinByInvite, notNow, openPage, start, tableCode, tapBar, watchErrors } from './helpers';
+import { faceUp, gameWith, nearlyWon, losable, noMovesLeft, openGame, pile, saved } from './solGames';
 
 test('a first visit to /solitaire deals you straight in, with nothing asked', async ({ page }) => {
   const errors = watchErrors(page);
@@ -49,7 +49,7 @@ test('Spider from its address is one suit, and FreeCell deals every card face up
   await expect(tab.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(52);
 });
 
-test('Back in a game on your own asks first: Keep playing is the same deal, End game its page', async ({ page }) => {
+test('Back in a game on your own asks first: Keep playing is the same deal, Leave game its page, with the game to go back to', async ({ page }) => {
   // (User, 2026-12-14: on an iPhone Back is a swipe in from the edge, easy to make while playing.)
   const errors = watchErrors(page);
   await page.goto(at('/solitaire'));
@@ -59,17 +59,27 @@ test('Back in a game on your own asks first: Keep playing is the same deal, End 
   await expect.poll(async () => (await shown()).length).toBe(10);
   const mine = await shown();
   await page.goBack();
-  await expect(page.locator('#leave-title')).toHaveText('End your game?');
-  await expect(page.locator('#leave-text')).toHaveText('Going back ends this game of Solitaire.');
+  // (It's saved on the device: user, 2026-12-28.)
+  await expect(page.locator('#leave-title')).toHaveText('Leave your game?');
+  await expect(page.locator('#leave-text')).toHaveText('It’s saved on this device, so you can rejoin it any time.');
   await page.locator('#leave-stay').click();
   await expect(page.locator('#leave')).toBeHidden();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
   expect(await shown()).toEqual(mine);
-  // End game: Solitaire's page, to start another.
+  // Leave game: Solitaire's page, to go back to it or start another.
   await page.goBack();
   await page.locator('#leave-go').click();
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
-  await expect(page.locator('.tb-go [data-act="start"]')).toHaveText('Start Solitaire');
+  await expect(page.locator('.tb-go .pc-btn')).toHaveText(['New game', 'Rejoin your game']);
+  await page.locator('.tb-go [data-act="carry-on"]').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
+  await expect.poll(shown).toEqual(mine);
+  await page.goBack();
+  await page.locator('#leave-go').click();
+  await page.locator('.tb-go [data-act="start"]').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
+  await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
+  expect(await shown()).not.toEqual(mine);
   expect(errors).toEqual([]);
 });
 
@@ -99,104 +109,39 @@ test('a friend at the table: tap their name to watch their game, and Back to my 
   await friend.context().close();
 });
 
-const suit = (s: string, to = 13) => 'A23456789TJQK'.slice(0, to).split('').map((r) => `${r}${s}0`);
-
-/** A Solitaire deal one card from won, as the server would send it. */
-const nearlyWon = (over: Partial<SolitaireView> = {}): SolitaireView => ({
-  variant: 'klondike',
-  suits: 4,
-  owner: 'me',
-  mine: true,
-  back: 4,
-  deal: 1,
-  stock: 0,
-  waste: [],
-  wasteShown: 0,
-  foundations: [suit('S'), suit('H'), suit('D'), suit('C', 12)],
-  cells: [],
-  tableau: [{ down: 0, up: ['KC0'] }, ...Array.from({ length: 6 }, () => ({ down: 0, up: [] }))],
-  pyramid: [],
-  turned: 0,
-  draw: 3,
-  trips: 0,
-  undo: true,
-  canUndo: false,
-  won: false,
-  stuck: false,
-  finishing: false,
-  ...over,
-});
-
-/** Join a pretend table that's playing Solitaire (or `game`): the test plays the server. Returns what to send, and what the page sent. */
-async function pretendTable(page: Page, game: 'klondike' | 'freecell' | 'pyramid' = 'klondike') {
-  await page.route('**/api/table**', (route) => route.fulfill({ json: { ok: true, from: 'Gus', for: null, game, people: ['Gus'], away: [], full: false } }));
-  const sent: { t: string; m?: { t: string } }[] = [];
-  let socket: { send(m: string): void } | null = null;
-  await page.routeWebSocket(/\/ws/, (ws) => {
-    socket = ws;
-    ws.onMessage((m) => {
-      const msg = JSON.parse(String(m));
-      sent.push(msg);
-      if (msg.t !== 'hello') return;
-      ws.send(
-        JSON.stringify({
-          t: 'welcome',
-          v: PROTOCOL_VERSION,
-          session: 's',
-          name: 'Ivy',
-          reclaimed: false,
-          alias: 'me',
-          voice: { enabled: false, iceServers: [] },
-          room: { code: 'BCDFGH', kind: 'private' },
-          game,
-          members: [{ id: 'me', name: 'Ivy', color: 0, connected: true }],
-          chat: [],
-          chatFilter: 'hide',
-          table: { pick: game, seats: [], ready: [], players: 4, mahjong: { points: false, full: false } },
-        }),
-      );
-    });
-  });
-  await page.goto(at('/r/BCDFGH'));
-  await enterName(page, 'join', 'Ivy');
-  await page.getByRole('button', { name: 'Join with mic off' }).click();
-  await expect(page.locator('#game')).toHaveAttribute('data-view', game);
-  const show = (view: SolitaireView) => socket!.send(JSON.stringify({ t: 'g', m: { t: 'solitaire', view } }));
-  return { show, sent };
-}
-
-test('the last card home: the cards hop, then You won! with Deal again', async ({ page }) => {
+test('the last card home: the cards hop, then You won! with Deal again; a win isn’t kept', async ({ page }) => {
   const errors = watchErrors(page);
-  const { show, sent } = await pretendTable(page);
-  show(nearlyWon());
+  await openGame(page, nearlyWon());
   await expect(page.locator('#solitaire-view .sol-card')).toHaveCount(9);
-  show(nearlyWon({ foundations: [suit('S'), suit('H'), suit('D'), suit('C')], tableau: Array.from({ length: 7 }, () => ({ down: 0, up: [] })), won: true }));
+  // (One card left, and it goes by itself.)
   const sheet = page.locator('#solitaire-view .sol-sheet');
   await expect(sheet.locator('h2')).toHaveText('You won!');
+  expect(await saved(page, 'klondike')).toBeNull();
   await sheet.getByRole('button', { name: 'Deal again' }).click();
-  await expect.poll(() => sent.some((m) => m.t === 'g' && m.m?.t === 'sol-new')).toBe(true);
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#solitaire-view .sol-card')).toHaveCount(29);
   expect(errors).toEqual([]);
 });
 
 test('no moves left: a strip at the foot says so, with Deal again, and Undo while there’s a move to take back', async ({ page }) => {
-  const { show, sent } = await pretendTable(page);
-  const stuck = nearlyWon({ stock: 5, foundations: [[], [], [], []], tableau: [{ down: 3, up: ['2S0'] }, ...['5H0', '8D0', 'JS0', '9C0', '3H0', 'QD0'].map((c) => ({ down: 0, up: [c] }))], stuck: true });
-  show(stuck);
+  await openGame(page, noMovesLeft(false));
   const strip = page.locator('#solitaire-view .sol-strip-note');
   await expect(strip).toContainText('No moves left.');
   // Nothing to take back: no Undo there, and the corner's is out of sight.
   await expect(strip.getByRole('button', { name: 'Undo' })).toHaveCount(0);
   await expect(page.locator('#solitaire-view .sol-undo')).toBeHidden();
   await strip.getByRole('button', { name: 'Deal again' }).click();
-  await expect.poll(() => sent.some((m) => m.t === 'g' && m.m?.t === 'sol-new')).toBe(true);
-  show({ ...stuck, canUndo: true });
+  await expect(strip).toBeHidden();
+  await expect(page.locator('#solitaire-view .sol-card')).toHaveCount(29);
+  await openGame(page, noMovesLeft(true));
+  await expect(strip).toContainText('No moves left.');
+  const before = (await saved(page, 'klondike'))!.moves;
   await strip.getByRole('button', { name: 'Undo' }).click();
-  await expect.poll(() => sent.some((m) => m.t === 'g' && m.m?.t === 'sol-undo')).toBe(true);
+  await expect.poll(async () => (await saved(page, 'klondike'))!.moves).toBe(before + 1);
 });
 
 test('Undo: in the bottom-left corner, greyed until there’s a move to take back; gone with Undo off', async ({ page }) => {
-  const { show, sent } = await pretendTable(page);
-  show(nearlyWon({ stock: 5, foundations: [[], [], [], []] }));
+  await page.goto(at('/solitaire'));
   const undo = page.locator('#solitaire-view .sol-undo');
   await expect(undo).toBeVisible();
   await expect(undo).toBeDisabled();
@@ -204,29 +149,26 @@ test('Undo: in the bottom-left corner, greyed until there’s a move to take bac
   const view = page.viewportSize()!;
   expect(box.x).toBeLessThan(40);
   expect(box.y + box.height).toBeGreaterThan(view.height - 40);
-  show(nearlyWon({ stock: 5, foundations: [[], [], [], []], deal: 1, canUndo: true }));
+  const dealt = await faceUp(page);
+  await pile(page).click();
   await expect(undo).toBeEnabled();
+  await expect.poll(async () => (await faceUp(page)).length).toBe(10);
   await undo.click();
-  await expect.poll(() => sent.filter((m) => m.t === 'g' && m.m?.t === 'sol-undo').length).toBe(1);
-  show(nearlyWon({ stock: 5, foundations: [[], [], [], []], undo: false, canUndo: false }));
+  await expect.poll(() => faceUp(page)).toEqual(dealt);
+  await expect(undo).toBeDisabled();
+  await openGame(page, gameWith('klondike', { tableau: nearlyWon().board.tableau.map((c, i) => (i ? { down: [], up: [(['2S0', '5H0', '8D0', 'JS0', '9C0', '3H0'] as SolCard[])[i - 1]] } : c)) }, { undo: false }));
   await expect(undo).toBeHidden();
 });
 
-/** FreeCell with a run of three (9, 8, 7) on the first column that goes on the 10 of spades, before and after it does. */
-const runOfThree = (moved: boolean): SolitaireView => ({
-  ...nearlyWon(),
-  variant: 'freecell',
-  foundations: [[], [], [], []],
-  cells: [null, null, null, null],
-  tableau: [
-    { down: 0, up: moved ? ['KD0'] : ['KD0', '9H0', '8S0', '7H0'] },
-    { down: 0, up: moved ? ['TS0', '9H0', '8S0', '7H0'] : ['TS0'] },
-    ...['2C0', '3D0', '4C0', '5D0', '6C0', 'QC0'].map((c) => ({ down: 0, up: [c] })),
-  ],
-});
+/** FreeCell with a run of three (9, 8, 7) on the first column that goes on the 10 of spades. The other columns have the rest under their last card. */
+const runOfThree = () => {
+  const tops: SolCard[] = ['2C0', '3D0', '4C0', '5D0', '6C0', 'QC0'];
+  return gameWith('freecell', { tableau: [{ down: [], up: ['KD0', '9H0', '8S0', '7H0'] }, { down: [], up: ['TS0'] }, ...tops.map((c) => ({ down: [], up: [c] }))] }, { rest: (b, cards) => cards.forEach((c, i) => b.tableau[2 + (i % 6)].up.unshift(c)) });
+};
 
 /** Once the cards have stopped moving (the deal comes out of the pile). */
 const settled = (page: Page) => page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition));
+const cardIn = (page: Page) => (k: string) => page.locator(`#solitaire-view .sol-card[data-k="${k}"]`);
 
 /** Where each of these cards is now (data-pile), and every pile it's put on from now, in order. */
 async function watchPiles(page: Page, keys: string[]) {
@@ -251,17 +193,14 @@ async function watchPiles(page: Page, keys: string[]) {
 test('FreeCell: a run that goes across plays out a card at a time, through the free cells', async ({ page }) => {
   // (User, 2026-12-14: "the version I'm used to playing shows each card moving really quickly".)
   const errors = watchErrors(page);
-  const { show, sent } = await pretendTable(page, 'freecell');
-  show(runOfThree(false));
-  const card = (k: string) => page.locator(`#solitaire-view .sol-card[data-k="${k}"]`);
+  await openGame(page, runOfThree());
+  const card = cardIn(page);
   await expect(card('7H0')).toHaveAttribute('data-pile', 't0');
   await settled(page);
   const piles = await watchPiles(page, ['9H0', '8S0', '7H0']);
   // Tap the 9: the run goes onto the 10.
   const nine = (await card('9H0').boundingBox())!;
   await page.mouse.click(nine.x + nine.width / 2, nine.y + 4);
-  await expect.poll(() => sent.find((m) => m.t === 'g' && m.m?.t === 'sol-move')?.m).toEqual({ t: 'sol-move', from: 't0', at: 1, to: 't1' });
-  show(runOfThree(true));
   // The 7 and the 8 into free cells, the 9 across, then the 8 and the 7 back onto it.
   await expect.poll(piles).toEqual({ '9H0': ['t0', 't1'], '8S0': ['t0', 'c1', 't1'], '7H0': ['t0', 'c0', 't1'] });
   await expect(page.locator('#solitaire-view .sol-card[data-pile^="c"]')).toHaveCount(0);
@@ -272,9 +211,8 @@ test('FreeCell: a run that goes across plays out a card at a time, through the f
 });
 
 test('FreeCell: a run you drag across lands as you put it, without playing out', async ({ page }) => {
-  const { show, sent } = await pretendTable(page, 'freecell');
-  show(runOfThree(false));
-  const card = (k: string) => page.locator(`#solitaire-view .sol-card[data-k="${k}"]`);
+  await openGame(page, runOfThree());
+  const card = cardIn(page);
   await expect(card('7H0')).toHaveAttribute('data-pile', 't0');
   await settled(page);
   const piles = await watchPiles(page, ['9H0', '8S0', '7H0']);
@@ -284,32 +222,29 @@ test('FreeCell: a run you drag across lands as you put it, without playing out',
   await page.mouse.down();
   await page.mouse.move(ten.x + ten.width / 2, ten.y + ten.height / 2, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(() => sent.find((m) => m.t === 'g' && m.m?.t === 'sol-move')?.m).toEqual({ t: 'sol-move', from: 't0', at: 1, to: 't1' });
-  show(runOfThree(true));
   await expect(card('7H0')).toHaveAttribute('data-pile', 't1');
   expect(await piles()).toEqual({ '9H0': ['t0', 't1'], '8S0': ['t0', 't1'], '7H0': ['t0', 't1'] });
 });
 
 /** Pyramid with a known foot row (6, K, 2, 9, 3, Q, 4) and a 7 turned up from the pile. */
-const pyramidDeal = (): SolitaireView => ({
-  ...nearlyWon(),
-  variant: 'pyramid',
-  stock: 5,
-  waste: ['7C0'],
-  wasteShown: 1,
-  foundations: [[]],
-  tableau: [],
-  pyramid: [...'A23456789TJQKA23456789TJ'.slice(0, 21).split('').map((r, i) => `${r}${'SD'[i % 2]}1`), '6H0', 'KS0', '2C0', '9D0', '3S0', 'QC0', '4H0'],
-});
+const pyramidDeal = () =>
+  gameWith('pyramid', { waste: ['7C0'], wasteShown: 1 }, {
+    rest: (b, cards) => {
+      const foot: SolCard[] = ['6H0', 'KS0', '2C0', '9D0', '3S0', 'QC0', '4H0'];
+      const others = cards.filter((c) => !foot.includes(c));
+      b.pyramid = [...others.splice(0, 21), ...foot];
+      b.stock = others;
+    },
+  });
 
 test('Pyramid: tap a card to pick it up and the one that makes 13 to take both off; a King goes on its own', async ({ page }) => {
   const errors = watchErrors(page);
-  const { show, sent } = await pretendTable(page, 'pyramid');
-  show(pyramidDeal());
-  const card = (k: string) => page.locator(`#solitaire-view .sol-card[data-k="${k}"]`);
+  await openGame(page, pyramidDeal());
+  const card = cardIn(page);
   await expect(card('4H0')).toHaveAttribute('data-pile', 'p27');
   await settled(page);
-  const moves = () => sent.filter((m) => m.t === 'g' && m.m?.t === 'sol-move').map((m) => m.m);
+  const moves = async () => (await saved(page, 'pyramid'))!.moves;
+  const off = (k: string) => expect(card(k)).not.toHaveAttribute('data-pile', /^[pw]/);
   const tap = async (k: string) => {
     const b = (await card(k).boundingBox())!;
     await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
@@ -319,48 +254,136 @@ test('Pyramid: tap a card to pick it up and the one that makes 13 to take both o
   await expect(card('6H0')).toHaveClass(/sol-picked/);
   await tap('6H0');
   await expect(card('6H0')).not.toHaveClass(/sol-picked/);
-  // A 2 and a 9 make 11: the 9 is picked instead, and nothing is sent.
+  // A 2 and a 9 make 11: the 9 is picked instead, and nothing moves.
   await tap('2C0');
   await tap('9D0');
   await expect(card('9D0')).toHaveClass(/sol-picked/);
   await expect(card('2C0')).not.toHaveClass(/sol-picked/);
-  expect(moves()).toEqual([]);
+  expect(await moves()).toBe(1);
   // The 9 and the 4 make 13.
   await tap('4H0');
-  await expect.poll(moves).toEqual([{ t: 'sol-move', from: 'p24', at: 0, to: 'p27' }]);
+  await expect.poll(moves).toBe(2);
+  await off('9D0');
+  await off('4H0');
   // The 6 and the 7 turned up from the pile; then the King on its own.
   await tap('6H0');
   await tap('7C0');
+  await expect.poll(moves).toBe(3);
+  await off('6H0');
+  await off('7C0');
   await tap('KS0');
-  await expect.poll(moves).toEqual([
-    { t: 'sol-move', from: 'p24', at: 0, to: 'p27' },
-    { t: 'sol-move', from: 'p21', at: 0, to: 'w' },
-    { t: 'sol-move', from: 'p22', at: 0, to: 'f0' },
-  ]);
+  await expect.poll(moves).toBe(4);
+  await off('KS0');
   expect(errors).toEqual([]);
 });
 
 test('Pyramid: drag a card onto the one that makes 13 with it', async ({ page }) => {
-  const { show, sent } = await pretendTable(page, 'pyramid');
-  show(pyramidDeal());
-  const card = (k: string) => page.locator(`#solitaire-view .sol-card[data-k="${k}"]`);
+  await openGame(page, pyramidDeal());
+  const card = cardIn(page);
   await expect(card('QC0')).toHaveAttribute('data-pile', 'p26');
   await settled(page);
-  // The 3 dropped on the King (16): it goes back, and nothing is sent.
-  const from = (await card('3S0').boundingBox())!;
-  const to = (await card('KS0').boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
-  await page.mouse.up();
+  const drag = async (a: string, b: string) => {
+    const from = (await card(a).boundingBox())!;
+    const to = (await card(b).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  // The 3 dropped on the King (16): it goes back, and nothing moves.
+  await drag('3S0', 'KS0');
   await expect(card('3S0')).toHaveAttribute('data-pile', 'p25');
-  expect(sent.some((m) => m.t === 'g' && m.m?.t === 'sol-move')).toBe(false);
+  expect((await saved(page, 'pyramid'))!.moves).toBe(1);
   // The 9 onto the 4: 13.
-  const nine = (await card('9D0').boundingBox())!;
-  const four = (await card('4H0').boundingBox())!;
-  await page.mouse.move(nine.x + nine.width / 2, nine.y + nine.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(four.x + four.width / 2, four.y + four.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(() => sent.find((m) => m.t === 'g' && m.m?.t === 'sol-move')?.m).toEqual({ t: 'sol-move', from: 'p24', at: 0, to: 'p27' });
+  await drag('9D0', '4H0');
+  await expect.poll(async () => (await saved(page, 'pyramid'))!.moves).toBe(2);
+  await expect(card('9D0')).not.toHaveAttribute('data-pile', /^p/);
+});
+
+/** Pictures on the cards that can't be shown: an address that doesn't load now. */
+const missingArt = (page: Page) =>
+  page.locator('#solitaire-view').evaluate(async (el) => {
+    const all = Array.from(el.querySelectorAll('*'));
+    const urls = new Set(all.flatMap((e) => [e.getAttribute('src'), e.getAttribute('href'), ...Array.from(getComputedStyle(e).backgroundImage.matchAll(/url\("([^"]+)"\)/g), (m) => m[1])]).filter((u): u is string => !!u && /blob:|\/art\/(cards|backs)\//.test(u)));
+    if (!urls.size) return ['no pictures at all'];
+    const loads = (u: string) => new Promise<boolean>((r) => Object.assign(new Image(), { onload: () => r(true), onerror: () => r(false), src: u }));
+    const out: string[] = [];
+    for (const u of urls) if (!(await loads(u))) out.push(u);
+    return out;
+  });
+
+test('no service: play, take back, deal again and start another game, with nothing in the way', async ({ page }) => {
+  const errors = watchErrors(page);
+  const signal = await losable(page);
+  await openPage(page, null);
+  await page.locator('.lobby-games [data-game="klondike"]').click();
+  await start(page, 'klondike');
+  await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
+  await page.waitForLoadState('networkidle');
+  await signal.cut();
+  const overlay = page.locator('#reconnect');
+  const dealt = await faceUp(page);
+  await pile(page).click();
+  await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
+  await page.locator('#solitaire-view .sol-undo').click();
+  await expect.poll(() => faceUp(page)).toEqual(dealt);
+  // Long enough for the page to have noticed, and tried again.
+  await page.waitForTimeout(12_000);
+  await expect(overlay).toBeHidden();
+  await pile(page).click();
+  await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
+  // Deal again, three times over, each with its own card back.
+  for (let i = 0; i < 3; i++) {
+    const was = await faceUp(page);
+    await page.locator('#btn-menu').click();
+    await page.locator('[data-menu-item="deal"]').click();
+    await expect.poll(async () => (await faceUp(page)).join() !== was.join() && (await faceUp(page)).length).toBe(7);
+    await page.waitForTimeout(700);
+  }
+  // Every picture on the table is there: the backs, and the Kings and Queens turned up.
+  for (let i = 0; i < 6; i++) await pile(page).click();
+  expect(await missingArt(page)).toEqual([]);
+  // Another game, from the home page, still with no service.
+  await page.locator('#btn-menu').click();
+  await page.locator('#menu-lobby').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
+  await page.locator('.lobby-games [data-game="freecell"]').click();
+  await start(page, 'freecell');
+  await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(52);
+  await expect(overlay).toBeHidden();
+  expect(await missingArt(page)).toEqual([]);
+  // Service again: nothing on the screen changes.
+  const mine = await faceUp(page);
+  await signal.back();
+  await page.waitForTimeout(6000);
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'freecell');
+  expect(await faceUp(page)).toEqual(mine);
+  await expect(overlay).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('no service: a win still has its cheer and its sheet, and goes in Messages once there’s service again', async ({ page, browser }) => {
+  const friend = await newPlayer(browser, page);
+  // (The King goes by itself as the game opens: so with the pile used up but one card face down.)
+  const signal = await losable(page);
+  const g = nearlyWon();
+  g.board.foundations[3] = g.board.foundations[3].slice(0, 11);
+  g.board.tableau[0] = { down: ['QC0'], up: ['KC0'] };
+  await openGame(page, g);
+  const code = await tableCode(page, 'Jesse');
+  await joinByInvite(friend, code, 'Penny');
+  await notNow(page);
+  await expect(page.locator('#solitaire-view .sol-who')).toHaveText('Penny');
+  await signal.cut('closed');
+  // A small sign that Penny's out of reach, and nothing over the game.
+  await expect(page.locator('#solitaire-view .sol-lost')).toBeVisible();
+  await expect(page.locator('#reconnect')).toBeHidden();
+  const king = (await cardIn(page)('KC0').boundingBox())!;
+  await page.mouse.click(king.x + king.width / 2, king.y + king.height / 2);
+  await expect(page.locator('#solitaire-view .sol-sheet h2')).toHaveText('You won!');
+  await signal.back();
+  await expect(page.locator('#solitaire-view .sol-lost')).toBeHidden({ timeout: 30_000 });
+  await tapBar(friend, '#btn-chat');
+  await expect(friend.locator('#chat')).toContainText('Jesse won Solitaire!');
+  await friend.context().close();
 });

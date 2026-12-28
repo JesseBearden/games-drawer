@@ -65,6 +65,9 @@ export default defineConfig({
               // fetch the word lists with them.
               includeDependenciesRecursively: false,
             },
+            // The solitaire games' bank of deals (98 KB zipped), so it isn't downloaded again each
+            // time their screen changes.
+            { name: 'solitaire-deals', test: /[\\/]client[\\/]src[\\/]solitaireDeals\.json$/ },
             // What names and the filter share, on its own, so an update doesn't rename the filter's file.
             { name: 'look-alike', test: /[\\/]shared[\\/]src[\\/](lookAlike|chatModes)\.ts$/ },
           ],

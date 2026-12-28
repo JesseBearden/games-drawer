@@ -7,6 +7,7 @@ import { GAME_RULES } from './gameRules';
 import { AWAY_SVG, COMPUTER_SVG, escapeHtml } from './html';
 import type { JigsawPicker } from './jigsawPicker';
 import type { RejoinButton } from './rejoin';
+import { savedGame } from './solSaved';
 import { onStaging } from './staging';
 import type { MicMark, ShellApi, View } from './views';
 
@@ -221,6 +222,13 @@ export function playStripHtml(id: GameId, status: string, together = false, busy
   const label = together ? `Play ${escapeHtml(g.name)} with everyone` : startWords(id);
   return `<div class="tb-go" data-key="go"><p><span class="tb-next">${escapeHtml(g.name)}</span>${status ? `<span class="tb-status">${status}</span>` : ''}</p><button class="pc-btn pc-btn-main pc-btn-big" data-act="${together ? 'play' : 'start'}" type="button"${busy ? ' disabled' : ''}>${label}</button></div>`;
 }
+
+/**
+ * A solitaire game's page with a game of yours saved (user, 2026-12-28): back into it, or a new one,
+ * which takes its place.
+ */
+export const savedStripHtml = () =>
+  '<div class="tb-go tb-go-two" data-key="go"><button class="pc-btn pc-btn-plain pc-btn-big" data-act="start" type="button">New game</button><button class="pc-btn pc-btn-main pc-btn-big" data-act="carry-on" type="button">Rejoin your game</button></div>';
 
 /**
  * Stepped out of a running game (user, 2026-12-14): the strip that takes you back into it. On the
@@ -1118,6 +1126,7 @@ export class LobbyView implements View {
     if (picked) return otherGameStripHtml(picked, id, this.shell.opening, this.readyStatus(true));
     // With friends here, just the game's name and the button (user, 2026-12-14).
     if (here > 1) return playStripHtml(id, '', true, this.shell.opening);
+    if (isSolVariant(id) && savedGame(id)?.begun) return savedStripHtml();
     // (Jigsaw's line names the puzzle you'd start: review 2026-12-15.)
     return playStripHtml(id, id === 'jigsaw' ? (this.picker?.summary() ?? '') : aloneLine(id, c), false, this.shell.opening);
   }
@@ -1246,7 +1255,10 @@ export class LobbyView implements View {
     }
     html += '<h2 class="pc-h3">Undo</h2><div class="tb-count" role="radiogroup" aria-label="Undo">';
     html += choice('data-sol-undo', 1, r.undo, 'On') + choice('data-sol-undo', 0, !r.undo, 'Off');
-    html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>`;
+    // (The game you have saved was dealt by its own: they're for the next.)
+    const saved = this.table.pick === game ? null : savedGame(game);
+    const other = saved?.begun && (saved.rules.draw !== r.draw || saved.rules.trips !== r.trips || (game === 'spider' && saved.suits !== c.spider));
+    html += `</div><p class="tb-sub">${r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.'}</p>${other ? '<p class="tb-sub">The game you have saved keeps the rules it started with. These are for the next one.</p>' : ''}`;
     return html + '</section>';
   }
 
@@ -1531,6 +1543,9 @@ export class LobbyView implements View {
       // On your own: the game starts at once (the table opens on the server now, if it isn't yet).
       this.shell.play('lobbyJoin');
       this.shell.start(page, this.choicesFor(page));
+    } else if (act === 'carry-on' && page) {
+      this.shell.play('lobbyJoin');
+      this.shell.start(page, this.choicesFor(page), false);
     } else if (act === 'play' && page && this.table.pick !== page) {
       // For the whole table, and your I'm ready: everyone is brought here when the server says so.
       // (Another game picked already: this one instead.)

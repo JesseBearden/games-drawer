@@ -1,4 +1,4 @@
-import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
+import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SolVariant, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
 import type { RejoinButton } from './rejoin';
@@ -9,6 +9,20 @@ export type MicMark = 'on' | 'muted' | 'off';
 export interface Device {
   touch: boolean;
   small: boolean;
+}
+
+/** How the solitaire game on this page stands with the table, which isn't needed to play it. */
+export interface SoloApi {
+  /** New game was pressed: what to deal, asked for once. Null: the saved game goes on, if there is one. */
+  takeDeal(): GameChoices | null;
+  /** The choices made for it while this page is open (or the table's, playing with friends); null if none have been. */
+  chosen(game: SolVariant): GameChoices | null;
+  /** The table is playing it too, and can be told how it stands. */
+  readonly linked: boolean;
+  /** The table can't be reached just now. */
+  readonly lost: boolean;
+  /** A move was made: a table that closed behind the game opens again. */
+  played(): void;
 }
 
 /** What the room shell offers the view on screen (lobby or a game). */
@@ -36,9 +50,10 @@ export interface ShellApi {
   goTo(page: GameId | null): void;
   /**
    * Start on a game's page, on your own (user, 2026-12-14): the game starts at once, with those
-   * choices. The table opens on the server now, if it isn't open yet.
+   * choices. The table opens on the server now, if it isn't open yet. (`deal` false: your saved
+   * solitaire game goes on, if there is one.)
    */
-  start(game: GameId, choices: GameChoices): void;
+  start(game: GameId, choices: GameChoices, deal?: boolean): void;
   /** Your choices on a game's page (before anyone picks it): kept while this page is open. */
   choices(game: GameId): GameChoices;
   setChoices(game: GameId, choices: GameChoices): void;
@@ -101,6 +116,8 @@ export interface ShellApi {
   readonly proposeAgainAt: number;
   /** That wait is from a vote of yours that kept the game (else a proposal turned down as one too many). */
   readonly proposeAgainKept: boolean;
+  /** For the solitaire games' screen, whose game is this page's own (user, 2026-12-28). */
+  readonly solo: SoloApi;
   toast(text: string): void;
   /** They're still here, though they've sent nothing (the table stays open). Cheap to call often. */
   stillHere(): void;
@@ -147,6 +164,10 @@ export interface View {
   onSwap?(): void;
   /** The page between games changed (ShellApi.page): a link, Back, or the table moving. */
   onPage?(): void;
+  /** The table can be told things again, or can't (SoloApi.linked, .lost). */
+  onLink?(): void;
+  /** What's on screen is saved on this device, and can be come back to. */
+  readonly saved?: boolean;
   /** Aliases of people talking in voice right now. */
   onSpeaking?(aliases: Set<string>): void;
   onPong?(at: number): void;

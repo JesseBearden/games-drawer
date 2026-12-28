@@ -1,10 +1,13 @@
 import type { BrowserContext, Page } from '@playwright/test';
+import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
 import { expect, newPlayer, test } from './fixtures';
-import { at, createTable, joinByInvite, notNow, openPage, pickGame, ready, start, tapBar, watchErrors } from './helpers';
+import { at, createTable, joinByInvite, notNow, openPage, pickGame, ready, start, tapBar, toLobby, watchErrors } from './helpers';
+import { gameWith, openGame, saved } from './solGames';
 
 /**
  * Back to your game after a phone dies, a tab closes or a stray swipe Back (user, 2026-12-28): the
- * home page's "Rejoin your Solitaire game?".
+ * home page's "Rejoin your Hearts game?". A solitaire game is saved in the browser as well (user,
+ * later that day), so it's offered however long its table has been gone.
  */
 
 const button = (page: Page) => page.locator('#lobby-view [data-act="rejoin"]');
@@ -28,8 +31,11 @@ async function homeInNewTab(context: BrowserContext) {
   return tab;
 }
 
-test('Solitaire: close the tab, open the home page, and Rejoin is the same deal', async ({ page }) => {
-  const mine = await playSolitaire(page);
+test('close the tab, open the home page, and the button comes without moving anything', async ({ page }) => {
+  await openPage(page, 'hearts');
+  await start(page, 'hearts');
+  await expect(page.locator('#hearts-view .ct-hand .card[data-card]')).toHaveCount(13);
+  const mine = await hand(page);
   const context = page.context();
   await page.close();
 
@@ -51,18 +57,67 @@ test('Solitaire: close the tab, open the home page, and Rejoin is the same deal'
   const before = await places();
   answer();
   await expect(button(tab)).toBeVisible();
-  await expect(button(tab)).toHaveText('Rejoin your Solitaire game?');
+  await expect(button(tab)).toHaveText('Rejoin your Hearts game?');
   // Nothing moved as it came.
   expect(await places()).toEqual(before);
   // It's under Games Drawer, above everything else, all on screen.
   await expect(button(tab)).toBeInViewport({ ratio: 1 });
 
   await button(tab).click();
-  await expect(tab.locator('#game')).toHaveAttribute('data-view', 'klondike');
-  await expect(tab).toHaveURL(/\/solitaire$/);
-  expect(await deal(tab)).toEqual(mine);
+  await expect(tab.locator('#game')).toHaveAttribute('data-view', 'hearts');
+  await expect(tab.locator('#hearts-view .ct-hand .card[data-card]')).toHaveCount(13);
+  expect(await hand(tab)).toEqual(mine);
   await expect(tab.locator('#reconnect')).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('Solitaire is saved: the tab closed and its table gone, it’s the same deal, moves to take back and all', async ({ page }) => {
+  const mine = await playSolitaire(page);
+  await expect.poll(() => remembered(page)).not.toBeNull();
+  const { code } = JSON.parse((await remembered(page))!) as { code: string };
+  const context = page.context();
+  await page.close();
+  // (A solitaire table waits ten minutes, even here: this is what the server says once it's closed.)
+  const tab = await context.newPage();
+  const errors = watchErrors(tab);
+  await tab.route('**/api/table**', (route) => route.fulfill({ json: { ok: false, reason: 'closed' } }));
+  await openPage(tab, null);
+  await expect(button(tab)).toHaveText('Rejoin your Solitaire game?');
+  await expect(button(tab)).toBeVisible();
+  await button(tab).click();
+  await expect(tab.locator('#game')).toHaveAttribute('data-view', 'klondike');
+  await expect(tab).toHaveURL(/\/solitaire$/);
+  await expect(tab.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
+  expect(await deal(tab)).toEqual(mine);
+  await tab.locator('#solitaire-view .sol-undo').click();
+  await expect(tab.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
+  // A table of its own again, for Invite, with nothing said about the old one.
+  await expect.poll(() => remembered(tab)).not.toBeNull();
+  expect(JSON.parse((await remembered(tab))!)).not.toMatchObject({ code });
+  await expect(tab.getByText(/closed/i).filter({ visible: true })).toHaveCount(0);
+  await expect(tab.locator('#reconnect')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('each solitaire game keeps its place: the last one played is on the home page, the others on theirs', async ({ page }) => {
+  await openGame(page, gameWith('spider', { tableau: Array.from({ length: 10 }, (_, i) => ({ down: [], up: [`${'A23456789T'[i]}S0`] })) }));
+  const spider = await deal(page);
+  await toLobby(page);
+  await page.locator('.lobby-games [data-game="klondike"], #btn-back').first().click();
+  if ((await page.locator('#lobby-view').getAttribute('data-page')) === 'landing') await page.locator('.lobby-games [data-game="klondike"]').click();
+  await start(page, 'klondike');
+  await page.locator('#solitaire-view .sol-card[data-pile="stock"]').click();
+  await expect.poll(async () => (await saved(page, 'klondike'))?.moves).toBe(1);
+  // On your own at a table between games, the home page offers it.
+  await toLobby(page);
+  if ((await page.locator('#lobby-view').getAttribute('data-page')) !== 'landing') await page.locator('#btn-back').click();
+  await expect(button(page)).toHaveText('Rejoin your Solitaire game?');
+  await expect(button(page)).toBeVisible();
+  // Spider's own page has the other.
+  await page.locator('.lobby-games [data-game="spider"]').click();
+  await page.locator('.tb-go [data-act="carry-on"]').click();
+  await expect(page.locator('#game')).toHaveAttribute('data-view', 'spider');
+  expect(await deal(page)).toEqual(spider);
 });
 
 test('Hearts with a friend: the same cards in the same seat, and the mic off', async ({ page, browser }) => {
@@ -119,7 +174,7 @@ test('on an iPhone, Back out of a game goes to the home page, and Rejoin puts yo
   expect(errors).toEqual([]);
 });
 
-test('no button after End game or Leave table, or while the table is open', async ({ page, browser }) => {
+test('no button while the game’s open, or after End game or Leave table; a saved solitaire game is still offered', async ({ page, browser }) => {
   // Open in this tab: a reload goes straight back in, as ever, with no button on the way.
   const mine = await playSolitaire(page);
   await page.reload();
@@ -130,17 +185,28 @@ test('no button after End game or Leave table, or while the table is open', asyn
   const other = await homeInNewTab(page.context());
   await other.waitForTimeout(3000);
   await expect(button(other)).toBeHidden();
-  // Once that one ends its game, there's nothing to go back to.
+  // Once that one leaves its game it's offered here, from what's saved: the table isn't.
   await page.goBack();
   await page.locator('#leave-go').click();
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
   await expect.poll(() => remembered(page)).toBeNull();
   await openPage(other, null);
-  await expect(button(other)).toHaveCount(0);
+  await expect(button(other)).toBeVisible();
+  await expect(button(other)).toHaveText('Rejoin your Solitaire game?');
   await other.close();
+  // Hearts isn't saved: ended, there's nothing to go back to. (With no solitaire game saved.)
+  await page.evaluate(() => localStorage.removeItem('gd.sol.klondike'));
+  await openPage(page, 'hearts');
+  await start(page, 'hearts');
+  await expect.poll(() => remembered(page)).not.toBeNull();
+  await page.goBack();
+  await page.locator('#leave-go').click();
+  await expect.poll(() => remembered(page)).toBeNull();
+  await openPage(page, null);
+  await expect(button(page)).toHaveCount(0);
 
   // With a friend: Leave table, from the menu.
-  const code = await createTable(page, 'Hana', 'klondike');
+  const code = await createTable(page, 'Hana', 'hearts');
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Gil');
   await notNow(page);
@@ -180,7 +246,7 @@ test('once the table has closed: no button, and nothing said about it', async ({
 
   // It closes between the button showing and the tap: that's said, and you're on the home page.
   await tab.evaluate((k) => localStorage.setItem('gd.lastTable', k), kept);
-  await tab.route('**/api/table**', (route) => route.fulfill({ json: { ok: true, from: null, for: null, game: 'hearts', people: [], away: [], full: false, back: 'Ace', here: false } }));
+  await tab.route('**/api/table**', (route) => route.fulfill({ json: { ok: true, from: null, for: null, game: 'hearts', people: [], away: [], full: false, back: 'Ace', here: false, v: PROTOCOL_VERSION } }));
   await openPage(tab, null);
   await button(tab).click();
   await expect(tab.getByText('That table has closed.')).toBeVisible();

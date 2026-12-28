@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_BACK_COUNT, Rng, SOL_KEEP_LEFT_MS, type SolBoard, type ServerMessage, type SolitaireView } from '@tank/shared';
+import { parseGameInput, Rng, SOL_KEEP_LEFT_MS, solNewGame, solPlayDraw, solShownOf, type ServerMessage, type SolGame, type SolitaireView, type SolRules, type SolVariant } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { RoomManager } from '../src/manager';
 import type { Conn, Room } from '../src/room';
-import { SOL_DEAL_GAP_MS, SOL_UNDO_STEPS, SolitaireGame } from '../src/games/solitaire';
+import { SOL_TALLY, SolitaireGame } from '../src/games/solitaire';
+
+/**
+ * The table's side of the solitaire games. Each person's page deals, plays and saves their game
+ * (user, 2026-12-28; packages/client/test/solPlayer.test.ts): the server passes on how it looks to
+ * whoever's watching, and counts deals and wins.
+ */
 
 class FakeConn implements Conn {
   sent: ServerMessage[] = [];
@@ -16,31 +22,29 @@ class FakeConn implements Conn {
     return this.sent.flatMap((m) => (m.t === 'g' && m.m.t === 'solitaire' ? [m.m.view] : []));
   }
   last() {
-    return this.views().at(-1)!;
-  }
-  notes() {
-    return this.sent.flatMap((m) => (m.t === 'g' && m.m.t === 'sol-note' ? [m.m.note] : []));
+    return this.views().at(-1);
   }
 }
 
 function setup() {
   const clock = { now: 1_000_000 };
   const rng = new Rng(5);
+  const log = new MemoryLog();
   const mgr = new RoomManager({
     now: () => clock.now,
-    log: new MemoryLog(),
+    log,
     moderator: new ChatModerator(),
     emptyRoomMs: 60_000,
     maxPrivateRooms: 10,
     chatHistorySize: 10,
     randomInt: (n) => rng.int(0, n - 1),
   });
-  return { clock, mgr };
+  return { clock, mgr, log };
 }
 
 /** Someone opens a table from a game's page (as /solitaire does), and a friend joins it. */
-function table(game: 'klondike' | 'spider' | 'freecell' | 'pyramid' = 'klondike') {
-  const { mgr, clock } = setup();
+function table(game: SolVariant = 'klondike') {
+  const { mgr, clock, log } = setup();
   const join = (session: string, code?: string, device?: string) => {
     const lookup = mgr.resolve(code ? { kind: 'private', code } : { kind: 'create-private', game }, session);
     if (!lookup.ok) throw new Error(lookup.code);
@@ -48,268 +52,166 @@ function table(game: 'klondike' | 'spider' | 'freecell' | 'pyramid' = 'klondike'
     const r = lookup.room.join(conn, session, session.replace('session-', ''), 'desktop', device);
     if (!r.ok) throw new Error(r.code);
     lookup.room.sendWelcome(session, r);
-    return { room: lookup.room, conn, session };
+    return { room: lookup.room, conn, session, alias: lookup.room.players.get(session)!.alias };
   };
   const a = join('session-aaaa');
   const b = join('session-bbbb', a.room.code);
-  return { mgr, clock, join, a, b, room: a.room, game: a.room.game as SolitaireGame };
+  return { mgr, clock, log, join, a, b, room: a.room, game: a.room.game as SolitaireGame };
 }
 
 const send = (room: Room, session: string, m: object) => room.handle(session, { t: 'g', m } as never);
-const boardOf = (game: SolitaireGame, session: string) => (game as unknown as { deals: Map<string, { board: SolBoard }> }).deals.get(session)!.board;
-const suitUpTo = (s: string, to: number) => 'A23456789TJQK'.slice(0, to).split('').map((r) => `${r}${s}0`);
+const RULES: SolRules = { draw: 3, trips: 0, undo: true };
+let ids = 0;
+const deal = (variant: SolVariant = 'klondike', suits: 1 | 2 | 4 = 4): SolGame => solNewGame(variant, suits, RULES, { seed: 11, swap: 0, id: ++ids, back: 3, n: 1 });
+const show = (room: Room, session: string, g: SolGame) => send(room, session, { t: 'sol-show', view: solShownOf(g) });
 
 describe('solitaire at a table', () => {
-  it('starts straight away from the game’s page, and everyone who comes gets a deal of their own', () => {
-    const { a, b, game } = table();
+  it('starts straight away from the game’s page, with nothing dealt here: each page deals its own', () => {
+    const { a, b, game, room } = table();
     expect(game).toBeInstanceOf(SolitaireGame);
-    const va = a.conn.last();
-    const vb = b.conn.last();
-    expect(va.mine && vb.mine).toBe(true);
-    expect(va.owner).not.toBe(vb.owner);
-    expect(boardOf(game, a.session)).not.toBe(boardOf(game, b.session));
-    expect(va.back).toBeGreaterThanOrEqual(1);
-    expect(va.back).toBeLessThanOrEqual(CARD_BACK_COUNT);
-    expect(va.stock).toBe(24);
-    expect(va.tableau.map((c) => c.down)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(room.game?.id).toBe('klondike');
+    expect(a.conn.views()).toEqual([]);
+    expect(b.conn.views()).toEqual([]);
+    // Pages are told the rules while it's on, to deal with.
+    expect(room.tableSetup().sol).toEqual(RULES);
   });
 
-  it('never sends a face-down card or the pile', () => {
-    const { a, game } = table();
-    const board = boardOf(game, a.session);
-    const raw = JSON.stringify(a.conn.sent);
-    for (const c of [...board.stock, ...board.tableau.flatMap((c) => c.down)]) expect(raw.includes(`"${c}"`)).toBe(false);
-  });
-
-  it('turns cards from the pile and makes a move; one that isn’t allowed just shows the deal again', () => {
-    const { a, room, game } = table();
-    send(room, a.session, { t: 'sol-draw' });
-    expect(a.conn.last().waste).toHaveLength(3);
-    const board = boardOf(game, a.session);
-    // A move that can't be made: the 1-card column onto itself... or anywhere it doesn't fit.
-    const before = a.conn.views().length;
-    send(room, a.session, { t: 'sol-move', from: 't0', at: 0, to: 't0' });
-    expect(a.conn.views().length).toBe(before + 1);
-    expect(boardOf(game, a.session)).toBe(board);
-  });
-
-  it('Deal again deals only you a new game', () => {
-    const { a, b, room, game } = table();
-    const theirs = JSON.stringify(boardOf(game, b.session));
-    const seen = b.conn.views().length;
-    send(room, a.session, { t: 'sol-new' });
-    expect(a.conn.last().deal).toBe(2);
-    expect(JSON.stringify(boardOf(game, b.session))).toBe(theirs);
-    expect(b.conn.views().length).toBe(seen);
-  });
-
-  it('Deal again twice within a second deals once', () => {
-    const { a, room, clock } = table();
-    send(room, a.session, { t: 'sol-new' });
-    send(room, a.session, { t: 'sol-new' });
-    expect(a.conn.last().deal).toBe(2);
-    clock.now += SOL_DEAL_GAP_MS;
-    send(room, a.session, { t: 'sol-new' });
-    expect(a.conn.last().deal).toBe(3);
-  });
-
-  it('watching someone shows their deal as it changes, until you go back to your own', () => {
-    const { a, b, room } = table();
-    const aAlias = a.conn.last().owner;
-    send(room, b.session, { t: 'sol-watch', who: aAlias });
-    expect(b.conn.last()).toMatchObject({ owner: aAlias, mine: false });
-    send(room, a.session, { t: 'sol-draw' });
-    expect(b.conn.last().waste).toEqual(a.conn.last().waste);
-    send(room, b.session, { t: 'sol-watch', who: null });
-    expect(b.conn.last().mine).toBe(true);
-    // Watching yourself, or nobody here, is just your own game.
-    send(room, b.session, { t: 'sol-watch', who: 'nobody' });
-    expect(b.conn.last().mine).toBe(true);
-  });
-
-  it('someone you’re watching leaves: you’re back at your own game', () => {
-    const { a, b, room } = table();
-    send(room, b.session, { t: 'sol-watch', who: a.conn.last().owner });
-    room.handle(a.session, { t: 'leave' } as never);
-    expect(b.conn.last().mine).toBe(true);
-  });
-
-  it('a win goes in Messages', () => {
-    const { a, room, game } = table();
-    const board = boardOf(game, a.session);
-    board.stock = [];
-    board.waste = [];
-    board.foundations = [suitUpTo('S', 13), suitUpTo('H', 13), suitUpTo('D', 13), suitUpTo('C', 12)];
-    board.tableau = [{ down: [], up: ['KC0'] }, ...Array.from({ length: 6 }, () => ({ down: [], up: [] }))];
-    send(room, a.session, { t: 'sol-move', from: 't0', at: 0, to: 'f3' });
-    expect(a.conn.last().won).toBe(true);
-    expect(room.chatHistory.some((c) => c.text === 'aaaa won Solitaire!')).toBe(true);
-    // Nothing more moves in a won game, but Deal again does.
-    send(room, a.session, { t: 'sol-draw' });
-    expect(a.conn.last().won).toBe(true);
-    send(room, a.session, { t: 'sol-new' });
-    expect(a.conn.last().won).toBe(false);
-  });
-
-  it('with every card face up and the pile used up, it finishes by itself, a card a step', () => {
-    const { a, room, game } = table();
-    const board = boardOf(game, a.session);
-    board.stock = [];
-    board.waste = [];
-    board.foundations = [suitUpTo('S', 10), suitUpTo('H', 13), suitUpTo('D', 13), suitUpTo('C', 12)];
-    board.tableau = [{ down: [], up: ['KC0', 'QS0'] }, { down: [], up: ['KS0'] }, ...Array.from({ length: 4 }, () => ({ down: [], up: [] })), { down: [], up: ['JS0'] }];
-    send(room, a.session, { t: 'sol-move', from: 't6', at: 0, to: 'f0' });
-    expect(a.conn.last().finishing).toBe(true);
-    for (let i = 0; i < 5 && !a.conn.last().won; i++) game.step();
-    expect(a.conn.last().won).toBe(true);
-    expect(room.chatHistory.some((c) => c.text === 'aaaa won Solitaire!')).toBe(true);
-  });
-
-  it('Spider: the table picks how many suits, and the pile won’t deal onto an empty column', () => {
+  it('Spider’s suits and the rules chosen on its page go to every page', () => {
     const { mgr } = setup();
     const lookup = mgr.resolve({ kind: 'create-private' }, 'session-aaaa');
     if (!lookup.ok) throw new Error();
-    const conn = new FakeConn();
     const room = lookup.room;
-    const r = room.join(conn, 'session-aaaa', 'aaaa', 'desktop');
+    const r = room.join(new FakeConn(), 'session-aaaa', 'aaaa', 'desktop');
     if (!r.ok) throw new Error();
     room.sendWelcome('session-aaaa', r);
     room.handle('session-aaaa', { t: 'pick', game: 'spider' });
     room.handle('session-aaaa', { t: 'sp-rules', suits: 2 });
-    expect(room.chatHistory.some((c) => c.text === 'aaaa chose Spider with 2 suits.')).toBe(true);
-    room.handle('session-aaaa', { t: 'ready', ready: true });
-    const game = room.game as SolitaireGame;
-    expect(conn.last()).toMatchObject({ variant: 'spider', suits: 2, stock: 50 });
-    boardOf(game, 'session-aaaa').tableau[3] = { down: [], up: [] };
-    send(room, 'session-aaaa', { t: 'sol-draw' });
-    expect(conn.notes()).toEqual(['gap']);
-  });
-
-  /** On your own at a table, pressing Start on a game's page with these choices. */
-  function startAlone(game: 'klondike' | 'spider' | 'freecell' | 'pyramid', choices: object) {
-    const { mgr } = setup();
-    const lookup = mgr.resolve({ kind: 'create-private' }, 'session-aaaa');
-    if (!lookup.ok) throw new Error();
-    const conn = new FakeConn();
-    const room = lookup.room;
-    const r = room.join(conn, 'session-aaaa', 'aaaa', 'desktop');
-    if (!r.ok) throw new Error();
-    room.sendWelcome('session-aaaa', r);
-    room.handle('session-aaaa', { t: 'start', game, choices } as never);
-    return { room, conn, game: room.game as SolitaireGame };
-  }
-
-  it('Solitaire with its page’s rules: Draw 1, once through the pile, Undo off', () => {
-    const { room, conn, game } = startAlone('klondike', { sol: { draw: 1, trips: 1, undo: false } });
-    expect(game.rules).toEqual({ draw: 1, trips: 1, undo: false });
-    expect(conn.last()).toMatchObject({ variant: 'klondike', draw: 1, trips: 1, undo: false, canUndo: false });
-    send(room, 'session-aaaa', { t: 'sol-draw' });
-    expect(conn.last().waste).toHaveLength(1);
-    // Undo is off: nothing comes back.
-    const before = conn.views().length;
-    send(room, 'session-aaaa', { t: 'sol-undo' });
-    expect(conn.views().length).toBe(before);
-    // Once through: the pile used up, the empty spot does nothing.
-    for (let i = 0; i < 30; i++) send(room, 'session-aaaa', { t: 'sol-draw' });
-    expect(conn.last()).toMatchObject({ stock: 0, turned: 0 });
-    expect(conn.last().waste.length).toBeGreaterThan(0);
-  });
-
-  it('Pyramid once through; a game keeps only the rules it has', () => {
-    const { conn, game } = startAlone('pyramid', { sol: { draw: 3, trips: 1, undo: true } });
-    expect(game.rules).toEqual({ draw: 1, trips: 1, undo: true });
-    expect(conn.last()).toMatchObject({ variant: 'pyramid', trips: 1, undo: true });
-    expect(new SolitaireGame({} as never, 'freecell', 4, { draw: 3, trips: 1, undo: false }).rules).toEqual({ draw: 1, trips: 0, undo: false });
-    expect(new SolitaireGame({} as never, 'klondike').rules).toEqual({ draw: 3, trips: 0, undo: true });
-  });
-
-  it('while Spider is picked, anyone can turn Undo off, and Messages says so', () => {
-    const { mgr } = setup();
-    const lookup = mgr.resolve({ kind: 'create-private' }, 'session-aaaa');
-    if (!lookup.ok) throw new Error();
-    const conn = new FakeConn();
-    const room = lookup.room;
-    const r = room.join(conn, 'session-aaaa', 'aaaa', 'desktop');
-    if (!r.ok) throw new Error();
-    room.sendWelcome('session-aaaa', r);
-    room.handle('session-aaaa', { t: 'pick', game: 'spider' });
     room.handle('session-aaaa', { t: 'sol-rules', rules: { draw: 3, trips: 1, undo: false } });
-    expect(room.chatHistory.map((c) => c.text)).toContain('aaaa turned Undo off.');
-    expect(room.tableSetup().sol).toEqual({ draw: 1, trips: 0, undo: false });
     room.handle('session-aaaa', { t: 'ready', ready: true });
-    expect(conn.last()).toMatchObject({ variant: 'spider', undo: false });
+    expect(room.game?.id).toBe('spider');
+    expect(room.tableSetup()).toMatchObject({ spider: { suits: 2 }, sol: { draw: 1, trips: 0, undo: false } });
   });
 
-  it('Undo takes back your own last move or turn of the pile, one at a time, back to the deal', () => {
+  it('watching someone shows their game as their page has it, at the table’s pace, until you go back', () => {
     const { a, b, room, game } = table();
-    expect(a.conn.last()).toMatchObject({ undo: true, canUndo: false });
-    const dealt = JSON.stringify(boardOf(game, a.session));
-    send(room, a.session, { t: 'sol-draw' });
-    send(room, a.session, { t: 'sol-draw' });
-    expect(a.conn.last()).toMatchObject({ stock: 18, canUndo: true });
-    send(room, a.session, { t: 'sol-undo' });
-    expect(a.conn.last()).toMatchObject({ stock: 21, canUndo: true });
-    send(room, a.session, { t: 'sol-undo' });
-    expect(a.conn.last()).toMatchObject({ stock: 24, canUndo: false });
-    expect(JSON.stringify(boardOf(game, a.session))).toBe(dealt);
-    // Nothing left to take back: nothing happens. And someone else's game is left alone.
-    const seen = a.conn.views().length;
-    send(room, a.session, { t: 'sol-undo' });
-    expect(a.conn.views().length).toBe(seen);
-    send(room, b.session, { t: 'sol-draw' });
-    send(room, a.session, { t: 'sol-undo' });
-    expect(b.conn.last().stock).toBe(21);
+    const mine = deal();
+    show(room, a.session, mine);
+    send(room, b.session, { t: 'sol-watch', who: a.alias });
+    expect(b.conn.last()).toEqual({ ...solShownOf(mine), owner: a.alias, mine: false });
+    // However many moves come between two looks, one picture goes on, of how it stands.
+    const seen = b.conn.views().length;
+    for (let i = 0; i < 5; i++) {
+      solPlayDraw(mine);
+      show(room, a.session, mine);
+    }
+    expect(b.conn.views().length).toBe(seen);
+    game.step();
+    expect(b.conn.views().length).toBe(seen + 1);
+    expect(b.conn.last()!.waste).toEqual(solShownOf(mine).waste);
+    // Nothing new, nothing sent; and nobody sees their own come back.
+    game.step();
+    expect(b.conn.views().length).toBe(seen + 1);
+    expect(a.conn.views()).toEqual([]);
+    send(room, b.session, { t: 'sol-watch', who: null });
+    show(room, a.session, mine);
+    game.step();
+    expect(b.conn.views().length).toBe(seen + 1);
   });
 
-  it('Undo keeps only its last SOL_UNDO_STEPS moves, and none past a win', () => {
-    const { a, room, game } = table();
-    for (let i = 0; i < SOL_UNDO_STEPS + 10; i++) send(room, a.session, { t: 'sol-draw' });
-    const deal = (game as unknown as { deals: Map<string, { history: unknown[]; won: boolean }> }).deals.get(a.session)!;
-    expect(deal.history).toHaveLength(SOL_UNDO_STEPS);
-    deal.won = true;
-    const seen = a.conn.views().length;
-    send(room, a.session, { t: 'sol-undo' });
-    expect(a.conn.views().length).toBe(seen);
+  it('watching someone whose page hasn’t shown its game yet shows it once it has', () => {
+    const { a, b, room, game } = table();
+    send(room, b.session, { t: 'sol-watch', who: a.alias });
+    expect(b.conn.views()).toEqual([]);
+    show(room, a.session, deal());
+    game.step();
+    expect(b.conn.last()).toMatchObject({ owner: a.alias, mine: false });
+    // Watching yourself, or nobody here, is just your own game.
+    const seen = b.conn.views().length;
+    send(room, b.session, { t: 'sol-watch', who: 'nobody' });
+    show(room, a.session, deal());
+    game.step();
+    expect(b.conn.views().length).toBe(seen);
   });
 
-  it('Spider from its page is one suit', () => {
-    const { a } = table('spider');
-    expect(a.conn.last()).toMatchObject({ variant: 'spider', suits: 1 });
-  });
-
-  it('someone who leaves gets their own game back if they come back within ten minutes', () => {
-    const { clock, join, a, room, game } = table();
-    send(room, a.session, { t: 'sol-draw' });
-    const mine = JSON.stringify(boardOf(game, a.session));
+  it('someone you’re watching leaves: nothing more of theirs comes', () => {
+    const { a, b, room, game } = table();
+    show(room, a.session, deal());
+    send(room, b.session, { t: 'sol-watch', who: a.alias });
+    const seen = b.conn.views().length;
     room.handle(a.session, { t: 'leave' } as never);
-    clock.now += SOL_KEEP_LEFT_MS - 1000;
-    const back = join(a.session, room.code);
-    expect(JSON.stringify(boardOf(game, back.session))).toBe(mine);
-    expect(back.conn.last().waste).toHaveLength(3);
+    game.step();
+    expect(b.conn.views().length).toBe(seen);
+    expect(game.viewOf(a.session)).toBeNull();
   });
 
-  it('later than that, or a different person, gets a new deal', () => {
-    const { clock, join, a, room, game } = table();
-    send(room, a.session, { t: 'sol-draw' });
-    room.handle(a.session, { t: 'leave' } as never);
-    expect(join('session-cccc', room.code).conn.last().waste).toHaveLength(0);
-    clock.now += SOL_KEEP_LEFT_MS;
-    const back = join(a.session, room.code);
-    expect(back.conn.last().waste).toHaveLength(0);
-    expect(boardOf(game, back.session)).toBeDefined();
+  it('never passes on a face-down card: they’re only counted', () => {
+    const { a, b, room, game } = table();
+    const mine = deal();
+    show(room, a.session, mine);
+    send(room, b.session, { t: 'sol-watch', who: a.alias });
+    game.step();
+    const raw = JSON.stringify(b.conn.sent);
+    for (const c of [...mine.board.stock, ...mine.board.tableau.flatMap((c) => c.down)]) expect(raw.includes(`"${c}"`)).toBe(false);
   });
 
-  it('back from the same phone in a new tab: the same game', () => {
+  it('a win goes in Messages, and deals and wins in the log', () => {
+    const { a, room, log } = table();
+    send(room, a.session, { t: 'sol-dealt', game: 'klondike', suits: 4, n: 3 });
+    send(room, a.session, { t: 'sol-won', game: 'klondike', suits: 4, n: 3 });
+    expect(room.chatHistory.some((c) => c.text === 'aaaa won Solitaire!')).toBe(true);
+    const lines = log.events.filter((e) => String(e.type).startsWith('solitaire_'));
+    expect(lines.map((e) => e.type)).toEqual(['solitaire_deal', 'solitaire_won']);
+    expect(lines[0]).toMatchObject({ game: 'klondike', suits: 4, deal: 3 });
+  });
+
+  it('a Spider win says how many suits', () => {
+    const { a, room } = table('spider');
+    send(room, a.session, { t: 'sol-won', game: 'spider', suits: 1, n: 1 });
+    send(room, a.session, { t: 'sol-won', game: 'spider', suits: 2, n: 2 });
+    expect(room.chatHistory.map((c) => c.text)).toEqual(expect.arrayContaining(['aaaa won Spider (1 suit)!', 'aaaa won Spider (2 suits)!']));
+  });
+
+  it('a flood of claimed wins and deals fills neither Messages nor the log', () => {
+    const { a, b, room, log, clock } = table();
+    const wins = () => room.chatHistory.filter((c) => /won Solitaire/.test(c.text)).length;
+    const logged = (type: string) => log.events.filter((e) => e.type === type).length;
+    for (let i = 1; i <= 500; i++) {
+      send(room, a.session, { t: 'sol-won', game: 'klondike', suits: 4, n: i });
+      send(room, a.session, { t: 'sol-dealt', game: 'klondike', suits: 4, n: i });
+    }
+    expect(logged('solitaire_won')).toBe(SOL_TALLY.won.each[0]);
+    expect(logged('solitaire_deal')).toBe(SOL_TALLY.dealt.each[0]);
+    expect(wins()).toBeLessThanOrEqual(SOL_TALLY.won.each[0]);
+    // Someone else's still count, and theirs do again in a while.
+    send(room, b.session, { t: 'sol-won', game: 'klondike', suits: 4, n: 1 });
+    expect(logged('solitaire_won')).toBe(SOL_TALLY.won.each[0] + 1);
+    clock.now += SOL_TALLY.won.each[1] * 1000;
+    send(room, a.session, { t: 'sol-won', game: 'klondike', suits: 4, n: 501 });
+    expect(logged('solitaire_won')).toBe(SOL_TALLY.won.each[0] + 2);
+  });
+
+  it('the table’s own limit holds however many come and go to claim wins', () => {
+    const { room, join, log } = table();
+    for (let i = 0; i < 40; i++) {
+      const p = join(`session-c${String(i).padStart(3, '0')}`, room.code);
+      for (let n = 1; n <= 5; n++) send(room, p.session, { t: 'sol-won', game: 'klondike', suits: 4, n });
+      room.handle(p.session, { t: 'leave' } as never);
+    }
+    expect(log.events.filter((e) => e.type === 'solitaire_won')).toHaveLength(SOL_TALLY.won.table[0]);
+  });
+
+  it('back from the same phone in a new tab: the table has them playing, and what they were showing', () => {
     const { join, room, game } = table();
     const a = join('session-dddd', room.code, 'phone-1');
-    send(room, a.session, { t: 'sol-draw' });
-    const mine = JSON.stringify(boardOf(game, a.session));
-    room.handle(a.session, { t: 'leave' } as never);
+    show(room, a.session, deal());
+    const shown = game.viewOf(a.session)!;
+    room.disconnect(a.session, room.players.get(a.session)!.conn, 'disconnect');
     const back = join('session-eeee', room.code, 'phone-1');
-    expect(JSON.stringify(boardOf(game, back.session))).toBe(mine);
+    expect(room.players.size).toBe(3);
+    expect(game.viewOf(back.session)).toEqual({ ...shown, owner: back.alias });
   });
 
-  it('an empty table stays open as long as it keeps someone’s game, then closes', () => {
+  it('an empty table waits ten minutes, then closes', () => {
     const { clock, a, b, room } = table();
     room.handle(a.session, { t: 'leave' } as never);
     room.handle(b.session, { t: 'leave' } as never);
@@ -318,53 +220,65 @@ describe('solitaire at a table', () => {
     clock.now += SOL_KEEP_LEFT_MS;
     expect(room.housekeeping()).toBe('empty');
   });
+});
 
-  it('FreeCell deals every card face up, with four empty free cells', () => {
-    const { a } = table('freecell');
-    const v = a.conn.last();
-    expect(v.cells).toEqual([null, null, null, null]);
-    expect(v.tableau.every((c) => c.down === 0)).toBe(true);
-    expect(v.tableau.flatMap((c) => c.up)).toHaveLength(52);
-  });
+describe('what a page says about its game, before anyone else sees it', () => {
+  const good = () => JSON.parse(JSON.stringify({ t: 'sol-show', view: solShownOf(deal()) })) as { t: string; view: Record<string, any> };
 
-  it('Pyramid deals 28 face up in the pyramid and 24 in the pile; a pair that makes 13 comes off', () => {
-    const { a, game, room } = table('pyramid');
-    const v = a.conn.last();
-    expect(v.variant).toBe('pyramid');
-    expect(v.pyramid.filter(Boolean)).toHaveLength(28);
-    expect(v.stock).toBe(24);
-    expect(v.foundations).toEqual([[]]);
-    // The pile's cards aren't sent.
-    const pile = boardOf(game, a.session).stock;
-    expect(pile.some((c) => JSON.stringify(a.conn.sent).includes(`"${c}"`))).toBe(false);
-    // Make two cards on the foot row a 6 and a 7: tapping one then the other takes both off.
-    const b = boardOf(game, a.session);
-    b.pyramid[21] = '6H0';
-    b.pyramid[22] = '7S0';
-    send(room, a.session, { t: 'sol-move', from: 'p21', at: 0, to: 'p22' });
-    const after = a.conn.last();
-    expect(after.pyramid[21]).toBeNull();
-    expect(after.pyramid[22]).toBeNull();
-    expect(after.foundations[0]).toEqual(['6H0', '7S0']);
-    // Two that don't make 13, or one covered: nothing happens.
-    b.pyramid[23] = '5H0';
-    b.pyramid[24] = '5S0';
-    send(room, a.session, { t: 'sol-move', from: 'p23', at: 0, to: 'p24' });
-    expect(a.conn.last().pyramid[23]).toBe('5H0');
-  });
-
-  it('Pyramid: the pile goes round three times, then the empty spot does nothing', () => {
-    const { a, room } = table('pyramid');
-    let turns = 0;
-    for (let i = 0; i < 24 * 3 + 5; i++) {
-      const before = a.conn.views().length;
-      send(room, a.session, { t: 'sol-draw' });
-      if (a.conn.views().length === before) break;
-      if (a.conn.last().stock === 24) turns++;
+  it('a real one is let through as it is', () => {
+    for (const v of ['klondike', 'spider', 'freecell', 'pyramid'] as const) {
+      const view = solShownOf(deal(v, v === 'spider' ? 2 : 4));
+      expect(parseGameInput({ t: 'sol-show', view })).toEqual({ t: 'sol-show', view });
     }
-    expect(turns).toBe(2);
-    expect(a.conn.last().turned).toBe(2);
-    expect(a.conn.last().stock).toBe(0);
-    expect(a.conn.last().waste).toHaveLength(24);
+  });
+
+  it('and nothing with extra parts, wrong piles, cards that aren’t cards, or more cards than there are', () => {
+    const spoil: ((v: Record<string, any>) => void)[] = [
+      (v) => (v.variant = 'hearts'),
+      (v) => (v.suits = 3),
+      (v) => (v.back = 999),
+      (v) => (v.back = '<img>'),
+      (v) => (v.stock = -1),
+      (v) => (v.stock = 1e9),
+      (v) => (v.stock = 25),
+      (v) => (v.deal = 'x'),
+      (v) => (v.won = 'yes'),
+      (v) => (v.waste = ['<b>hi</b>']),
+      (v) => (v.waste = { length: 3 }),
+      (v) => (v.wasteShown = 3),
+      (v) => (v.waste = Array.from({ length: 500 }, () => 'AS0')),
+      (v) => (v.tableau[6].up = [v.tableau[6].up[0], v.tableau[6].up[0]]),
+      (v) => (v.tableau = v.tableau.slice(1)),
+      (v) => (v.tableau = null),
+      (v) => (v.tableau[0] = null),
+      (v) => (v.tableau[0].down = 1.5),
+      (v) => (v.foundations = [[], [], []]),
+      (v) => (v.cells = [null, null, null, null]),
+      (v) => (v.pyramid = [null]),
+      (v) => delete v.draw,
+      (v) => (v.trips = 2),
+    ];
+    for (const [i, f] of spoil.entries()) {
+      const m = good();
+      f(m.view);
+      expect(parseGameInput(m), `spoiled ${i}`).toBeNull();
+    }
+    for (const view of [null, undefined, 7, 'x', [], {}]) expect(parseGameInput({ t: 'sol-show', view })).toBeNull();
+    // Anything it doesn't know is left behind.
+    const more = good();
+    more.view.owner = 'someone';
+    more.view.html = '<script>';
+    more.view.tableau[0].note = 'x'.repeat(5000);
+    const out = JSON.stringify(parseGameInput(more));
+    expect(out).not.toMatch(/owner|html|script|note/);
+  });
+
+  it('deals and wins: a solitaire, its suits and a sensible count', () => {
+    expect(parseGameInput({ t: 'sol-won', game: 'spider', suits: 2, n: 4 })).toEqual({ t: 'sol-won', game: 'spider', suits: 2, n: 4 });
+    for (const bad of [{ game: 'hearts', suits: 4, n: 1 }, { game: 'spider', suits: 3, n: 1 }, { game: 'spider', suits: 2, n: 0 }, { game: 'spider', suits: 2, n: 1.5 }, { game: 'spider', suits: 2, n: 1e9 }, { suits: 2, n: 1 }]) {
+      for (const t of ['sol-won', 'sol-dealt']) expect(parseGameInput({ t, ...bad })).toBeNull();
+    }
+    // The moves the server used to play: not a thing any more.
+    for (const t of ['sol-move', 'sol-draw', 'sol-undo', 'sol-new']) expect(parseGameInput({ t, from: 't0', at: 0, to: 't1' })).toBeNull();
   });
 });

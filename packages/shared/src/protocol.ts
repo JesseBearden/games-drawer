@@ -9,7 +9,8 @@ import { isTTCard, type ThreeThirteenView } from './threeThirteen';
 import { isMjTile, type MahjongView, type MjRules } from './mahjong';
 import { isPuzzleId, PIECE_COUNTS, type PuzzleState, type PuzzleSummary, type TablePhotoInfo } from './puzzle';
 import { isRiverMinutes, RIVER, type RiverBoatDyn, type RiverEvent, type RiverObjDyn, type RiverPlayerView, type RiverRound } from './river';
-import { isSolPile, isSolSuitCount, parseSolRules, type SolitaireView, type SolRules } from './solitaire';
+import { isSolSuitCount, isSolVariant, parseSolRules, type SolitaireView, type SolRules, type SolSuitCount, type SolVariant } from './solitaire';
+import { parseSolShown, type SolShown } from './solPlay';
 
 /**
  * WebSocket message contract. Bump PROTOCOL_VERSION on any breaking change; the server
@@ -20,7 +21,7 @@ import { isChatFilterMode, type ChatFilterMode } from './chatModes';
 import { isGameId, type GameId } from './games';
 import { isBrowserProblem, isProblemWhere, type BrowserProblem } from './problems';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Private room codes: consonants only (they never spell words), this many letters. */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -191,16 +192,16 @@ export type PuzzleInput =
 export type RiverInput = { t: 'rv-go'; x: number; y: number; obj: number | null } | { t: 'rv-again' };
 
 /**
- * Input for the solitaire games (Solitaire, Spider, FreeCell, Pyramid), each person on their own deal: move a
- * card (and what's on it) from one pile to another, tap the pile (turn cards over, or Spider's deal of
- * a row), take back your last move (with Undo on), deal yourself a new game, or watch someone else's
- * (their alias; null: back to your own).
+ * What a page says about its solitaire game (Solitaire, Spider, FreeCell, Pyramid). Each person's
+ * own page plays their game and saves it (user, 2026-12-28); nothing here is a move to make. It
+ * says how its game looks now, for anyone watching (`sol-show`: sent as it changes, while there's
+ * someone here to watch); that it dealt a new one or won, for the log and Messages (`n`: how many
+ * deals of it in a row); and whose game to watch (their alias; null: back to your own).
  */
 export type SolitaireInput =
-  | { t: 'sol-move'; from: string; at: number; to: string }
-  | { t: 'sol-draw' }
-  | { t: 'sol-undo' }
-  | { t: 'sol-new' }
+  | { t: 'sol-show'; view: SolShown }
+  | { t: 'sol-dealt'; game: SolVariant; suits: SolSuitCount; n: number }
+  | { t: 'sol-won'; game: SolVariant; suits: SolSuitCount; n: number }
   | { t: 'sol-watch'; who: string | null };
 
 export type GameInput = TankInput | HeartsInput | SpadesInput | DominoesInput | ThreeThirteenInput | MahjongInput | PuzzleInput | RiverInput | SolitaireInput;
@@ -496,12 +497,8 @@ export type ThreeThirteenServerMessage = { t: 'threethirteen'; view: ThreeThirte
 
 export type MahjongServerMessage = { t: 'mahjong'; view: MahjongView };
 
-/**
- * The solitaire games: the deal you're looking at (yours, or someone's you're watching), sent
- * whenever it changes; and a note about what just happened on it (`note`: Spider can't deal with
- * an empty column).
- */
-export type SolitaireServerMessage = { t: 'solitaire'; view: SolitaireView } | { t: 'sol-note'; note: 'gap' };
+/** The solitaire games: the game of someone you're watching, as their page last showed it, whenever it changes. */
+export type SolitaireServerMessage = { t: 'solitaire'; view: SolitaireView };
 
 export type PuzzlePhase = 'setup' | 'playing' | 'done';
 
@@ -550,9 +547,9 @@ export interface TableSetup {
   mahjong: MjRules;
   /** River Game's round length (only while River Game is picked). */
   river?: { minutes: number };
-  /** Spider's suits (only while Spider is picked). */
+  /** Spider's suits (only while Spider is picked, or on). */
   spider?: { suits: number };
-  /** A solitaire game's optional rules (only while one is picked). */
+  /** A solitaire game's optional rules (only while one is picked, or on). */
   sol?: SolRules;
   /** Jigsaw's puzzle (only while Jigsaw is picked). */
   jigsaw?: PuzzlePick;
@@ -1037,14 +1034,14 @@ export function parseGameInput(v: unknown): GameInput | null {
     }
     case 'rv-again':
       return { t: 'rv-again' };
-    case 'sol-move':
-      return isSolPile(o.from) && isSolPile(o.to) && Number.isInteger(o.at) && (o.at as number) >= 0 && (o.at as number) < 104 ? { t: 'sol-move', from: o.from, at: o.at as number, to: o.to } : null;
-    case 'sol-draw':
-      return { t: 'sol-draw' };
-    case 'sol-undo':
-      return { t: 'sol-undo' };
-    case 'sol-new':
-      return { t: 'sol-new' };
+    case 'sol-show': {
+      const view = parseSolShown(o.view);
+      return view && { t: 'sol-show', view };
+    }
+    case 'sol-dealt':
+    case 'sol-won':
+      if (typeof o.game !== 'string' || !isSolVariant(o.game) || !isSolSuitCount(o.suits) || !Number.isInteger(o.n) || (o.n as number) < 1 || (o.n as number) > 1e6) return null;
+      return { t: o.t, game: o.game, suits: o.suits, n: o.n as number };
     case 'sol-watch':
       return o.who === null || (typeof o.who === 'string' && o.who.length <= 32) ? { t: 'sol-watch', who: o.who as string | null } : null;
     case 'bid':

@@ -89,6 +89,9 @@ export function inTableWords(message: string): string {
   return message.replace(/\b([Rr])oom(s?)\b/g, (_, r: string, s: string) => `${r === 'R' ? 'T' : 't'}able${s}`);
 }
 
+/** Said when something needs the table and there's no reaching it (a solitaire game goes on meanwhile). */
+export const OUT_OF_TOUCH = 'Couldn’t reach the table just now. Try again in a moment.';
+
 /** The shell pings this often. (It was every 2 seconds, which was most of a card table's traffic.) */
 export const PING_MS = 5000;
 /**
@@ -120,6 +123,8 @@ export interface NetHandlers {
   onMessage(msg: ServerMessage): void;
   onFatal(err: FatalError): void;
   onReconnecting(): void;
+  /** Being out of touch is in someone's way (a solitaire game goes on without): otherwise it isn't a problem to report. */
+  minds?(): boolean;
 }
 
 /** One logical connection to a room, with automatic reconnect + reclaim. */
@@ -196,7 +201,7 @@ export class Net {
         this.everWelcomed = true;
         this.outSince = null;
         problems.connected((m) => this.send(m), this);
-        if (back && (tries >= REPORT_AFTER_TRIES || outMs >= REPORT_OUT_MS)) problems.report('reconnecting', { n: Math.min(1000, Math.max(1, tries)), detail: `back after ${Math.round(outMs / 1000)}s` });
+        if (back && (this.h.minds?.() ?? true) && (tries >= REPORT_AFTER_TRIES || outMs >= REPORT_OUT_MS)) problems.report('reconnecting', { n: Math.min(1000, Math.max(1, tries)), detail: `back after ${Math.round(outMs / 1000)}s` });
         setSession(msg.session);
         // Reconnects go straight back to the same room.
         this.room = { kind: 'private', code: msg.room.code };
@@ -265,7 +270,7 @@ export class Net {
 
   private checkAlive = () => {
     if (document.visibilityState !== 'visible') return;
-    if (this.outSince !== null && !this.outTold && Date.now() - this.outSince >= REPORT_OUT_MS) {
+    if (this.outSince !== null && !this.outTold && (this.h.minds?.() ?? true) && Date.now() - this.outSince >= REPORT_OUT_MS) {
       this.outTold = true;
       problems.report('reconnecting', { n: Math.min(1000, Math.max(1, this.retry)), detail: `still out after ${Math.round((Date.now() - this.outSince) / 1000)}s` });
     }

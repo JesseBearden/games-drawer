@@ -76,7 +76,7 @@ describe('the way in: Start on a game’s page, on your own', () => {
     const { mgr } = setup();
     const spider = open(mgr, 'a', 'Jesse', false, { game: 'spider', choices: { spider: 4 } });
     expect(spider.room.game?.id).toBe('spider');
-    expect(JSON.stringify(spider.conn.sent.filter((m) => m.t === 'g'))).toContain('"suits":4');
+    expect(spider.conn.of('welcome')[0].table.spider).toEqual({ suits: 4 });
     const mahjong = open(mgr, 'b', 'Penny', false, { game: 'mahjong', choices: { mahjong: { points: true, full: true } } });
     expect(mahjong.room.game?.id).toBe('mahjong');
     expect(mahjong.room.tableSetup().mahjong).toEqual({ points: true, full: true, learning: false });

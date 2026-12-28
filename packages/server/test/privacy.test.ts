@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EMPTY_TABLE_MS, gameInfo, PROBLEM_REPORTS_PER_DAY, SOL_KEEP_LEFT_MS } from '@tank/shared';
+import { EMPTY_TABLE_MS, gameInfo, GAMES, isSolVariant, packSolGame, PROBLEM_REPORTS_PER_DAY, SOL_KEEP_LEFT_MS, solNewGame, solShownOf } from '@tank/shared';
 import { LOG_KEEP_DAYS } from '../src/eventlog';
 import { minuteMetrics } from '../src/metrics';
 import { ProblemFeed } from '../src/problems';
@@ -42,8 +42,20 @@ describe('the privacy page and house rules match the code', () => {
     expect(privacy).toContain(`about ${EMPTY_TABLE_MS / 60_000} minutes after everyone has left it, or ${SOL_KEEP_LEFT_MS / 60_000} for ${solitaires} and ${gameInfo('pyramid').name}`);
   });
 
-  it('says the browser remembers the last table you were at, and only which one (rejoin.ts)', () => {
-    expect(privacy).toContain('the code of the last table you were at and which game it was playing, so the home page can offer to take you back (never the game itself, and forgotten when you leave the table or it has closed)');
+  it('says the browser remembers the last table you were at (rejoin.ts)', () => {
+    expect(privacy).toContain('the code of the last table you were at and which game it was playing, so the home page can offer to take you back (forgotten when you leave the table or it has closed)');
+  });
+
+  it('says your solitaire games are saved in the browser, which ones, and for how long (solSaved.ts)', () => {
+    const [last, ...rest] = GAMES.filter((g) => isSolVariant(g.id)).map((g) => g.name).reverse();
+    expect(privacy).toContain(`your unfinished games of ${rest.reverse().join(', ')} and ${last}, one of each, so you can carry on later (the cards, your moves and the rules you picked; each is there until you win it or deal again, with no time limit)`);
+    // Everything that's saved is something the page names.
+    const g = solNewGame('klondike', 4, { draw: 3, trips: 0, undo: true }, { seed: 1, swap: 0, id: 1, back: 1, n: 1 });
+    expect(Object.keys(JSON.parse(packSolGame(g, 1)) as object).sort()).toEqual(['at', 'back', 'board', 'draw', 'game', 'id', 'moves', 'n', 'past', 'suits', 'trips', 'undo', 'v']);
+    // And the table is only shown how it looks: face-down cards are counted, never named.
+    expect(privacy).toContain('Face-down cards are never sent');
+    const down = [...g.board.stock, ...g.board.tableau.flatMap((c) => c.down)];
+    expect(down.filter((c) => JSON.stringify(solShownOf(g)).includes(c))).toEqual([]);
   });
 
   it('says a table remembers where it was started from, scrambled', () => {

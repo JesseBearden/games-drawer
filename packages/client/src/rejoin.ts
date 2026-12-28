@@ -1,11 +1,16 @@
-import { gameInfo, isGameId, isRoomCode, PROTOCOL_VERSION, SOL_KEEP_LEFT_MS, type GameId, type TableInfo } from '@tank/shared';
+import { gameInfo, isGameId, isRoomCode, isSolVariant, PROTOCOL_VERSION, SOL_KEEP_LEFT_MS, type GameId, type SolVariant, type TableInfo } from '@tank/shared';
 
 /**
  * Back to the table you were at (user, 2026-12-28): a phone that dies, a tab closed by mistake, a
  * lost connection or a stray swipe Back leaves your place waiting on the server (shared
- * tableTimes.ts), and the home page offers it: "Rejoin your Solitaire game?". This browser
- * remembers only which table you were at, never the game, and the server is asked whether it's
- * still open before the button shows. Leaving on purpose (Leave table, End game) forgets it.
+ * tableTimes.ts), and the home page offers it: "Rejoin your Hearts game?". This browser remembers
+ * which table you were at, and the server is asked whether it's still open before the button shows.
+ * Leaving on purpose (Leave table, End game) forgets it.
+ *
+ * A solitaire game is saved in this browser itself (solSaved.ts; user, later the same day: "Build it
+ * all"), so it's offered however long ago its table closed, and with no service. If the table is
+ * still open you go back to that too. End game and Leave table keep it: only winning it, or a new
+ * deal, takes it away.
  *
  * (A reload, or a phone bringing a tab back, doesn't come through here: the tab goes straight back
  * in by itself. resume.ts)
@@ -114,57 +119,127 @@ const CHECK_MS = 30_000;
 export interface RejoinDeps {
   /** Ask the server about a table (/api/table, with this device's number). Null: no answer. */
   look(code: string): Promise<TableInfo | null>;
+  /** The solitaire game last played of those saved in this browser (solSaved.ts), or null. */
+  saved(): SolVariant | null;
+  /** Is a solitaire game open in a tab on this device now? Null: this browser can't say. */
+  openElsewhere(): Promise<boolean | null>;
   /** The button came, went or changed: draw the home page again. */
   changed(): void;
-  /** The home page is what's on screen, at no table. */
+  /** The home page is what's on screen, with no game on. */
   home(): boolean;
 }
 
-/** The home page's Rejoin button: which table it's for, and whether it's still open. */
+/** What the button goes back to: a saved solitaire game (`game`), and the table to look for (`code`), or both. */
+export interface GoBack {
+  game: SolVariant | null;
+  code: string | null;
+}
+
+/** With no answer about the table after this many tries, a saved game is offered instead. */
+const SAVED_AFTER_TRIES = 3;
+
+/** The home page's Rejoin button: which table or saved game it's for, and whether it's there to go back to. */
 export class Rejoin {
   private table: LastTable | null = null;
-  private ready = false;
-  private timer = 0;
+  private saved: SolVariant | null = null;
+  /** What the button is for, once it shows. */
+  private shows: 'table' | 'saved' | null = null;
+  /** The button's room once there's nothing to go back to: kept, so nothing moves under a finger. */
+  private place: RejoinButton | null = null;
+  private timers = new Set<number>();
   /** Which opening of the page an answer is for: a late one is ignored. */
   private turn = 0;
 
   constructor(private d: RejoinDeps) {}
 
   get button(): RejoinButton | null {
-    return this.table && { words: rejoinWords(this.table.game), ready: this.ready };
+    if (!this.table && !this.saved) return this.place;
+    const game = this.shows === 'saved' || !this.table ? this.saved : this.table.game;
+    return { words: rejoinWords(game), ready: this.shows !== null };
   }
 
   /**
    * The home page opens, or is looked at again. Read at once, before the page is first drawn, so
-   * the button's place is there from the start; the server is asked after.
+   * the button's place is there from the start; the server is asked after. `tables` false: you're
+   * at a table already, on your own between games, and only a saved game is offered.
    */
-  open() {
+  open(tables = true) {
     const was = this.button;
-    const code = this.ready ? this.table?.code : null;
+    const [shows, code, saved] = [this.shows, this.table?.code, this.saved];
     this.stop();
-    this.table = lastTable();
-    this.ready = !!this.table && this.table.code === code;
-    // (Looked at again, after another tab went back to the table, left it or played somewhere else.)
+    this.place = null;
+    this.table = tables ? lastTable() : null;
+    this.saved = this.d.saved();
+    // (Looked at again: what it was for is still there, or another tab went back to it, left it or played on.)
+    this.shows = shows === 'table' && this.table?.code === code ? 'table' : shows === 'saved' && this.saved === saved && saved ? 'saved' : null;
     if (was?.words !== this.button?.words || was?.ready !== this.button?.ready) this.d.changed();
     if (this.table) void this.ask(this.table.code, this.turn, Date.now());
+    // The game itself is here, so it needn't wait to hear about the table it was at.
+    if (this.saved && (!this.table || this.table.game === this.saved)) void this.offerSaved(this.turn);
   }
 
   /** At a table, or on the way to one: no button. Its place stays, so nothing moves under a finger. */
   hide() {
     this.stop();
-    if (!this.ready) return;
-    this.ready = false;
-    this.d.changed();
+    this.show(null);
   }
 
-  /** The table the button is for, once it shows (it was tapped). */
-  tapped(): string | null {
-    return this.ready ? (this.table?.code ?? null) : null;
+  /** What the button goes back to, once it shows (it was tapped). */
+  tapped(): GoBack | null {
+    if (!this.shows) return null;
+    const table = this.table;
+    if (this.shows === 'saved') return { game: this.saved, code: table?.game && isSolVariant(table.game) ? table.code : null };
+    return { game: table!.game && isSolVariant(table!.game) ? table!.game : null, code: table!.code };
+  }
+
+  /** Whether a table has your place free: asked until there's an answer, or it's clear there won't be one. */
+  async find(code: string, wanted: () => boolean): Promise<boolean> {
+    const since = Date.now();
+    for (let tries = 0; wanted(); tries++) {
+      const info = await this.d.look(code);
+      const answer = readAnswer(info);
+      if (answer === 'open') return true;
+      if (answer === 'gone') forgetTable(code);
+      if (answer === 'gone' || (info && !info.ok) || (answer === 'not-yet' && Date.now() - since > LOOK_FOR_MS)) return false;
+      await new Promise((r) => setTimeout(r, SOON_MS[tries] ?? LOOK_MS));
+    }
+    return false;
+  }
+
+  private show(what: 'table' | 'saved' | null, changed = this.shows !== what) {
+    this.shows = what;
+    if (changed) this.d.changed();
   }
 
   private stop() {
     this.turn++;
-    clearTimeout(this.timer);
+    this.timers.forEach((t) => clearTimeout(t));
+    this.timers.clear();
+  }
+
+  private later(ms: number, then: () => void) {
+    const t = window.setTimeout(() => {
+      this.timers.delete(t);
+      then();
+    }, ms);
+    this.timers.add(t);
+  }
+
+  /** The saved game's button, unless it's open in another tab on this device (then once it isn't). */
+  private async offerSaved(turn: number) {
+    if (this.shows === 'table') return;
+    const elsewhere = await this.d.openElsewhere();
+    if (turn !== this.turn) return;
+    if (!this.d.home()) return this.stop();
+    const shown = this.shows as 'table' | 'saved' | null;
+    // (The table answered meanwhile, and friends are at it.)
+    if (shown === 'table') return;
+    // Played on, dealt again or won there since: what's saved now.
+    const saved = this.d.saved();
+    const news = saved !== this.saved;
+    this.saved = saved;
+    this.show(saved && !elsewhere ? 'saved' : null, news || (shown === 'saved') !== (!!saved && !elsewhere));
+    if (elsewhere) this.later(LOOK_MS, () => void this.offerSaved(turn));
   }
 
   private async ask(code: string, turn: number, since: number, tries = 0) {
@@ -173,30 +248,35 @@ export class Rejoin {
     // Gone on to a game's page, or away: opening the home page again asks again.
     if (!this.d.home()) return this.stop();
     const answer = readAnswer(info);
-    const next = (ms: number, from: number, n: number) => {
-      this.timer = window.setTimeout(() => void this.ask(code, turn, from, n), ms);
-    };
+    const next = (ms: number, from: number, n: number) => this.later(ms, () => void this.ask(code, turn, from, n));
     if (answer === 'open' && info?.ok) {
       const game = info.game;
-      const news = !this.ready || this.table?.game !== game;
+      const news = this.table?.game !== game;
       this.table = { ...this.table!, game };
-      this.ready = true;
-      if (news) this.d.changed();
+      // On your own at a solitaire table, it's the saved game you're going back to.
+      if (game && isSolVariant(game) && !info.people.length && this.saved) void this.offerSaved(turn);
+      else this.show('table', news || this.shows !== 'table');
       // (Not while nobody's looking: the page asks again as it's shown.)
       if (document.visibilityState === 'visible') next(CHECK_MS, Date.now() + CHECK_MS, 0);
       return;
     }
     if (answer === 'gone') {
       forgetTable(code);
-      return this.hide();
+      const was = this.button!;
+      this.table = null;
+      if (this.shows === 'table') this.shows = null;
+      // A saved game takes its place; with none, the button goes and its room stays.
+      if (this.saved) return void this.offerSaved(turn);
+      this.place = { ...was, ready: false };
+      if (was.ready) this.d.changed();
+      return;
     }
     // Open in another tab since: its place there is taken, until that one goes.
-    if (answer === 'not-yet' && this.ready) {
-      this.ready = false;
-      this.d.changed();
-    }
+    if (answer === 'not-yet' && this.shows === 'table') this.show(null);
     // (Too many wrong codes: asking again soon wouldn't help. Showing already, it stays.)
-    if ((info && !info.ok) || Date.now() - since > LOOK_FOR_MS) return;
+    const over = (info && !info.ok) || Date.now() - since > LOOK_FOR_MS;
+    if (this.saved && !this.shows && (over || (answer === 'unknown' && tries + 1 >= SAVED_AFTER_TRIES))) void this.offerSaved(turn);
+    if (over) return;
     next(SOON_MS[tries] ?? LOOK_MS, since, tries + 1);
   }
 }

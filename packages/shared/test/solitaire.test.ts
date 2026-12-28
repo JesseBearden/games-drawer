@@ -521,7 +521,7 @@ describe('the games’ choices', () => {
     expect(solRulesFor('klondike', { draw: 2 as never, trips: 5 as never })).toEqual({ draw: 3, trips: 0, undo: true });
   });
 
-  it('a page’s rules and Undo come in only as the choices they can be', () => {
+  it('a page’s rules come in only as the choices they can be', () => {
     const rules = { draw: 1, trips: 3, undo: false };
     expect(parseClientMessage(JSON.stringify({ t: 'sol-rules', rules }))).toEqual({ t: 'sol-rules', rules });
     for (const bad of [{ ...rules, draw: 2 }, { ...rules, trips: 2 }, { ...rules, undo: 'no' }, { draw: 1, trips: 3 }, null, [1]]) {
@@ -529,6 +529,5 @@ describe('the games’ choices', () => {
     }
     expect(parseGameChoices({ sol: rules })).toEqual({ sol: rules });
     expect(parseGameChoices({ sol: { ...rules, trips: 4 } })).toBeNull();
-    expect(parseGameInput({ t: 'sol-undo', extra: 1 })).toEqual({ t: 'sol-undo' });
   });
 });

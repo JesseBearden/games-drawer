@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GAMES, PROTOCOL_VERSION, type GameId, type TableInfo } from '@tank/shared';
+import { GAMES, PROTOCOL_VERSION, type GameId, type SolVariant, type TableInfo } from '@tank/shared';
 import { forgetTable, noteTable, readAnswer, readLast, Rejoin, rejoinWords } from '../src/rejoin';
 
 const CODE = 'BCDFGH';
@@ -116,9 +116,11 @@ describe('what the server’s answer means', () => {
 
 /** The home page's button, with the server giving `answers` in turn (the last one over and over). */
 function button(...answers: (TableInfo | null)[]) {
-  const s = { asked: 0, drawn: 0, home: true };
+  const s = { asked: 0, drawn: 0, home: true, saved: null as SolVariant | null, elsewhere: false as boolean | null };
   const r = new Rejoin({
     look: async () => answers[Math.min(s.asked++, answers.length - 1)] ?? null,
+    saved: () => s.saved,
+    openElsewhere: async () => s.elsewhere,
     changed: () => void s.drawn++,
     home: () => s.home,
   });
@@ -151,7 +153,7 @@ describe('the button on the home page', () => {
     expect(s.drawn).toBe(1);
     await tick();
     expect(r.button).toEqual({ words: 'Rejoin your Solitaire game?', ready: true });
-    expect(r.tapped()).toBe(CODE);
+    expect(r.tapped()).toEqual({ game: 'klondike', code: CODE });
     expect(s.drawn).toBe(2);
   });
 
@@ -277,5 +279,147 @@ describe('the button on the home page', () => {
     r.open();
     expect(r.button).toEqual({ words: 'Rejoin your Hearts game?', ready: false });
     expect(s.drawn).toBe(drawn + 2);
+  });
+});
+
+describe('a solitaire game saved on this device (user, 2026-12-28)', () => {
+  const words = 'Rejoin your Spider game?';
+
+  it('is offered with no table to go back to, without asking the server', async () => {
+    const { r, s } = button(null);
+    s.saved = 'spider';
+    r.open();
+    expect(r.button).toEqual({ words, ready: false });
+    await tick();
+    expect(r.button).toEqual({ words, ready: true });
+    expect(r.tapped()).toEqual({ game: 'spider', code: null });
+    expect(s.asked).toBe(0);
+  });
+
+  it('shows straight away when it’s the game at the table, then goes back to that table', async () => {
+    noteTable({ code: CODE, game: 'spider', friends: false });
+    const { r, s } = button(null);
+    s.saved = 'spider';
+    r.open();
+    await tick();
+    expect(r.button).toEqual({ words, ready: true });
+    expect(r.tapped()).toEqual({ game: 'spider', code: CODE });
+  });
+
+  it('stays, without a flicker, when that table turns out to have closed', async () => {
+    noteTable({ code: CODE, game: 'spider', friends: false });
+    const { r, s } = button(closed);
+    s.saved = 'spider';
+    r.open();
+    await tick(10_000);
+    expect(r.button).toEqual({ words, ready: true });
+    expect(r.tapped()).toEqual({ game: 'spider', code: null });
+    expect(last()).toBeNull();
+    expect(s.drawn).toBeLessThanOrEqual(2);
+  });
+
+  it('waits to hear about a table with another game: that comes first while it’s open', async () => {
+    noteTable({ code: CODE, game: 'hearts', friends: true });
+    const { r, s } = button(open({ game: 'hearts', people: ['Mia'], back: 'Jesse' }));
+    s.saved = 'spider';
+    r.open();
+    expect(r.button).toEqual({ words: 'Rejoin your Hearts game?', ready: false });
+    await tick();
+    expect(r.button).toEqual({ words: 'Rejoin your Hearts game?', ready: true });
+    expect(r.tapped()).toEqual({ game: null, code: CODE });
+  });
+
+  it('takes the button’s place once that one is gone', async () => {
+    noteTable({ code: CODE, game: 'hearts', friends: false });
+    const { r, s } = button(closed);
+    s.saved = 'spider';
+    r.open();
+    await tick();
+    expect(r.button).toEqual({ words, ready: true });
+    expect(r.tapped()).toEqual({ game: 'spider', code: null });
+  });
+
+  it('friends playing solitaire at the table come first; alone there, the game you last played does', async () => {
+    noteTable({ code: CODE, game: 'klondike', friends: true });
+    const friends = button(open({ game: 'klondike', people: ['Mia'], back: 'Jesse' }));
+    friends.s.saved = 'spider';
+    friends.r.open();
+    await tick();
+    expect(friends.r.button?.words).toBe('Rejoin your Solitaire game?');
+    expect(friends.r.tapped()).toEqual({ game: 'klondike', code: CODE });
+
+    noteTable({ code: CODE, game: 'klondike', friends: false });
+    const alone = button(open());
+    alone.s.saved = 'spider';
+    alone.r.open();
+    await tick();
+    expect(alone.r.button?.words).toBe(words);
+    expect(alone.r.tapped()).toEqual({ game: 'spider', code: CODE });
+  });
+
+  it('is offered with no service, after a few tries for the table', async () => {
+    noteTable({ code: CODE, game: 'hearts', friends: true });
+    const { r, s } = button(...Array<null>(8).fill(null), open({ game: 'hearts', people: ['Mia'], back: 'Jesse' }));
+    s.saved = 'spider';
+    r.open();
+    await tick();
+    expect(r.button?.ready).toBe(false);
+    await tick(8000);
+    expect(r.button).toEqual({ words, ready: true });
+    // Service again, and the friends are still there: it's their game that's offered.
+    await tick(30_000);
+    expect(r.button).toEqual({ words: 'Rejoin your Hearts game?', ready: true });
+  });
+
+  it('isn’t offered while it’s open in another tab, and is once that has gone', async () => {
+    const { r, s } = button(null);
+    s.saved = 'spider';
+    s.elsewhere = true;
+    r.open();
+    await tick(20_000);
+    expect(r.button?.ready).toBe(false);
+    s.elsewhere = false;
+    await tick(20_000);
+    expect(r.button?.ready).toBe(true);
+  });
+
+  it('is offered by a browser that can’t say whether it’s open elsewhere', async () => {
+    const { r, s } = button(null);
+    s.saved = 'spider';
+    s.elsewhere = null;
+    r.open();
+    await tick();
+    expect(r.button?.ready).toBe(true);
+  });
+
+  it('at a table of your own between games, only the saved game is offered', async () => {
+    noteTable({ code: CODE, game: 'hearts', friends: true });
+    const { r, s } = button(open({ game: 'hearts' }));
+    r.open(false);
+    expect(r.button).toBeNull();
+    s.saved = 'spider';
+    r.open(false);
+    await tick();
+    expect(r.button).toEqual({ words, ready: true });
+    expect(s.asked).toBe(0);
+  });
+
+  it('goes back behind the game: looks until the table is free, and no longer than it’s wanted', async () => {
+    const there = open({ back: null, here: true });
+    const found = button(null, there, there, open());
+    const yes = found.r.find(CODE, () => true);
+    await tick(30_000);
+    expect(await yes).toBe(true);
+    noteTable({ code: CODE, game: 'spider', friends: false });
+    const shut = button(closed);
+    expect(await shut.r.find(CODE, () => true)).toBe(false);
+    expect(last()).toBeNull();
+    const dropped = button(null);
+    let wanted = true;
+    const no = dropped.r.find(CODE, () => wanted);
+    await tick(10_000);
+    wanted = false;
+    await tick(30_000);
+    expect(await no).toBe(false);
   });
 });

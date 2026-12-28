@@ -1425,6 +1425,7 @@ export class Room {
 
   tableSetup(): TableSetup {
     const alias = (s: string | null) => (s ? (this.players.get(s)?.alias ?? null) : null);
+    const on = this.game?.id ?? this.setup.pick;
     return {
       pick: this.setup.pick,
       seats: this.setup.seats.map(alias),
@@ -1432,8 +1433,9 @@ export class Room {
       players: this.setup.players,
       mahjong: { ...this.mahjongRules },
       ...(this.setup.pick === 'river' ? { river: { minutes: this.riverMinutes } } : {}),
-      ...(this.setup.pick === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
-      ...(this.setup.pick && isSolVariant(this.setup.pick) ? { sol: { ...this.solRules[this.setup.pick] } } : {}),
+      // (Each page deals its own solitaire, so it's told the rules while the game's on, too.)
+      ...(on === 'spider' ? { spider: { suits: this.spiderSuits } } : {}),
+      ...(on && isSolVariant(on) ? { sol: { ...this.solRules[on] } } : {}),
       ...(this.setup.pick === 'jigsaw' && this.puzzle ? { jigsaw: { ...this.puzzle } } : {}),
       ...(this.setup.startsAt !== null ? { startsInMs: Math.max(0, this.setup.startsAt - this.deps.now()) } : {}),
     };

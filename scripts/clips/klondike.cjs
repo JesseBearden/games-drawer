@@ -2,23 +2,21 @@
 // under way, with the game's own choices (turning three). Spider, FreeCell and Pyramid are filmed
 // the same way (spider.cjs, freecell.cjs, pyramid.cjs): solitaireClip below does all four.
 //
-// The page is only told the face-up cards, so the deal it was given is looked up instead: the
-// server deals from the bank of deals the deal finder proved winnable (solitaireDeals.json), with
-// the suits swapped round, so the one whose face-up cards match is the one on the table. The deal
-// finder's own solver (scripts/solitaire) then plays it to the end, by the shared rules
-// (packages/shared/src/solitaire.ts), and the stretch of that win best worth watching is filmed:
-// cards going home, a run carried across, nothing taken straight back, and never the end of the
-// game (no table emptying itself). Everything before that stretch is played quickly, unfilmed,
-// straight to the server (the page draws what it's told); the stretch itself is played on the
-// page the way a person would: a card that goes home is tapped, a run is dragged where it goes
+// The page deals its own game, from the bank of deals the deal finder proved winnable
+// (solitaireDeals.json) with the suits swapped round, and saves it in the browser
+// (client/src/solSaved.ts), where it's read here. The deal finder's own solver (scripts/solitaire)
+// then plays it to the end, by the shared rules (packages/shared/src/solitaire.ts), and the stretch
+// of that win best worth watching is filmed: cards going home, a run carried across, nothing taken
+// straight back, and never the end of the game (no table emptying itself). The game as it stands at
+// the start of that stretch is saved in the browser and the page opened again on it; the stretch
+// itself is played on the page the way a person would: a card that goes home is tapped, a run is dragged where it goes
 // (or tapped, when a tap sends it there), and the pile is tapped. The still is the table as the
 // clip leaves it. The site's bar and pop-up notes are hidden while filming.
 //
 // The window is a computer's, sized so the game under the bar is 16:9 and 500 tall: the table's
 // own sideways design for a computer (the usual card faces) at its own size, its felt to each
 // side, and the box filmed is the whole game, Undo and all. A take the dev server spoils (the
-// site's code changed: the page reloads, or the game server restarts and deals again) is filmed
-// again.
+// site's code changed, so the page reloads) is filmed again.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -41,18 +39,16 @@ class Spoiled extends Error {}
 /** The rules (packages/shared) and the deal finder's solvers (scripts/solitaire), straight from their TypeScript. */
 async function loadRules() {
   const load = (rel) => tsImport(pathToFileURL(path.join(REPO, rel)).href, __filename);
-  const [rules, solvers] = await Promise.all([load('packages/shared/src/solitaire.ts'), load('scripts/solitaire/solvers.ts')]);
-  const bank = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/server/src/games/solitaireDeals.json'), 'utf8'));
-  return { ...rules, solverFor: solvers.solverFor, bank };
+  const [rules, plays, solvers] = await Promise.all([load('packages/shared/src/solitaire.ts'), load('packages/shared/src/solPlay.ts'), load('scripts/solitaire/solvers.ts')]);
+  const bank = JSON.parse(fs.readFileSync(path.join(REPO, 'packages/client/src/solitaireDeals.json'), 'utf8'));
+  return { ...rules, ...plays, solverFor: solvers.solverFor, bank };
 }
 
-/** The rules a view says its deal has (draw, trips), for solDeal; none before the game had choices. */
-const rulesOf = (v) => (v.draw !== undefined || v.trips !== undefined ? { draw: v.draw, trips: v.trips } : undefined);
+/** The rules a board was dealt with (draw, trips), for solDeal. */
+const rulesOf = (v) => ({ draw: v.draw, trips: v.trips });
 
-/** What of a deal the page can see: the face-up cards, and how many are face down and in the pile. */
-function looks(b) {
-  return JSON.stringify([b.tableau.map((c) => [typeof c.down === 'number' ? c.down : c.down.length, c.up]), b.pyramid, typeof b.stock === 'number' ? b.stock : b.stock.length, b.waste, b.foundations, b.cells]);
-}
+/** How a board stands, to tell two apart. */
+const looks = (b) => JSON.stringify([b.tableau, b.pyramid, b.stock, b.waste, b.foundations, b.cells]);
 
 /** The bank's deal (seed, suits swapped round) that the page was dealt. */
 function findDeal(R, v) {
@@ -215,38 +211,10 @@ async function solitaireClip(variant, { browser, base, mp4, webp }, { slug, wort
 
 async function filmTake(R, variant, { browser, base, mp4, webp }, { slug, worth, fits }) {
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, ignoreHTTPSErrors: true });
-  // The game as the server tells the page, and a way to play straight to the server (the page
-  // draws whatever it's told, as it would someone's game it's watching).
-  const seen = { view: null, n: 0, reloaded: false, connections: 0 };
+  const seen = { reloaded: false };
   try {
     // A known name: the game's page deals straight in (or goes to its Start button).
     await ctx.addInitScript((you) => localStorage.setItem('tank.name', you), YOU);
-    const wire = { send: null };
-    const note = (text) => {
-      if (typeof text !== 'string' || !text.includes('"solitaire"')) return;
-      let frame;
-      try {
-        frame = JSON.parse(text);
-      } catch {
-        return;
-      }
-      for (const msg of frame.t === 'batch' ? frame.msgs : [frame]) {
-        if (msg.t === 'g' && msg.m?.t === 'solitaire' && msg.m.view.mine) {
-          seen.view = msg.m.view;
-          seen.n++;
-        }
-      }
-    };
-    await ctx.routeWebSocket(/\/ws$/, (ws) => {
-      const server = ws.connectToServer();
-      seen.connections++;
-      server.onMessage((m) => {
-        ws.send(m);
-        note(m);
-      });
-      ws.onMessage((m) => server.send(m));
-      wire.send = (m) => server.send(JSON.stringify({ t: 'g', m }));
-    });
     const page = await ctx.newPage();
     page.setDefaultTimeout(8000);
     await page.goto(`${base}/${slug}`);
@@ -261,13 +229,16 @@ async function filmTake(R, variant, { browser, base, mp4, webp }, { slug, worth,
     // (The dev server reloads open pages when the site's code changes: a take that sees one is
     // spoiled. Only a new page counts: the page changes its own address in place as it goes.)
     page.on('domcontentloaded', () => (seen.reloaded = true));
-    for (let i = 0; i < 100 && !seen.view; i++) await page.waitForTimeout(50);
-    if (!seen.view) throw new Spoiled('the deal never came');
+    /** The page's game, as it's saved in the browser after each move. */
+    const key = `gd.sol.${variant}`;
+    const saved = async () => R.unpackSolGame(await page.evaluate((k) => localStorage.getItem(k), key), variant)?.game ?? null;
+    const dealt = await saved();
+    if (!dealt) throw new Spoiled('the deal was never saved');
     if (await page.locator('#chat-collapse').isVisible()) await page.locator('#chat-collapse').click();
     await page.addStyleTag({ content: '.toolbar, #toasts { visibility: hidden !important; }' });
 
     // The deal, and its win.
-    const v0 = seen.view;
+    const v0 = dealt.board;
     const found = findDeal(R, v0);
     if (!found) throw new Error(`The page's ${variant} deal isn't in the bank (solitaireDeals.json): has the way deals are dealt changed?`);
     const t = Date.now();
@@ -282,26 +253,27 @@ async function filmTake(R, variant, { browser, base, mp4, webp }, { slug, worth,
     const said = pick.stretch.map((s) => (s.step.draw ? s.kind : `${s.kind}${s.n > 1 ? s.n : ''}${s.flipped ? '+flip' : ''}${s.completed ? '+put away' : ''}(${s.how})`));
     console.log(`  filming steps ${pick.from}-${pick.from + pick.stretch.length - 1} (${pick.secs.toFixed(1)} s planned, worth ${pick.score.toFixed(1)}): ${said.join(' ')}`);
 
-    /** Wait until the page has been told the board `b`. */
+    /** Wait until the page's game stands as the board `b`. */
     const told = async (b, ms = 4000) => {
       const want = looks(b);
+      let has = null;
       for (const until = Date.now() + ms; Date.now() < until; ) {
         if (seen.reloaded) throw new Spoiled('the page reloaded');
-        if (seen.view && looks(seen.view) === want) return;
+        has = await saved();
+        if (has && looks(has.board) === want) return;
         await page.waitForTimeout(15);
       }
-      // (A server restarted after a change deals the page a new game when it reconnects.)
-      if (seen.connections > 1) throw new Spoiled('the server restarted');
-      throw new Spoiled(`the server didn't answer a move as the rules said it would (deal ${seen.view?.deal}, ${seen.n} views): has ${seen.view ? looks(seen.view).slice(0, 200) : 'nothing'}, wanted ${want.slice(0, 200)}`);
+      throw new Spoiled(`the page didn't make a move as the rules said it would: has ${has ? looks(has.board).slice(0, 200) : 'nothing'}, wanted ${want.slice(0, 200)}`);
     };
 
-    // Quickly, unfilmed: the win up to the stretch, straight to the server.
-    for (let i = 0; i < pick.from; i++) {
-      const s = steps[i];
-      wire.send(s.draw ? { t: 'sol-draw' } : { t: 'sol-move', from: s.from, at: s.at, to: s.to });
-      await told(ann[i].after);
-      await page.waitForTimeout(45);
-    }
+    // The win as far as the stretch, saved in the browser, and the page opened on it.
+    const sofar = ann.slice(Math.max(0, pick.from - 5), pick.from).map((s) => R.packSolBoard(s.before));
+    await page.evaluate(([k, s]) => localStorage.setItem(k, s), [key, R.packSolGame({ ...dealt, board: ann[pick.from].before, moves: pick.from, past: sofar }, Date.now())]);
+    await page.goto(`${base}/${slug}`);
+    await view.locator('.sol-card').first().waitFor();
+    if (await page.locator('#chat-collapse').isVisible()) await page.locator('#chat-collapse').click();
+    await page.addStyleTag({ content: '.toolbar, #toasts { visibility: hidden !important; }' });
+    seen.reloaded = false;
     // (Everything settled: cards slid home, a FreeCell run played out.)
     await page.waitForTimeout(1500);
     if (seen.reloaded) throw new Spoiled('the page reloaded');

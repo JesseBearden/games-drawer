@@ -285,8 +285,8 @@ Use one word for each thing, everywhere.
 | "Jesse chose Draw 1." / "Jesse chose to go through the pile once." ("…3 times.", "Jesse chose no limit on times through the pile.") / "Jesse turned Undo off." (Messages, when a solitaire choice changes at a table) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |
-| Rejoin your Solitaire game? (the home page's button back to the table you were at, with the game's own name: user, 2026-12-28). "Rejoin your River Game?", "Rejoin your Jigsaw puzzle?", and "Rejoin your table?" with friends there between games (Claude's call). | Resume, Continue, Return to |
-| End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14) | quit, abandon, Leave table (there's nobody to leave) |
+| Rejoin your Solitaire game? (the home page's button back to the table you were at, or to the solitaire game saved on this device, with the game's own name: user, 2026-12-28). **Rejoin your game**, with **New game** beside it, on a solitaire game's own page when one is saved (Claude's call). "Rejoin your River Game?", "Rejoin your Jigsaw puzzle?", and "Rejoin your table?" with friends there between games (Claude's call). | Resume, Continue, Return to |
+| End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14). In a solitaire game, which is saved: **Leave game**, "Leave your game?", "It’s saved on this device, so you can rejoin it any time." (Claude's call, 2026-12-28). "saved on this device" is how the save is named. | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Away (someone who dropped out) | disconnected, offline |
 | Your turn / Liz's turn | waiting for Liz… |
@@ -488,8 +488,8 @@ Solitaire on its card).
   - **Solitaire, Spider, FreeCell and Pyramid go straight in from their own addresses** (user,
     2026-12-13; kept 2026-12-14: "I'd like the solitaire games to go straight into the game still… no chat
     icon / mic icon until someone is invited"). `/klondike`, `/spider`, `/freecell` or `/pyramid` typed or
-    followed deals you in at once, with a made-up name (Spider at 1 suit). The table opens behind
-    the scenes, since the game runs on the server, and nothing shows it: only the menu, as in any
+    followed deals you in at once, with a made-up name (Spider at 1 suit), or takes you back to the game
+    you have saved there. The table opens behind the scenes, for Invite, and nothing shows it: only the menu, as in any
     game on your own; the mic and Messages come when a friend does. Their tiles on the landing
     open their page with Start, like every game's, and Back and Forward never deal you in.
   - **One page per game** (user, 2026-12-14, from pictures: `docs/design/one-page/`): a game's
@@ -719,7 +719,16 @@ Solitaire on its card).
     straight back in, with the mic off. It's there only while the table is open: never after
     Leave table or End game, or while the table is open in a tab, and a table that has closed
     says nothing. Its place is on the page from the first draw and it fades in, so nothing moves.
-    This browser remembers only which table it was, never the game.
+    This browser remembers which table it was, and which game it was playing.
+  - **Solitaire games are on your own device** (user, 2026-12-28, after going through what it can't
+    do: "Build it all"): Solitaire, Spider, FreeCell and Pyramid run on the page and are saved in
+    the browser after every move. So they go on with no service, once the page is open, and
+    "Reconnecting…" never covers one; with friends there, a small sign in the row of their tags
+    says they can't be reached. **Rejoin** offers the one you last played, however long ago, and
+    going to its table comes second. Leave table and Leave game keep it; winning it or dealing
+    again is what takes it away. It's only in that browser on that device (on an iPhone, Safari and
+    the home screen icon each have their own), Safari can clear it after about a week without a
+    visit, and private browsing doesn't keep it.
 - **Six at a table, for Jigsaw** (user, 2026-11-25). A table holds as many as the game being
   played takes (`maxPeople` in shared/games.ts: Jigsaw, Solitaire, Spider, FreeCell and Pyramid 6, the rest 4), and six while it's
   picking a game. So a fifth or sixth person can only come in while the table is picking or doing
