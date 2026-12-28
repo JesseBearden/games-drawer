@@ -1,4 +1,4 @@
-import { computersIn, LEVEL_NAMES, COMPUTER_LEVELS, type ComputerLevel, type GameId } from '@tank/shared';
+import { computersIn, LEVEL_NAMES, COMPUTER_LEVELS, rulesFor, type ComputerLevel, type GameId, type TableRules } from '@tank/shared';
 
 /**
  * How good the computers are, on a game's page (user, 2026-12-28): Easy, Medium or Hard, one choice
@@ -17,6 +17,7 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will bid what the cards are worth and save a nil, but won’t count every card.',
     hard: 'will remember every card, watch the bags, and break your nil if you let them.',
   },
+  // (Spades with other rules: spadesAbout, below.)
   dominoes: {
     easy: 'might miss a play that scores, and get stuck with big tiles.',
     medium: 'will take points when they can and get rid of big tiles.',
@@ -44,13 +45,22 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
   },
 };
 
+/** Spades' line leaves out nil with Nil off, and bags when they cost nothing (Additional Rules). */
+function spadesAbout(level: ComputerLevel, rules: TableRules | undefined): string {
+  const { nil, bags } = rulesFor('spades', rules);
+  if (nil && bags) return ABOUT.spades![level];
+  if (level === 'medium') return `will bid what the cards are worth${nil ? ' and save a nil' : ''}, but won’t count every card.`;
+  if (level === 'easy') return nil ? 'will bid on aces and kings, and never bid nil.' : bags ? 'will bid on aces and kings, and won’t worry about bags.' : 'will only bid on aces and kings.';
+  return nil ? 'will remember every card, and break your nil if you let them.' : bags ? 'will remember every card, and watch the bags.' : 'will remember every card that’s been played.';
+}
+
 /**
  * The heading, the three buttons and the line under them, or nothing with no computers in the
  * game: `players` is how many the table picked, `people` how many of them are people.
  */
-export function levelHtml(game: GameId, level: ComputerLevel, players: number, people: number): string {
+export function levelHtml(game: GameId, level: ComputerLevel, players: number, people: number, rules?: TableRules): string {
   const computers = computersIn(game, players, people);
-  const about = ABOUT[game]?.[level];
+  const about = game === 'spades' ? spadesAbout(level, rules) : ABOUT[game]?.[level];
   if (!computers || !about) return '';
   let html = '<h2 class="pc-h3">Computer players</h2><div class="tb-count" role="radiogroup" aria-label="Computer players">';
   for (const l of COMPUTER_LEVELS) {

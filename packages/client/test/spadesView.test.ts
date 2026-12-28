@@ -108,6 +108,12 @@ describe('the bid buttons', () => {
   it('are all disabled while a bid is on its way', () => {
     expect(bidButtonsHtml(true).match(/ disabled>/g)).toHaveLength(14);
   });
+
+  it('are 1 to 13 with Nil off', () => {
+    const html = bidSheetHtml('You bid first.', false, false);
+    expect([...html.matchAll(/data-bid="(\d+)"/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 13 }, (_, i) => i + 1));
+    expect(html).not.toMatch(/nil/i);
+  });
 });
 
 describe('the bid sheet', () => {

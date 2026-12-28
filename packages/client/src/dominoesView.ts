@@ -10,7 +10,7 @@ import { seatFelts } from './felts';
 import { CardTable, stepCursor } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatRows, sheetPanelHtml, stillWaiting, waitingHtml, winTitle } from './scoreSheet';
 import type { SafariGesture, ShellApi, View } from './views';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -73,15 +73,15 @@ export function seatLine(s: Pick<DominoesSeatView, 'score' | 'tiles'>, mine: boo
   return mine ? `${s.score} pts` : `${s.score} pts · ${tilesWord(s.tiles)}`;
 }
 
-/** A game for fewer than four has a boneyard to draw from (all 28 tiles are dealt to four). */
-export const hasBoneyard = (v: Pick<DominoesView, 'seats'>) => v.seats.filter((s) => s.playing).length < 4;
+/** A game for fewer than four has a boneyard to draw from (all 28 tiles are dealt to four), unless the table passes instead. */
+export const hasBoneyard = (v: Pick<DominoesView, 'seats' | 'rules'>) => v.rules.draw && v.seats.filter((s) => s.playing).length < 4;
 
 /**
  * The Ends add up to chip (safe HTML): what the open ends add up to, and, in a game with a
  * boneyard, how many tiles are left in it on a second line (still there at 0, so the chip, and
  * the board beside it, keep their size all hand). Nothing between hands.
  */
-export function endsChipHtml(v: Pick<DominoesView, 'phase' | 'count' | 'boneyard' | 'seats'>): string {
+export function endsChipHtml(v: Pick<DominoesView, 'phase' | 'count' | 'boneyard' | 'seats' | 'rules'>): string {
   if (v.phase !== 'playing') return '';
   const bone = hasBoneyard(v) ? `<span class="dm-bone">Boneyard: <b>${v.boneyard}</b></span>` : '';
   return `<span>Ends add up to <b>${v.count}</b></span>${bone}`;
@@ -89,6 +89,9 @@ export function endsChipHtml(v: Pick<DominoesView, 'phase' | 'count' | 'boneyard
 
 /** The Draw button, with how many are left to draw. */
 export const drawLabel = (boneyard: number) => `Draw a tile (${boneyard} left)`;
+
+/** Whether the table is waiting for you to tap Pass (Additional Rules: Tap Pass). */
+const tapsPass = (v: DominoesView) => v.rules.tapPass && v.mustPass;
 
 /**
  * The line under the board (safe HTML), only when there's news: whose turn it is shows on the
@@ -100,6 +103,7 @@ export function statusHtml(v: DominoesView): string {
   if (v.phase === 'playing') {
     if (v.turn !== v.seat) return '';
     if (v.mustDraw) return 'Nothing fits: draw a tile';
+    if (tapsPass(v)) return 'Nothing fits: tap Pass';
     return v.moves.length ? '' : 'Nothing fits: you pass';
   }
   if (v.phase === 'gameOver') return 'Game over.';
@@ -135,7 +139,10 @@ const SEE_BOARD_HTML = '<button class="pc-btn pc-btn-plain" data-act="board" typ
  */
 export class DominoesTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.dominoes;
+  /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
+  get helpHtml() {
+    return rulesSheet('dominoes', this.view?.rules, this.view?.seats.filter((s) => s.playing).length);
+  }
   private el = $('dominoes-view');
   private view: DominoesView | null = null;
   private selected: TileId | null = null;
@@ -293,9 +300,12 @@ export class DominoesTable implements View {
 
     const myTurn = this.myTurn();
     const draw = this.q<HTMLButtonElement>('.dm-draw');
-    draw.hidden = !(myTurn && v.mustDraw);
+    // (Pass goes where Draw does: you're never asked for both.)
+    const pass = tapsPass(v);
+    draw.hidden = !(myTurn && (v.mustDraw || pass));
     draw.disabled = this.pending;
-    draw.textContent = drawLabel(v.boneyard);
+    draw.dataset.act = pass ? 'pass' : 'draw';
+    draw.textContent = pass ? 'Pass' : drawLabel(v.boneyard);
     // One button next to your name: Scores, or (looking at the board after a hand) Back to scores.
     this.table.scoresButton(this.boardPeek && v.phase !== 'playing');
 
@@ -688,7 +698,7 @@ export class DominoesTable implements View {
       this.renderOverlay();
       return;
     }
-    if (act === 'draw') return this.draw();
+    if (act === 'draw' || act === 'pass') return this.drawOrPass();
     if (t.closest('.ct-scores')) return this.toggleScores();
     const ghost = t.closest<HTMLElement>('.dm-ghost');
     if (ghost && this.selected) return this.play(this.selected, ghost.dataset.arm!);
@@ -873,7 +883,7 @@ export class DominoesTable implements View {
     }
     const moves = this.myMoves(tile);
     if (!moves.length) {
-      this.shell.toast(v.mustDraw ? 'That doesn’t match an open end. Draw a tile.' : 'That doesn’t match an open end.');
+      this.shell.toast(`That doesn’t match an open end.${v.mustDraw ? ' Draw a tile.' : tapsPass(v) ? ' Tap Pass.' : ''}`);
       return;
     }
     // You play by tapping the spot on the board; tapping the picked tile again puts it back.
@@ -889,15 +899,17 @@ export class DominoesTable implements View {
     this.shell.sendGame({ t: 'place', tile, arm });
   }
 
-  private draw() {
-    if (this.pending || !this.view?.mustDraw) return;
+  /** The button under the board: Draw a tile, or Pass. */
+  private drawOrPass() {
+    const v = this.view;
+    if (this.pending || !v || !(v.mustDraw || tapsPass(v))) return;
     this.pending = true;
-    this.shell.sendGame({ t: 'draw' });
+    this.shell.sendGame({ t: v.mustDraw ? 'draw' : 'dm-pass' });
   }
 
   // ------------------------------------------------------------------ controller
 
-  /** Left/right picks a tile, A selects it (then left/right picks where and A plays), Y draws, B cancels. */
+  /** Left/right picks a tile, A selects it (then left/right picks where and A plays), Y draws (or passes), B cancels. */
   onPad(p: PadPress, down: boolean): boolean {
     if (!down || !this.view) return false;
     const v = this.view;
@@ -912,7 +924,7 @@ export class DominoesTable implements View {
       return true;
     }
     if (b === 'y') {
-      this.draw();
+      this.drawOrPass();
       return true;
     }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;

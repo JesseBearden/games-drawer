@@ -330,6 +330,7 @@ export class RoomApp {
       rename: () => this.openName(),
       setPlayers: (n) => this.send({ t: 'players', n }),
       setLevel: (level) => this.send({ t: 'level', level }),
+      setRule: (game, rule, value) => this.send({ t: 'rule', game, rule, value }),
       setMahjongRules: (r) => this.send({ t: 'mj-rules', points: r.points, full: r.full, learning: !!r.learning }),
       setRiverRules: (minutes) => this.send({ t: 'rv-rules', minutes }),
       setSpiderRules: (suits) => this.send({ t: 'sp-rules', suits }),
@@ -725,10 +726,11 @@ export class RoomApp {
     this.view = view;
     view.onMembers?.(this.shownMembers());
     view.onSpeaking?.(this.speaking);
-    this.fillHelp();
     // (The menu may have been opened while it downloaded.)
     if (PAUSES.some((id) => !$(id).hidden)) view.setPaused?.(true);
     for (const m of this.waitingForView.splice(0)) view.onGameMessage?.(m);
+    // (Once it knows how this table plays: Game Rules start with what's been changed.)
+    this.fillHelp();
     requestAnimationFrame(() => this.view?.resize?.());
   }
 

@@ -1,12 +1,13 @@
-import { isOffered, choosesLevel, choosesPlayers, defaultLevel, defaultPlayers, isComputerLevel, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableSetup } from '@tank/shared';
+import { isOffered, choosesLevel, choosesPlayers, defaultLevel, defaultPlayers, isComputerLevel, isRuledGame, rulesFor, fewestPlayers, GAMES, RIVER, gameInfo, seatsInPlay, isGameId, isSeated, SEAT_COUNT, SOL_SUIT_COUNTS, SOL_DRAWS, SOL_TRIPS, isSolVariant, solDefaultRules, solOffers, solRulesFor, type SolRules, type SolVariant, HERO_PICTURE, HERO_WIDE_PICTURE, WIDE_PX, type ComputerLevel, type GameChoices, type HeroPicture, type GameId, type MemberInfo, type MjRules, type TableRules, type TableSetup } from '@tank/shared';
 import { changedByHand, patchHtml } from './dom';
 import { dockTabs } from './dockTabs';
 import { personFelt } from './felts';
 import { fitHereNames } from './fitName';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 import { AWAY_SVG, COMPUTER_SVG, escapeHtml } from './html';
 import type { JigsawPicker } from './jigsawPicker';
 import { levelHtml } from './levelChoice';
+import { changedLine, rulesChoiceHtml, ruleTapped } from './rulesChoice';
 import { onStaging } from './staging';
 import type { MicMark, ShellApi, View } from './views';
 
@@ -394,6 +395,7 @@ export function defaultChoices(id: GameId): GameChoices {
   const c: GameChoices = {};
   if (choosesPlayers(id)) c.players = defaultPlayers(id);
   if (choosesLevel(id)) c.level = defaultLevel(id);
+  if (isRuledGame(id)) c.rules = { ...rulesFor(id) };
   if (id === 'mahjong') c.mahjong = { points: false, full: false, learning: false };
   if (id === 'river') c.river = RIVER.defaultRoundMinutes;
   if (id === 'spider') c.spider = 1;
@@ -647,6 +649,8 @@ interface Shown {
   players: number;
   /** How good the computers are (left out: the game's default). */
   level?: ComputerLevel;
+  /** The rules under Additional Rules, in a game that has some (rulesFor fills in the usual ones). */
+  rules?: TableRules;
   mahjong: MjRules;
   river: number;
   spider: number;
@@ -748,7 +752,7 @@ export class LobbyView implements View {
   /** Game Rules here are the rules of the game this page is about (the landing has none). */
   get helpHtml() {
     const g = this.game();
-    return g ? GAME_RULES[g] : '';
+    return g ? this.howToPlay(g, this.shownFor(g)) : '';
   }
 
   onMembers(members: MemberInfo[]) {
@@ -1079,7 +1083,7 @@ export class LobbyView implements View {
   private gamePageHtml(id: GameId) {
     const here = this.here();
     const c = this.shownFor(id);
-    const folds = `<div class="lobby-sec" data-key="folds">${foldHtml('rules', 'How to play', `<div class="rules-text">${GAME_RULES[id]}</div>`, this.open.has(`${id}:rules`))}</div>`;
+    const folds = `<div class="lobby-sec" data-key="folds">${foldHtml('rules', 'How to play', `<div class="rules-text">${this.howToPlay(id, c)}</div>`, this.open.has(`${id}:rules`))}</div>`;
     // (How many play counts whoever the game will deal in.)
     const choices = this.choicesHtml(id, c, this.playing().length);
     const seated = isSeated(id);
@@ -1127,6 +1131,7 @@ export class LobbyView implements View {
     return {
       players: c.players ?? this.table.players,
       level: c.level,
+      rules: c.rules,
       mahjong: c.mahjong ?? this.table.mahjong,
       river: c.river ?? RIVER.defaultRoundMinutes,
       spider: c.spider ?? 1,
@@ -1137,7 +1142,7 @@ export class LobbyView implements View {
   /** The table's choices, once a game is picked. */
   private tableChoices(): Shown {
     const t = this.table;
-    return { players: t.players, level: t.level, mahjong: t.mahjong, river: t.river?.minutes ?? RIVER.defaultRoundMinutes, spider: t.spider?.suits ?? 1, sol: t.sol };
+    return { players: t.players, level: t.level, rules: t.rules, mahjong: t.mahjong, river: t.river?.minutes ?? RIVER.defaultRoundMinutes, spider: t.spider?.suits ?? 1, sol: t.sol };
   }
 
   /** What a game's page starts or picks with: its choices (Jigsaw's: the puzzle picked). */
@@ -1154,12 +1159,31 @@ export class LobbyView implements View {
     if (isSolVariant(game)) return this.solHtml(game, c);
     const count = choosesPlayers(game) ? this.playersHtml(game, c, people) : '';
     const level = this.levelHtml(game, c, people);
-    return count || level ? `<section class="tb-mj" data-key="players-sec">${count}${level}</section>` : '';
+    return (count || level ? `<section class="tb-mj" data-key="players-sec">${count}${level}</section>` : '') + this.moreRulesHtml(game, c, people);
+  }
+
+  /** How many will play: what the table picked, or everyone here if that's more. */
+  private playersIn(game: GameId, c: Shown, people: number) {
+    return choosesPlayers(game) ? Math.max(c.players, people) : SEAT_COUNT;
+  }
+
+  /** How to play, with what this table has changed first. */
+  private howToPlay(game: GameId, c: Shown) {
+    return rulesSheet(game, c.rules, this.playersIn(game, c, this.playing().length));
+  }
+
+  /** Additional Rules (rulesChoice.ts): a fold, and while it's closed, what's been changed from the usual. */
+  private moreRulesHtml(game: GameId, c: Shown, people: number) {
+    if (!isRuledGame(game)) return '';
+    const players = this.playersIn(game, c, people);
+    const open = this.open.has(`${game}:more`);
+    const changed = open ? '' : changedLine(game, c.rules, players);
+    return `<section class="lobby-sec tb-more" data-key="more">${foldHtml('more', 'Additional Rules', rulesChoiceHtml(game, c.rules, players), open)}${changed ? `<p class="tb-sub" data-key="changed">${changed}</p>` : ''}</section>`;
   }
 
   /** How good the computers are (levelChoice.ts), when there are some past the `people` here. */
   private levelHtml(game: GameId, c: Shown, people: number) {
-    return levelHtml(game, c.level ?? defaultLevel(game), c.players, people);
+    return levelHtml(game, c.level ?? defaultLevel(game), c.players, people, c.rules);
   }
 
   /**
@@ -1448,6 +1472,7 @@ export class LobbyView implements View {
       if (change.sol) this.shell.setSolRules(change.sol);
       if (change.players !== undefined) this.shell.setPlayers(change.players);
       if (change.level) this.shell.setLevel(change.level);
+      if (change.rules && isRuledGame(page)) for (const [rule, value] of Object.entries(change.rules)) if (value !== this.table.rules?.[rule]) this.shell.setRule(page, rule, value);
       return;
     }
     this.shell.setChoices(page, { ...this.shell.choices(page), ...change });
@@ -1510,6 +1535,11 @@ export class LobbyView implements View {
     const level = t.closest<HTMLElement>('[data-level]')?.dataset.level;
     if (isComputerLevel(level)) {
       this.choose({ level });
+      return;
+    }
+    const rule = isRuledGame(g) ? ruleTapped(g, t) : null;
+    if (rule && isRuledGame(g)) {
+      this.choose({ rules: { ...rulesFor(g, current.rules), [rule.rule]: rule.value } });
       return;
     }
     const seat = t.closest<HTMLElement>('[data-seat]');

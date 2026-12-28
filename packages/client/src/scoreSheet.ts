@@ -2,6 +2,9 @@
 
 import { escapeHtml, nameHtml } from './html';
 
+/** A score as it's shown: one below zero with a real minus sign, "−26". */
+export const num = (x: number) => (x < 0 ? `−${-x}` : String(x));
+
 /**
  * The seats in the game, you first, then in turn order (someone watching sees it from seat 0's
  * place). A seat not in play (`playing: false`: the table chose fewer players) is left out.
@@ -33,7 +36,6 @@ export function scoreSheetHtml(rows: { label: string; history: number[]; total: 
     const back = n - 1 - i;
     return `ht-h${back >= 8 ? ' ht-older' : back >= 3 ? ' ht-old' : ''}${fresh && back === 0 ? ' ht-fresh' : ''}`;
   };
-  const num = (x: number) => (x < 0 ? `−${-x}` : String(x));
   let html = `<table class="ht-table ht-sheet"><thead><tr><th class="ht-who">${n ? `<span aria-hidden="true">${unit}</span>` : ''}</th>`;
   for (let i = 0; i < n; i++) html += `<th class="${cls(i)}"><span class="ct-unseen">${unit} </span>${i + 1}</th>`;
   html += '<th class="ht-tot">Total</th></tr></thead><tbody>';

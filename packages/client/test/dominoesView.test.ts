@@ -1,6 +1,6 @@
 /** The Dominoes screen on the fixed card table: what it says, and the board's pointer maths on a scaled table, on stand-in elements. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DominoesView } from '@tank/shared';
+import { DOMINOES_USUAL, type DominoesView } from '@tank/shared';
 
 vi.mock('../src/dom', () => ({ patchHtml: () => false, syncKeyed: vi.fn() }));
 vi.mock('../src/dominoLayout', async (original) => {
@@ -30,6 +30,7 @@ function view(more: Partial<DominoesView> = {}): DominoesView {
     tiles: ['1-3', '2-5'],
     moves: [{ tile: '2-5', arm: 'e' }],
     mustDraw: false,
+    mustPass: false,
     turn: 0,
     lastPlay: null,
     result: null,
@@ -37,6 +38,7 @@ function view(more: Partial<DominoesView> = {}): DominoesView {
     ready: [],
     winners: [],
     target: 250,
+    rules: DOMINOES_USUAL,
     ...more,
   } as DominoesView;
 }
@@ -52,6 +54,12 @@ describe('what Dominoes says on its table', () => {
     expect(hasBoneyard(view())).toBe(false);
     expect(hasBoneyard(view({ seats: [seat('Dot'), seat('A', { playing: false }), seat('Sam'), seat('B', { playing: false })] }))).toBe(true);
     expect(hasBoneyard(view({ seats: [seat('Dot'), seat('Liz'), seat('Sam'), seat('B', { playing: false })] }))).toBe(true);
+  });
+
+  it('has none when the table passes instead of drawing, and doesn’t count its tiles', () => {
+    const two = view({ seats: [seat('Dot'), seat('A', { playing: false }), seat('Sam'), seat('B', { playing: false })], boneyard: 14, rules: { ...DOMINOES_USUAL, draw: false } });
+    expect(hasBoneyard(two)).toBe(false);
+    expect(words(endsChipHtml(two))).toBe('Ends add up to 15');
   });
 
   it('says what the ends add up to on a chip, with the boneyard under it when there is one, even when it’s empty', () => {
@@ -71,7 +79,9 @@ describe('what Dominoes says on its table', () => {
     expect(statusHtml(view())).toBe('');
     expect(statusHtml(view({ turn: 1, moves: [] }))).toBe('');
     expect(statusHtml(view({ moves: [], mustDraw: true }))).toBe('Nothing fits: draw a tile');
-    expect(statusHtml(view({ moves: [] }))).toBe('Nothing fits: you pass');
+    expect(statusHtml(view({ moves: [], mustPass: true }))).toBe('Nothing fits: you pass');
+    expect(statusHtml(view({ moves: [], mustPass: true, rules: { ...DOMINOES_USUAL, tapPass: true } }))).toBe('Nothing fits: tap Pass');
+    expect(statusHtml(view({ rules: { ...DOMINOES_USUAL, tapPass: true } }))).toBe('');
     expect(statusHtml(view({ seat: null }))).toBe('Watching. You’ll get a seat when one frees up.');
     expect(statusHtml(view({ phase: 'gameOver', turn: null }))).toBe('Game over.');
   });

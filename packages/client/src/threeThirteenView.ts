@@ -7,7 +7,7 @@ import { escapeHtml, nameHtml } from './html';
 import type { ShellApi, View } from './views';
 import { CardTable, handSlot, handSpacing, moveCard, spreadHand } from './cardTable';
 import { CLOSE_SCORES_HTML, gameOverActions, readyButtonHtml, scoreSheetHtml, seatOrder, seatRows, sheetPanelHtml, waitingHtml, winTitle } from './scoreSheet';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -134,7 +134,10 @@ const MIDDLE_HTML = `
  */
 export class ThreeThirteenTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.threethirteen;
+  /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
+  get helpHtml() {
+    return rulesSheet('threethirteen', this.view?.rules);
+  }
   private el = $('threethirteen-view');
   private view: ThreeThirteenView | null = null;
   private lifted: TTCard | null = null;

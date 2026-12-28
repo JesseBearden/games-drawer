@@ -3,13 +3,13 @@ import { SPADES_SOUNDS } from './audio';
 import { suitOf, type Card, type GameServerMessage, type SpadesSeatView, type SpadesTeamView, type SpadesView, type TeamHandResult } from '@tank/shared';
 import { patchHtml } from './dom';
 import { showHand, showTrick } from './heartsView';
-import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
+import { CLOSE_SCORES_HTML, gameOverActions, num, scoreSheetHtml, sheetPanelHtml, winTitle } from './scoreSheet';
 import { SUIT_NAME, type Suit } from './paperArt';
 import { nameHtml } from './html';
 import { focusForPad, moveFocus, type PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
 import { brokenHtml, CardTable, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -17,8 +17,6 @@ type Phase = SpadesView['phase'];
 
 /** Once play starts, until the scores are in: the tricks won count. */
 const counting = (phase: Phase) => phase === 'playing' || phase === 'handEnd';
-
-const num = (x: number) => (x < 0 ? `−${-x}` : String(x));
 
 /**
  * What a player's tag says after their name (safe HTML): nothing until they've bid (whose turn it is
@@ -75,10 +73,10 @@ export function handResultHtml(r: TeamHandResult, name: (seat: number) => string
 /** The bar's cells (cardTable.ts TableParts.bar): Us, then Them, each said aloud when it changes. */
 const BAR_CELLS = '<div class="ct-cell ct-us" aria-live="polite"></div><div class="ct-cell ct-them" aria-live="polite"></div>';
 
-/** The bid buttons: Nil, then 1 to 13. */
-export function bidButtonsHtml(disabled: boolean): string {
+/** The bid buttons: Nil, then 1 to 13. With Nil off (Additional Rules), just the 13. */
+export function bidButtonsHtml(disabled: boolean, nil = true): string {
   let html = '';
-  for (let n = 0; n <= 13; n++) {
+  for (let n = nil ? 0 : 1; n <= 13; n++) {
     html += `<button class="pc-btn pc-btn-plain" type="button" data-bid="${n}" aria-label="Bid ${n === 0 ? 'nil' : n}"${disabled ? ' disabled' : ''}>${n === 0 ? 'Nil' : n}</button>`;
   }
   return html;
@@ -110,8 +108,8 @@ export function bidsSoFarHtml(v: Pick<SpadesView, 'seat' | 'seats' | 'dealer'>):
  * modal dialog? I'm realizing we spent a lot of time trying to make it fit the game board, but
  * popping it out allows us to make the space a little less cramped."
  */
-export function bidSheetHtml(soFar: string, disabled: boolean): string {
-  return `<h2 class="sp-bid-q" id="sp-bid-q">How many tricks will you take?</h2><div class="ct-bids" role="group" aria-label="Your bid">${bidButtonsHtml(disabled)}</div><p class="sp-so-far">${soFar}</p>`;
+export function bidSheetHtml(soFar: string, disabled: boolean, nil = true): string {
+  return `<h2 class="sp-bid-q" id="sp-bid-q">How many tricks will you take?</h2><div class="ct-bids" role="group" aria-label="Your bid">${bidButtonsHtml(disabled, nil)}</div><p class="sp-so-far">${soFar}</p>`;
 }
 
 /**
@@ -136,7 +134,10 @@ const BID_PIECES =
  */
 export class SpadesTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.spades;
+  /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
+  get helpHtml() {
+    return rulesSheet('spades', this.view?.rules);
+  }
   private el = $('spades-view');
   private view: SpadesView | null = null;
   /** Touch: the card lifted by the first tap. */
@@ -294,8 +295,10 @@ export class SpadesTable implements View {
     // Us and Them, in the bar (to someone watching, each team's players).
     const mine = this.myTeam();
     const watching = v.seat === null;
-    patchHtml(this.q('.ct-us'), teamCellHtml(teamName(v, mine), v.teams[mine], v.phase, watching));
-    patchHtml(this.q('.ct-them'), teamCellHtml(teamName(v, 1 - mine), v.teams[1 - mine], v.phase, watching));
+    // (With no penalty for bags, there's nothing to count.)
+    const team = (t: number) => (v.rules.bags ? v.teams[t] : { ...v.teams[t], bags: 0 });
+    patchHtml(this.q('.ct-us'), teamCellHtml(teamName(v, mine), team(mine), v.phase, watching));
+    patchHtml(this.q('.ct-them'), teamCellHtml(teamName(v, 1 - mine), team(1 - mine), v.phase, watching));
 
     // Trick: each card sits toward the player who played it.
     showTrick(this.el, v.trick, v.trickWinner, (seat) => this.pos(seat), 'ct-slot');
@@ -312,7 +315,7 @@ export class SpadesTable implements View {
     this.q('.sp-bid-shade').hidden = !myBidTurn;
     this.q('.ct-stage').toggleAttribute('data-bid-open', myBidTurn);
     if (myBidTurn) {
-      patchHtml(this.q('.sp-bid'), bidSheetHtml(bidsSoFarHtml(v), this.pending));
+      patchHtml(this.q('.sp-bid'), bidSheetHtml(bidsSoFarHtml(v), this.pending, v.rules.nil));
       // A controller in use: the highlight goes straight to 3, as the first press would put it.
       if (!wasOpen && document.body.classList.contains('pad-mode')) padToBids(this.q('.sp-bid'));
     } else if (wasOpen && this.q('.sp-bid').contains(document.activeElement)) {
@@ -394,7 +397,7 @@ export class SpadesTable implements View {
         [mine, 1 - mine].map((t) => ({ label: label(t), history: v.history.map((h) => h[t]), total: v.teams[t].score })),
         v.phase === 'handEnd' || v.phase === 'gameOver',
       ),
-      note: `First team to ${v.target} wins. Bags: ${bags(mine)}, ${bags(1 - mine)} (10 cost 100).`,
+      note: `First team to ${v.target} wins. ${v.rules.bags ? `Bags: ${bags(mine)}, ${bags(1 - mine)} (10 cost 100).` : 'No penalty for bags.'}`,
       actions: v.phase === 'gameOver' ? gameOverActions(v.seat !== null) : this.scoresOpen ? CLOSE_SCORES_HTML : '',
     });
     patchHtml(box, html);

@@ -1,4 +1,4 @@
-import { DOMINOES_RULES, type GameId } from '@tank/shared';
+import { changedRules, DOMINOES_USUAL, HEARTS_USUAL, isRuledGame, rulesFor, SPADES_USUAL, type GameId, type RuledGame, type RulesOf, type RuleValue, type TableRules } from '@tank/shared';
 
 /**
  * Each game's Game Rules: the help sheet that the menu's Game Rules opens during the game, and
@@ -56,7 +56,7 @@ export const GAME_RULES: Record<GameId, string> = {
     TAP_TWICE,
   ),
   dominoes: sheet(
-    part(null, p(`All Fives: everyone starts with 7 tiles. Score when the open ends add up to a multiple of 5. First to ${DOMINOES_RULES.target} wins.`)),
+    part(null, p(`All Fives: everyone starts with 7 tiles. Score when the open ends add up to a multiple of 5. First to ${DOMINOES_USUAL.target} wins.`)),
     part(
       'Playing',
       list(
@@ -211,3 +211,38 @@ export const GAME_RULES: Record<GameId, string> = {
     part('Watching', p('Tap someone’s name at the top to watch their game, and <b>Back to my game</b> to return. <b>Deal again</b> in the menu starts you a new game.')),
   ),
 };
+
+/** What a rule changed from the usual means, for "At this table". Each says plainly what it's instead of. */
+const AT_THIS_TABLE: Record<RuledGame, Record<string, (value: RuleValue) => string>> = {
+  hearts: {
+    target: (v) => `The game ends at ${v} points, not ${HEARTS_USUAL.target}.`,
+    passing: () => 'No passing: everyone plays the cards they’re dealt.',
+    moon: () => 'Shoot the moon and 26 comes off your score. Nobody else gets any points.',
+  },
+  spades: {
+    target: (v) => `First team to ${v} wins, not ${SPADES_USUAL.target}.`,
+    bags: () => 'No penalty for bags: each one is just 1 point.',
+    nil: () => 'No Nil: the lowest bid is 1.',
+  },
+  dominoes: {
+    target: (v) => `First to ${v} wins, not ${DOMINOES_USUAL.target}.`,
+    draw: () => 'When nothing fits, you pass. Nobody draws: the tiles left over stay out of play.',
+    tapPass: () => 'When you can’t play, tap <b>Pass</b>. The table waits for you.',
+  },
+  threethirteen: {
+    jokers: () => 'No jokers: only the card matching the number dealt is wild.',
+  },
+};
+
+/**
+ * A game's rules as this table plays them: a short first part, "At this table", naming only what's
+ * been changed under Additional Rules (user, 2026-12-28), then the usual sheet. Nothing changed: just
+ * the sheet. `players`: how many are playing.
+ */
+export function rulesSheet(game: GameId, picked?: TableRules | RulesOf[RuledGame], players = 4): string {
+  if (!isRuledGame(game)) return GAME_RULES[game];
+  const rules = rulesFor(game, picked as TableRules) as unknown as Record<string, RuleValue>;
+  const changed = changedRules(game, picked, players);
+  if (!changed.length) return GAME_RULES[game];
+  return part('At this table', list(...changed.map((r) => AT_THIS_TABLE[game][r](rules[r])))) + GAME_RULES[game];
+}

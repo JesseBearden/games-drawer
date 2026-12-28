@@ -22,7 +22,7 @@ import './cards.css';
 import './designTable.css';
 import './jigsaw.css';
 import './tanks.css';
-import { PIECE_COUNTS, type MemberInfo } from '@tank/shared';
+import { DOMINOES_USUAL, PIECE_COUNTS, type MemberInfo } from '@tank/shared';
 import { cardHtml, fitOneLine, fitSeatText, notePx, seatNameHtml, showTrick } from './heartsView';
 import { fitHereNames } from './fitName';
 import { scoreSheetHtml, seatRows } from './scoreSheet';
@@ -737,7 +737,7 @@ GROUPS.push(
         stage: 'ds-baize',
         html: `<div class="ds-row">${[4, 2]
           .map((players) =>
-            endsChipHtml({ phase: 'playing', count: 15, boneyard: 13, seats: [0, 1, 2, 3].map((i) => ({ name: '', alias: null, color: 0, bot: false, away: false, score: 0, tiles: 7, playing: i < players })) }),
+            endsChipHtml({ phase: 'playing', count: 15, boneyard: 13, rules: DOMINOES_USUAL, seats: [0, 1, 2, 3].map((i) => ({ name: '', alias: null, color: 0, bot: false, away: false, score: 0, tiles: 7, playing: i < players })) }),
           )
           .map((html) => `<div class="ct-chip dm-ends">${html}</div>`)
           .join('')}</div>`,

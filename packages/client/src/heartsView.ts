@@ -6,9 +6,9 @@ import { escapeHtml, nameHtml } from './html';
 import { cardFaceSvg, SUIT_NAME, type Rank, type Suit } from './paperArt';
 import type { PadPress } from './gamepad';
 import type { ShellApi, View } from './views';
-import { CLOSE_SCORES_HTML, gameOverActions, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
+import { CLOSE_SCORES_HTML, gameOverActions, num, scoreSheetHtml, seatRows, sheetPanelHtml, winTitle } from './scoreSheet';
 import { AWAY_SVG, brokenHtml, CardTable, COMPUTER_SVG, seatPos, spreadHand, stepCursor, TRICK_HTML } from './cardTable';
-import { GAME_RULES } from './gameRules';
+import { rulesSheet } from './gameRules';
 // (Mahjong still takes these from here.)
 export { scoreSheetHtml, seatRows };
 
@@ -126,7 +126,10 @@ export function seatNameHtml(name: string, opts: { bot?: boolean; away?: boolean
  */
 export class HeartsTable implements View {
   readonly landscape = false;
-  readonly helpHtml = GAME_RULES.hearts;
+  /** Game Rules, with what this table changed first (rulesChoice.ts): the menu asks for them as it opens. */
+  get helpHtml() {
+    return rulesSheet('hearts', this.view?.rules);
+  }
   private el = $('hearts-view');
   private view: TableView | null = null;
   private selected = new Set<Card>();
@@ -261,7 +264,7 @@ export class HeartsTable implements View {
       const s = v.seats[seat];
       const passed = passing && s.passed ? '<span class="ct-unseen"> Passed</span>' : '';
       const taken = s.taken ? ` <span class="ct-taken">+${s.taken}</span>` : '';
-      return `${s.score} pts${taken}${passed}`;
+      return `${num(s.score)} pts${taken}${passed}`;
     });
 
     // Trick: each card sits toward the player who played it.
@@ -288,7 +291,7 @@ export class HeartsTable implements View {
       if (v.trickWinner !== null) text = v.trickWinner === v.seat ? 'You take the trick' : `${nameHtml(this.name(v.trickWinner))} takes the trick`;
       else if (v.turn === v.seat) text = this.shell.device.touch ? (this.lifted ? 'Tap it again to play' : 'Your turn: tap a card') : 'Your turn';
       else if (v.turn !== null) text = `${nameHtml(this.name(v.turn))}'s turn`;
-      if (v.hand > 0 && v.passDir === 'none' && v.trick.length === 0 && v.seats.every((s) => s.cards === 13)) text += ' · No passing this hand';
+      if (v.rules.passing && v.hand > 0 && v.passDir === 'none' && v.trick.length === 0 && v.seats.every((s) => s.cards === 13)) text += ' · No passing this hand';
     } else if (v.phase === 'handEnd') {
       text = 'Next hand coming up…';
     }

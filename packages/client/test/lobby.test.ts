@@ -73,6 +73,21 @@ describe('how many players, at the table', () => {
     ]);
     expect([seat(0), seat(1), seat(2), seat(3)]).toEqual(['Jesse', 'Penny', 'Computer', 'Empty']);
   });
+
+  it('Additional Rules starts closed, and says under it what the table has changed (user, 2026-12-28)', () => {
+    const table = { pick: 'hearts', seats: ['jesse', null, null, null], ready: [], players: 4 };
+    const jesse = [{ id: 'jesse', name: 'Jesse', color: 0, connected: true }];
+    const usual = pageWith('hearts', { ...table, rules: { target: 100, passing: true, moon: 'others' } }, jesse);
+    expect(usual).toContain('data-fold="more" aria-expanded="false"><span>Additional Rules</span>');
+    expect(usual).not.toContain('Changed:');
+    expect(usual).not.toContain('data-rule');
+    // (The computers' level stays in view, above it.)
+    expect(usual.indexOf('data-level')).toBeGreaterThan(0);
+    expect(usual.indexOf('data-level')).toBeLessThan(usual.indexOf('Additional Rules'));
+    const changed = pageWith('hearts', { ...table, rules: { target: 50, passing: false, moon: 'others' } }, jesse);
+    expect(changed).toContain('>Changed: 50 points, no passing.</p>');
+    for (const game of ['jigsaw', 'mahjong', 'river', 'tanks', 'spider']) expect(pageWith(game, { ...table, pick: game, mahjong: {} }, jesse), game).not.toContain('Additional Rules');
+  });
 });
 
 describe('the countdown', () => {

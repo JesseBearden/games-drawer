@@ -1919,6 +1919,24 @@
   padding-left: 1.25em;
 }
 
+/* Additional Rules (user, 2026-12-28): each choice as the page's others are, its heading the size
+   How to play's are, so it doesn't outgrow the fold's own name. */
+.lobby-paper .tb-more .pc-h3 {
+  margin: 0;
+  font-size: var(--type-text);
+}
+.lobby-paper .tb-more .tb-sub {
+  text-wrap: pretty;
+}
+.lobby-paper .tb-more .tb-mj > :last-child {
+  margin-bottom: 0;
+}
+/* What's been changed, under the closed fold: in line with the fold's name. */
+.lobby-paper .tb-more > .tb-sub {
+  margin: 0 22px;
+  text-wrap: balance;
+}
+
 /* ------------------------------------------------------------------ seats at the little table */
 
 /* Seats: Who's here for a game played in seats (user, 2026-12-14): four places around a small
