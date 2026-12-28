@@ -22,7 +22,7 @@ const times = Number(given.find((a) => a.startsWith('--times='))?.slice('--times
 if (!Number.isInteger(times) || times < 1) throw new Error('--times is how many times to play them: --times=20');
 const mac = process.platform === 'darwin' && process.arch === 'arm64';
 const atOnce = Math.max(1, Math.floor(os.cpus().length / (mac ? 4 : 10)));
-const WORKERS = 2; // as on AWS
+const WORKERS = 2;
 
 /** Once through, on its own server. Says how it went, with all it printed if anything failed. */
 function play(round: number, port: number) {

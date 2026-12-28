@@ -7,8 +7,8 @@ npm run e2e                                  # build a release and play it all
 npm run e2e:stress -- e2e/party.spec.ts      # a file over and over, slowly: before you push it
 ```
 
-Every push to `main` runs all of them on AWS before it goes to staging, on a machine with two slow
-cores. A test that needs things to be quick passes on yours and stops the push there. So **run
+Every push to `main` runs all of them on AWS before it goes to staging, on a machine with four slow
+cores, a test on each. A test that needs things to be quick passes on yours and stops the push there. So **run
 `e2e:stress` on a browser test you add or change**.
 
 ## What has gone wrong before

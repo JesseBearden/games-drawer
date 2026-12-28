@@ -43,7 +43,7 @@ How a deploy moves from box to box is in [deploy/README.md](../deploy/README.md)
 | CloudFront (once enabled) | HTTPS, the front door that never changes | free up to 1 TB and 10 million requests a month |
 | A private bucket for release bundles | Deploys fetch releases from here | pennies |
 | Voice relayed through a box | | free for the first 100 GB a month, then $0.09/GB |
-| The pipeline (CodeBuild and CodePipeline) | Tests each push, deploys staging, then the site | free for 100 build minutes and 100 pipeline minutes a month, then about half a cent and a fifth of a cent a minute: roughly 25¢ a push that goes live |
+| The pipeline (CodeBuild and CodePipeline) | Tests each push, deploys staging, then the site | free for 100 build minutes and 100 pipeline minutes a month, then about half a cent and a fifth of a cent a minute. The tests use a machine with twice the cores at twice the price, for half the time (10 minutes, not 20: 2026-12-28). Roughly 40¢ a push that goes live |
 | A staging box | The release being tried, until it's live or taken down | about 1.4¢/hour |
 | The nightly refresh | Security updates that need a restart, without ending games | the nightly check is 2–3 build minutes (30–45¢ a month); each refresh about 23¢ (35 build minutes and a second box for up to 3½ hours): about $1–2 a month |
 | Budgets, the kill switch, the GitHub connection | Guardrails and deploy access | free |

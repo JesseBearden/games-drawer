@@ -24,7 +24,8 @@ phases:
       - npm test
       # Packed before the browser tests start; they play this same build.
       - GITHUB_SHA="$CODEBUILD_RESOLVED_SOURCE_VERSION" npm run release -- --tar
-      - npx playwright test
+      # As many at once as there are cores (4: infra/lib/stack.ts).
+      - npx playwright test --workers="$(nproc)"
 
 artifacts:
   files:

@@ -232,20 +232,22 @@ export class GamesDrawerStack extends cdk.Stack {
     const buildLogs = new logs.LogGroup(this, 'DeployLogs', { retention: logs.RetentionDays.THREE_MONTHS, removalPolicy: cdk.RemovalPolicy.DESTROY });
     // No limit on builds at once: CodeBuild refuses a build over it rather than queueing it. The
     // pipeline's stages do the taking of turns.
-    const step = (id: string, name: string, spec: string, minutes: number, role?: iam.IRole, env: Record<string, string> = {}) =>
+    const step = (id: string, name: string, spec: string, minutes: number, role?: iam.IRole, env: Record<string, string> = {}, computeType = codebuild.ComputeType.SMALL) =>
       new codebuild.PipelineProject(this, id, {
         projectName: `games-drawer-${name}`,
         description: `Games Drawer pipeline: ${name} (deploy/README.md)`,
         role,
         buildSpec: codebuild.BuildSpec.fromSourceFilename(`deploy/${spec}`),
-        // The small Ubuntu machine: the one CodeBuild's free monthly minutes cover.
-        environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0, computeType: codebuild.ComputeType.SMALL },
+        // Ubuntu, on the small machine unless a step says so: the one CodeBuild's free monthly minutes cover.
+        environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0, computeType },
         environmentVariables: Object.fromEntries(Object.entries(env).map(([k, value]) => [k, { value }])),
         timeout: cdk.Duration.minutes(minutes),
         logging: { cloudWatch: { logGroup: buildLogs } },
       });
     const deployEnv = { SITE_DOMAIN: props.domain, LAUNCH_TEMPLATE: LAUNCH_TEMPLATE_NAME, RELEASE_BUCKET: releases.bucketName, FRONT_DOOR: props.frontDoor };
-    const testProject = step('TestProject', 'test', 'buildspec.yml', 45);
+    // Four cores, not two: it plays twice as many browser tests at once (buildspec.yml), at twice the
+    // price a minute for half the minutes (10 and 20: 2026-12-28).
+    const testProject = step('TestProject', 'test', 'buildspec.yml', 45, undefined, {}, codebuild.ComputeType.MEDIUM);
     // Long enough to wait out a release going live (pipeline.ts), then deploy.
     const stagingProject = step('StagingProject', 'staging', 'buildspec.staging.yml', 100, deployRole, deployEnv);
     const goLiveProject = step('GoLiveProject', 'go-live', 'buildspec.go-live.yml', 60, deployRole, { ...deployEnv, CANARY_PERCENT: '10', CANARY_MINUTES: '10' });

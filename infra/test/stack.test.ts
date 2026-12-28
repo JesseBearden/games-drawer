@@ -451,7 +451,8 @@ describe('Games Drawer AWS stack (the boxes)', () => {
       expect(x.Source.Type).toBe('CODEPIPELINE');
       expect(x.Triggers?.Webhook).toBeFalsy();
       expect(x.ConcurrentBuildLimit).toBeUndefined();
-      expect(x.Environment.ComputeType).toBe('BUILD_GENERAL1_SMALL');
+      // (Twice the cores for the tests, which use them all.)
+      expect(x.Environment.ComputeType).toBe(x.Name === 'games-drawer-test' ? 'BUILD_GENERAL1_MEDIUM' : 'BUILD_GENERAL1_SMALL');
     }
     // No GitHub sign-in link (the organization doesn't allow one); the project runs as the role
     // from the GitHub stack, which this stack gives the deploy permissions.
