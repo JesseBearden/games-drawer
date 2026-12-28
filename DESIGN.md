@@ -492,7 +492,8 @@ Solitaire on its card).
     icon / mic icon until someone is invited"). `/klondike`, `/spider`, `/freecell` or `/pyramid` typed or
     followed deals you in at once, with a made-up name (Spider at 1 suit). The table opens behind
     the scenes, since the game runs on the server, and nothing shows it: only the menu, as in any
-    game on your own; the mic and Messages come when a friend does. Their tiles on the landing
+    game on your own; the mic and Messages come when a friend does (the mic also if you turn it on
+    from the menu: user, 2026-12-28). Their tiles on the landing
     open their page with Start, like every game's, and Back and Forward never deal you in.
   - **One page per game** (user, 2026-12-14, from pictures: `docs/design/one-page/`): a game's
     page and its Game Setup are one page; there's no Game Setup any more. **Play … with
@@ -765,7 +766,9 @@ Solitaire on its card).
   a friend**, a white word tab in the top-right corner, and the page runs up to the top beside
   it; on a game's page, a paper **‹** tab in the top-left corner (with the mic tab
   beside it once it shows); the mic and Messages once a friend has been at the table (they stay
-  if the friend leaves; computer players don't count); the menu once a game starts or a friend
+  if the friend leaves; computer players don't count), and the mic also once you've turned it on
+  yourself, from the menu in a game on your own (user, 2026-12-28), staying even if you turn it
+  off again; the menu once a game starts or a friend
   has come (alone on the landing "it feels out of place and I'm not sure there's anything to hide
   there"). The pages run up to the top and scroll under the tabs, with no strip of felt of their
   own under them (user, 2026-12-15: "Anywhere that those hang over it shouldn't be on a separate
@@ -777,8 +780,9 @@ Solitaire on its card).
   give up on it."): at the top of the page they're buttons in its first row, 12 below the edge,
   round all round, with ‹ just before the name; as the page scrolls they rise and hang as tabs
   again, moving with the page, not on a timer, their top corners squaring off as they reach the
-  edge, and the name fades as it goes up under them. With the mic showing (someone else is here),
-  the mic, Messages and the menu are the first row and ‹ and the name the second, on every screen
+  edge, and the name fades as it goes up under them. With the mic showing (someone else is here,
+  or you've had it on), the mic, Messages and the menu are the first row and ‹ and the name
+  the second, on every screen
   (user, 2026-12-15: "if another player is there, then the "< Jigsaw" portion should stay below
   "Turn on mic" even at the top similar to phones"); ‹ rides up with the name, and the mic steps
   aside for it as you start to scroll. Without the mic, one row: ‹ and the name, and the menu at
@@ -791,7 +795,8 @@ Solitaire on its card).
   between (`dockTabs.ts`). The landing does the same (user, 2026-12-15: "Similarly, for the
   landing page: The control buttons at the top should stick to the width of the columns. Also,
   things should scroll under them"), with Games Drawer in the name's place and no ‹: on your own
-  it shares the first row with Join a friend; with the mic showing it's under the mic's row. The
+  it shares the first row with Join a friend; with the mic showing it's under the mic's row
+  (where Join a friend still is, on your own). The
   games are unchanged: each sits below a band of table felt that the tabs hang over. The game sits
   below the tabs, except on a phone held sideways, where it runs to the top and keeps its top
   corners clear for them. Held sideways means 500 px tall or less and wider than tall: a short
