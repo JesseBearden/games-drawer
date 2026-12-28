@@ -26,8 +26,8 @@ describe('Game Choice’s clip', () => {
 
 describe('how many players, at the table', () => {
   it('doesn’t count someone who has gone, so the two people here can choose 2', () => {
-    // (Enough of a page for the strip's felt, the tabs' room by the scroll bar and the room for
-    // the wide pages to find nothing.)
+    // (Enough of a page for the tabs' room by the scroll bar and the room for the wide pages to
+    // find nothing.)
     const el = { hidden: true, addEventListener() {}, removeEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => [], closest: () => null, getClientRects: () => [], children: [], innerHTML: '', dataset: {}, classList: { toggle() {}, remove() {} }, toggleAttribute() {}, removeAttribute() {} };
     vi.stubGlobal('document', { getElementById: () => el, activeElement: null });
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });

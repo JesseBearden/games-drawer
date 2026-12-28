@@ -84,7 +84,10 @@ was until its own fixes. Its tags, names, phone buttons and sheet titles moved o
   until then: no white between them and no fading one into the other (section 5). Once any
   picture is up there (the game's still or its clip), white never follows it: the still shows only
   when the clip won't play or is slow to start, and a clip that starts after it cuts in the same
-  way. (The user saw the old white dip as "a subtle flash" on a computer, 2026-12-05.)
+  way. (The user saw the old white dip as "a subtle flash" on a computer, 2026-12-05.) A clip
+  keeps going (user, 2026-12-28: they sometimes stopped): one the browser pauses goes on by itself
+  while the page is in view, or once it's back. One the browser won't play (an iPhone in Low Power
+  Mode) keeps its still, tried once more only when the page comes back into view.
 - **Game icons come in two sizes** (user, 2026-12-05): 44 px on a game tile, and 88 px in the
   middle of a clip's place until that game's clip exists. A game's name heading its page and Game
   Setup is words only (user, 2026-12-14: "It blends too much into the felt. Just have it say
@@ -133,8 +136,8 @@ ours out like it. Add a colour when something needs it; each one needs its own f
 
 - **Linen is the pages** (user, 2026-12-15, from pictures of paper, white and one between: "lets
   try the in between"; "It probably needs a name and needs to be added to design if we stick
-  with it"): the landing, a game's page, Join a friend, Privacy, House rules and the FAQ, the
-  felt under their strips, the browser's bar and the colour before the page loads. Messages and
+  with it"): the landing, a game's page, Join a friend, Privacy, House rules and the FAQ,
+  the browser's bar and the colour before the page loads. Messages and
   the bar's tabs stay paper; sheets became linen under paper (Sheets are paper over linen). The user wasn't sure paper was right: "I don't think
   it's the right color, but I'm not sure that I know how to fix it yet." From pictures of steps
   from halfway on to white (25%, 50%, 75%) and a less-yellow cream as light as 25%, the user
@@ -485,10 +488,11 @@ Solitaire on its card).
     chose. With friends here, the page is yours alone while you look, and the strip has just the
     game's name and **Play Hearts with everyone** (user, 2026-12-14). With more here than a game takes, the strip says
     so and has no button. On a phone held sideways, the strip is a slim band 56 tall flush with the
-    bottom edge, with a 44 button (user, 2026-12-06). Nothing on the page shows beneath the strip,
-    on every page that has one: the page's own felt lies under it down to the screen's bottom
-    edge, so what's further down comes out from behind the strip as you scroll (2026-12-14, after
-    Switch game peeked out under I'm ready on a phone). Your choices on a game's page are kept while
+    bottom edge, with a 44 button (user, 2026-12-06). Everywhere else the page scrolls behind the
+    strip, and shows round its round corners and below it, down to the screen's bottom edge, on
+    every page that has one (user, 2026-12-28: a patch of the page's felt lay under the strip from
+    2026-12-14, so nothing showed beneath it, but it cut the pictures off in a straight line at the
+    strip's top). At its end the page scrolls clear of the strip. Your choices on a game's page are kept while
     the page is open, never on the device. A choice's heading (How many suits?) has the page's
     usual 10 px before its buttons.
   - **Solitaire, Spider, FreeCell and Pyramid go straight in from their own addresses** (user,
@@ -496,14 +500,16 @@ Solitaire on its card).
     icon / mic icon until someone is invited"). `/klondike`, `/spider`, `/freecell` or `/pyramid` typed or
     followed deals you in at once, with a made-up name (Spider at 1 suit). The table opens behind
     the scenes, since the game runs on the server, and nothing shows it: only the menu, as in any
-    game on your own; the mic and Messages come when a friend does. Their tiles on the landing
+    game on your own; the mic and Messages come when a friend does (the mic also if you turn it on
+    from the menu: user, 2026-12-28). Their tiles on the landing
     open their page with Start, like every game's, and Back and Forward never deal you in.
   - **One page per game** (user, 2026-12-14, from pictures: `docs/design/one-page/`): a game's
     page and its Game Setup are one page; there's no Game Setup any more. **Play … with
     everyone** picks the game for the whole table, with the choices on your page, and is your
     I'm ready: the 15-second countdown starts at once. Everyone else is brought to that page
     (anyone who joins lands there too), scrolled, if it has to, so the seats and the strip are
-    both in view. The strip then says who's ready, with **I'm ready** (or Not ready), and the
+    both in view. Every other page opens at its top, after a game too (user, 2026-12-28). The strip
+    then says who's ready, with **I'm ready** (or Not ready), and the
     choices are the table's: anyone can change them. Picking another game before the start moves
     the table there, with no vote: ready and the countdown start over, the seats stay. **Tanks**
     starts at once, as do Solitaire and the others that go straight in. A game picked, the
@@ -593,7 +599,9 @@ Solitaire on its card).
     puzzle, a search box with a magnifier and the user's hint, then **three rows** of pictures,
     three across (user, 2026-12-15: "Can we lower that to 3? Having 5 makes it jump around a
     little more than I'd like"; it was 12 pictures): Your photo, Surprise me, the table's photos,
-    then the gallery's first in its own order filling the rest (a row of them at least), then
+    then the gallery's filling the rest (a row of them at least), in a new order each time you come
+    to the page (user, 2026-12-28: a different picture first each time; it was the gallery's own
+    order, so always Penny Pickles first), which stays put while you look, pick or search, then
     **Show more pictures** (plain, the column's width). Typing shows only the gallery pictures it
     finds (9 at most, the same three rows) and hides Your photo and Surprise me until it's emptied (Continue a puzzle stays, above the search, so the page doesn't jump up: user, 2026-12-15); it's yours
     alone, and only tapping a picture changes what's picked. Show more pictures opens **All
@@ -611,8 +619,8 @@ Solitaire on its card).
     (user, 2026-12-15: "Can we reduce the hint in that case to make it fit?"; most phones show
     "Search, like dogs, flowers, paintings"); the box keeps its place as you type; Show more pictures
     isn't there when the search found no more than the page shows; the sheet opens with the keyboard in its box on
-    a computer, not on a phone or tablet (its keyboard would cover the pictures); the pictures
-    are no longer in a new order each time, as the page's are the gallery's first. **Surprise me
+    a computer, not on a phone or tablet (its keyboard would cover the pictures); All pictures and
+    a search are in the page's order. **Surprise me
     is picked when you open the page** (user, 2026-12-15: "I think the default should be
     'Surprise me'"; it was a picture at random), unless you're back from New puzzle, when the
     table's last puzzle is still marked.
@@ -646,8 +654,9 @@ Solitaire on its card).
       the paper slid under it and looked odd). On the **right**, the game's line and who plays it (the same
       words as the card has in the one column), How to play, the choices (Spider's suits,
       Mahjong's type…), for a game with seats the table (Who's here, on the right: user,
-      2026-12-14), Jigsaw's puzzle picker, and the strip **last**: held at the bottom of the window with the page's
-      felt under it while the column runs past it, under the choices when it's short. No cut over
+      2026-12-14), Jigsaw's puzzle picker, and the strip **last**: held at the bottom of the window
+      while the column runs past it (the page showing round it and below it, as on every page),
+      under the choices when it's short. No cut over
       Who's here: it has its own column. Every strip fits there (Start, Play … with everyone,
       Back to Hearts beside Propose Spades, the line after a vote above it), and a note that pops
       up sits over the strip.
@@ -791,7 +800,9 @@ Solitaire on its card).
   a friend**, a white word tab in the top-right corner, and the page runs up to the top beside
   it; on a game's page, a paper **‹** tab in the top-left corner (with the mic tab
   beside it once it shows); the mic and Messages once a friend has been at the table (they stay
-  if the friend leaves; computer players don't count); the menu once a game starts or a friend
+  if the friend leaves; computer players don't count), and the mic also once you've turned it on
+  yourself, from the menu in a game on your own (user, 2026-12-28), staying even if you turn it
+  off again; the menu once a game starts or a friend
   has come (alone on the landing "it feels out of place and I'm not sure there's anything to hide
   there"). The pages run up to the top and scroll under the tabs, with no strip of felt of their
   own under them (user, 2026-12-15: "Anywhere that those hang over it shouldn't be on a separate
@@ -803,8 +814,9 @@ Solitaire on its card).
   give up on it."): at the top of the page they're buttons in its first row, 12 below the edge,
   round all round, with ‹ just before the name; as the page scrolls they rise and hang as tabs
   again, moving with the page, not on a timer, their top corners squaring off as they reach the
-  edge, and the name fades as it goes up under them. With the mic showing (someone else is here),
-  the mic, Messages and the menu are the first row and ‹ and the name the second, on every screen
+  edge, and the name fades as it goes up under them. With the mic showing (someone else is here,
+  or you've had it on), the mic, Messages and the menu are the first row and ‹ and the name
+  the second, on every screen
   (user, 2026-12-15: "if another player is there, then the "< Jigsaw" portion should stay below
   "Turn on mic" even at the top similar to phones"); ‹ rides up with the name, and the mic steps
   aside for it as you start to scroll. Without the mic, one row: ‹ and the name, and the menu at
@@ -817,7 +829,8 @@ Solitaire on its card).
   between (`dockTabs.ts`). The landing does the same (user, 2026-12-15: "Similarly, for the
   landing page: The control buttons at the top should stick to the width of the columns. Also,
   things should scroll under them"), with Games Drawer in the name's place and no ‹: on your own
-  it shares the first row with Join a friend; with the mic showing it's under the mic's row. The
+  it shares the first row with Join a friend; with the mic showing it's under the mic's row
+  (where Join a friend still is, on your own). The
   games are unchanged: each sits below a band of table felt that the tabs hang over. The game sits
   below the tabs, except on a phone held sideways, where it runs to the top and keeps its top
   corners clear for them. Held sideways means 500 px tall or less and wider than tall: a short

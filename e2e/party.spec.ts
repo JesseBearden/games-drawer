@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar } from './helpers';
+import { createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar, pickPicture } from './helpers';
 
 test('past four at a table only Jigsaw can be picked; a four-person pick is let go', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'mahjong');
@@ -399,11 +399,8 @@ test('Jigsaw with friends: Play picks the puzzle and starts the countdown; anyon
   await notNow(ann);
   await ann.locator('.lobby-games [data-game="jigsaw"]').click();
   const [annPage, boPage] = [ann, bo].map((p) => p.locator('#lobby-view'));
-  // Looking is Ann's alone: the toy shop in 6 pieces (further along than the page's first few: she
-  // searches for it).
-  await annPage.locator('#pz-search').fill('toy');
-  await annPage.locator('.pz-image[data-image="toy-shop"]').click();
-  await annPage.locator('#pz-search').fill('');
+  // Looking is Ann's alone: the toy shop in 6 pieces (she searches for it).
+  await pickPicture(ann, 'toy-shop');
   await annPage.locator('[data-count="6"]').click();
   await expect(annPage.locator('.lobby-people li[data-alias]')).toHaveCount(2);
   await expect(ann.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw with everyone');
@@ -421,7 +418,7 @@ test('Jigsaw with friends: Play picks the puzzle and starts the countdown; anyon
   await expect(bo.locator('#chat-log')).toContainText('Ann picked Jigsaw.');
 
   // Bo changes it to the dog in 50: Ann sees it, and she's still ready (the countdown goes on).
-  await boPage.locator('.pz-image[data-image="dog"]').click();
+  await pickPicture(bo, 'dog');
   await boPage.locator('[data-count="50"]').click();
   await expect(annPage.locator('.pz-image.picked')).toHaveAttribute('data-image', 'dog');
   await expect(annPage.locator('[data-count="50"]')).toHaveClass(/picked/);

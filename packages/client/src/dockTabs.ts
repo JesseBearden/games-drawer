@@ -7,17 +7,18 @@
  * name. As the page scrolls they rise and hang from the top edge as tabs, as everywhere else;
  * scrolled back to the top they come down again. They move with the page, not on a timer.
  *
- * - With the mic tab showing (someone else has come), the mic, Messages and the menu are the first
- *   row, and ‹ and the name the second. ‹ rides up with the name and slides in beside the mic as
- *   the mic makes room for it. Without the mic, one row: ‹ and the name, and the menu at the end
- *   if it's there.
+ * - With the mic tab showing (someone else has come, or you've had your mic on), the mic, Messages
+ *   and the menu are the first row, and ‹ and the name the second. ‹ rides up with the name and
+ *   slides in beside the mic as the mic makes room for it. Without the mic, one row: ‹ and the
+ *   name, and the menu at the end if it's there.
  * - On a phone they hang in the screen's corners once up; wide (a computer), the rows are the
  *   page's column's width and so is the bar once they're up, so they only rise. Most games' pages
  *   don't scroll there, so they stay put.
  *
  * - The landing (user, 2026-12-15: "Similarly, for the landing page: The control buttons at the
  *   top should stick to the width of the columns. Also, things should scroll under them"): the
- *   same, with Games Drawer in the name's place and no ‹; Join a friend on your own beside it.
+ *   same, with Games Drawer in the name's place and no ‹; Join a friend on your own beside it (or
+ *   beside the mic, over it, once you've had your mic on).
  *
  * Nothing else changes: the tabs are the same buttons (the bar's, index.html), moved by a
  * transform, so what they do and where the keyboard goes are as before. The page's room for them
@@ -165,9 +166,9 @@ export function dockTabs(view: HTMLElement): { place(): void; stop(): void } {
       if (right.includes(t)) return rightX0 + x1(t) - x1(right[0]);
       return col.left + x1(t) - (firstLeft ? x1(firstLeft) : x1(t));
     };
-    // With the mic showing (someone else is here), two rows on every screen (user, 2026-12-15:
-    // "if another player is there, then the "< Jigsaw" portion should stay below "Turn on mic" even
-    // at the top similar to phones").
+    // With the mic showing (someone else is here, or you've had it on), two rows on every screen
+    // (user, 2026-12-15: "if another player is there, then the "< Jigsaw" portion should stay below
+    // "Turn on mic" even at the top similar to phones").
     const layout = mic ? 'two' : 'one';
     if (game.dataset.dock !== layout) game.dataset.dock = layout;
     // (In one row, a game's name keeps clear of Messages and the menu at its end.)
@@ -183,8 +184,9 @@ export function dockTabs(view: HTMLElement): { place(): void; stop(): void } {
     const rightAt = (r: HTMLElement) => rightX0 + x1(r) - x1(right[0]);
     let span: number;
     if (layout === 'two') {
-      // Someone else here: the mic, Messages and the menu first; ‹ and the name (or Games Drawer)
-      // under them. ‹ rides up with the page; the rest rise as it does, and the mic makes room.
+      // The mic showing: the mic, Messages and the menu (or Join a friend) first; ‹ and the name
+      // (or Games Drawer) under them. ‹ rides up with the page; the rest rise as it does,
+      // and the mic makes room.
       span = Math.max(1, rowY);
       if (back) next.push({ el: back, x0: a.left, y0: rowY, xd: xd(back), x1: x1(back), span });
       // (The mic is out of the way by the time ‹ comes up level with it.)

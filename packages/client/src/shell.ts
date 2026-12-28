@@ -151,6 +151,8 @@ export class RoomApp {
   private opening = false;
   /** Someone else has been at this table: the mic, Messages and the menu stay from then on. */
   private friendsSeen = false;
+  /** Your mic has been on at this table: its tab stays from then on, friends or not (user, 2026-12-28). */
+  private micSeen = false;
   /** Where a game that ends goes: the landing (Switch game), or its page (ending it on your own). */
   private afterGame: GameId | null = null;
   /** Which question the "leave" sheet is asking. */
@@ -617,7 +619,8 @@ export class RoomApp {
    * The tabs in the corners, for where you are (user, 2026-12-14): ‹ on a game's page, back to the
    * games (only you: a game picked for everyone stays picked); Join a friend on the landing while
    * you're on your own; the menu once a game starts or a friend comes; the mic and Messages once a
-   * friend comes, staying if they go; Invite in a running game only (user, 2026-12-15).
+   * friend comes, staying if they go (the mic also once you've turned it on: renderMic); Invite in
+   * a running game only (user, 2026-12-15).
    */
   private renderBar() {
     // (Stepped out of the game, you're looking at the pages, as between games.)
@@ -1217,8 +1220,10 @@ export class RoomApp {
       this.tabsMoved();
       return;
     }
-    // The mic tab comes when a friend does (user, 2026-12-14), and stays.
-    btn.hidden = !this.friendsSeen;
+    // The mic tab comes when a friend does (user, 2026-12-14), or when you turn your mic on from
+    // the menu on your own (user, 2026-12-28), and stays, even if you turn the mic off again.
+    if (v.inVoice) this.micSeen = true;
+    btn.hidden = !(this.friendsSeen || this.micSeen);
     part.hidden = false;
     this.tabsMoved();
     const label = !v.inVoice ? 'Turn on mic' : v.selfMuted ? 'Unmute mic' : 'Mute mic';

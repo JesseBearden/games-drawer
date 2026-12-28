@@ -35,9 +35,13 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   lay a tab on a neighbour.
 - **The picker**: sizes 6 to 500, three rows of three pictures (user, 2026-12-15: "Having 5
   makes it jump around a little more than I'd like"): Your photo and Surprise me, then the
-  gallery's first ones in its own order. Surprise me is picked as the page opens (user,
-  2026-12-15; it was a picture picked at random, and before the search the whole gallery in a new
-  order each time), and picking only moves the tick. Finished puzzles leave "Continue a
+  table's photos, then the gallery's, **in a new order each visit** (user, 2026-12-28: a different
+  picture first each time, not Penny Pickles always; it was the gallery's own order from
+  2026-12-15). They're shuffled once, as you come to the page: nothing moves while you look, pick,
+  search or the page is drawn again, and All pictures and a search have the same order. ‹ and
+  back, or back from a puzzle, is a new visit. The order is yours alone, and `PUZZLE_IMAGES` keeps
+  its own. Surprise me is picked as the page opens (user,
+  2026-12-15; it was a picture picked at random), and picking only moves the tick. Finished puzzles leave "Continue a
   puzzle". The sizes are a
   row of buttons the same width (48 tall, at most 80 wide), one row even on a 360 px phone; a
   picture's name is Note on one line, a long one ending in "…" (user, 2026-12-06).
@@ -72,9 +76,10 @@ cobalt. The tools are ordinary buttons (the 12 px corner, words in Text), one ro
   run it again (`npx tsx scripts/puzzle-colors.ts`) whenever a picture is added or changed.
 - **The gallery** (155 pictures since 2026-12-15: the user's 8, the 48 picked 2026-11-16/17 and
   99 more picked from docs/design/jigsaw-photos/, every one public domain or CC0, credited in
-  CREDITS.md): the first 12 are the user's choice and stay as they are; after them each kind
+  CREDITS.md): in `PUZZLE_IMAGES` the first 12 are the user's choice and stay as they are; after them each kind
   (dogs, cats, birds, other animals, flowers, food, seasons, towns, harbours, places, bright
-  things, paintings, prints, space) is spread evenly, so neighbours differ. A picture's shape must
+  things, paintings, prints, space) is spread evenly, so neighbours differ. (The page shuffles a
+  copy each visit, since 2026-12-28.) A picture's shape must
   let every piece count cut it into nearly square pieces (puzzle.test.ts): a nearly square one
   can't make 6 (it's 2 by 2 or 3 by 2), so the quilts, the Tiffany window and a few others were
   cropped a little to a shape that works (each crop is in CREDITS.md).

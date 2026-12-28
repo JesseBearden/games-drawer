@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { gameInfo, hasSetup, type GameId } from '../packages/shared/src/games';
+import { puzzleImage } from '../packages/shared/src/puzzle';
 import { expect } from './fixtures';
 export { newPlayer } from './fixtures';
 
@@ -78,6 +79,20 @@ export async function createTable(page: Page, name: string, game: GameId | null 
 export async function start(page: Page, game: GameId) {
   await page.locator('.tb-go [data-act="start"]').click();
   await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+}
+
+/**
+ * On Jigsaw's page, pick the gallery picture `id`, found by its name: the pictures are in a new
+ * order each visit (user, 2026-12-28), so it may not be among the page's first. The search is
+ * emptied after, so the page has all its pictures again, this one among them.
+ */
+export async function pickPicture(page: Page, id: string) {
+  const lobby = page.locator('#lobby-view');
+  await lobby.locator('#pz-search').fill(puzzleImage(id)!.title);
+  const tile = lobby.locator(`.pz-image[data-image="${id}"]`);
+  await tile.click();
+  await lobby.locator('#pz-search').fill('');
+  await expect(tile).toHaveClass(/picked/);
 }
 
 /**

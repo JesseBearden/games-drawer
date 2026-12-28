@@ -167,6 +167,65 @@ test('"with mic on" turns the mic on, and the bar mutes and unmutes it', async (
   await page.context().close();
 });
 
+test('on your own, turning your mic on brings its tab, and it stays when you turn the mic off', async ({ page }) => {
+  // (User, 2026-12-28. Until then the tab came only with a friend, so a mic you'd turned on had
+  // nothing in the bar to say so, or to mute it.)
+  await createRoom(page, 'Olive', 'hearts');
+  const btn = page.locator('#btn-mic');
+  await expect(btn).toBeHidden();
+  await page.locator('#btn-menu').click();
+  // Opening the menu isn't turning it on.
+  await expect(btn).toBeHidden();
+  await page.locator('#menu-mic [data-v="join"]').click();
+  await expect(btn).toHaveText('Mute mic');
+  await expect(btn).toBeVisible();
+  // Messages still waits for somebody to send one to.
+  await expect(page.locator('#btn-chat')).toBeHidden();
+  await page.locator('#menu-mic [data-v="leave"]').click();
+  await page.locator('#menu-close').click();
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveText('Turn on mic');
+  await btn.click();
+  await expect(btn).toHaveText('Mute mic');
+  await btn.click();
+  await expect(btn).toHaveText('Unmute mic');
+
+  // Between games it's still there: over ‹ and the name on the game's page, and beside Join a
+  // friend, over Games Drawer, on the landing. Nothing sits on anything else, wide or narrow.
+  await page.goBack();
+  await page.locator('#leave-go').click();
+  const clear = async (ids: string[]) => {
+    for (const id of ids) await expect(page.locator(id)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate((all) => {
+          const boxes = all.map((id) => ({ id, r: document.querySelector(id)!.getBoundingClientRect() }));
+          const bad = boxes.filter(({ r }) => r.left < 0 || r.right > innerWidth).map(({ id }) => `${id} off the side`);
+          boxes.forEach((a, i) =>
+            boxes.slice(i + 1).forEach((b) => {
+              if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) bad.push(`${a.id} on ${b.id}`);
+            }),
+          );
+          return bad;
+        }, ids),
+      )
+      .toEqual([]);
+  };
+  const widths = [1280, 360];
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
+  await expect(btn).toHaveText('Unmute mic');
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 740 });
+    await clear(['#btn-back', '#btn-mic', '.lobby-paper > .gs-title > span']);
+  }
+  await page.locator('#btn-back').click();
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 740 });
+    await clear(['#btn-mic', '#btn-join', '.lobby-brand']);
+  }
+});
+
 test('"with mic off" leaves it off, with an easy way to turn it on', async ({ page: host, browser }) => {
   const page = await friendJoins(browser, host, 'off');
   const btn = page.locator('#btn-mic');
