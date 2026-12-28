@@ -533,7 +533,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
           const now = Date.now();
           // Only server-issued, signed sessions are honoured; anything else gets a new one.
           session = signer.verify(msg.session) ? msg.session! : signer.issue();
-          if (msg.auto) conn.test = true;
+          if (msg.auto) conn.test = conn.auto = true;
           if (msg.kind) conn.kind = msg.kind;
           const req = msg.room;
           if (req.kind === 'private') {

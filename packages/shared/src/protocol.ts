@@ -334,11 +334,18 @@ export type TableInfo =
       full: boolean;
       /**
        * Asked with this device's number (x-gd-device): the name of a seat it left, which joining
-       * gives back. Null otherwise. (Missing from an older server.)
+       * gives back (a made-up one, on your own at a table nobody else is told about). Null
+       * otherwise. (Missing from an older server.)
        */
       back?: string | null;
       /** This device is at the table now: another tab, or one just closed that isn't noticed yet. */
       here?: boolean;
+      /**
+       * The server's PROTOCOL_VERSION. After an update that changed it, a page from the new server
+       * can't join a table still on the old one, so the home page doesn't offer it (rejoin.ts).
+       * (Missing from a server from before 2026-12-28, which was at 7.)
+       */
+      v?: number;
     }
   | { ok: false; reason: 'closed' | 'busy' };
 

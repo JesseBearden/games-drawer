@@ -285,6 +285,7 @@ Use one word for each thing, everywhere.
 | "Jesse chose Draw 1." / "Jesse chose to go through the pile once." ("…3 times.", "Jesse chose no limit on times through the pile.") / "Jesse turned Undo off." (Messages, when a solitaire choice changes at a table) | |
 | Jesse’s photo (a photo someone added, on Jigsaw's page and in the puzzle: their name as it is now, so it follows a rename). Photo you added (yours, while your name is made up: it never shows; review 2026-12-15). A photo (someone gone who never chose a name). | Your photo (that's the tile that adds one) |
 | Leave table | exit, quit, disconnect |
+| Rejoin your Solitaire game? (the home page's button back to the table you were at, with the game's own name: user, 2026-12-28). "Rejoin your River Game?", "Rejoin your Jigsaw puzzle?", and "Rejoin your table?" with friends there between games (Claude's call). | Resume, Continue, Return to |
 | End game, with Keep playing (Back while you're playing on your own: "End your game?", user 2026-12-14) | quit, abandon, Leave table (there's nobody to leave) |
 | the computer (in a sentence that needs it: "the computer plays the empty seats"). On a player's name tag, just a robot name and a small computer screen, since a word there takes room the tag doesn't have. | bot, AI, CPU |
 | Away (someone who dropped out) | disconnected, offline |
@@ -466,6 +467,7 @@ Solitaire on its card).
     construction: Mahjong and River Game, user 2026-12-07, Solitaire, Spider and FreeCell,
     2026-12-13, and Pyramid, 2026-12-14; they can still be played), then the links: Privacy, House rules, FAQ and Discord.
     No main button: everything there leads somewhere else. Tapping a tile goes to that game's page.
+    The one exception is **Rejoin** (below), when there's a game of yours to go back to.
   - **A game's page** (every game has one, even with nothing to set up): ‹ back to the landing
     beside the game's name as the heading (the tabs sit down in the page at its top: Which tabs
     hang there), its card (the clip, its one line and its players
@@ -707,6 +709,17 @@ Solitaire on its card).
     phone"). Leaving your friends takes you to the landing, at your own
     table again. A table where you're on your own closes quietly when it's been idle (no "Still
     playing?"), and you carry on where you were.
+  - **Going without leaving** (user, 2026-12-28): a phone dies, a tab gets closed, the connection
+    goes. Once nobody's there, a table waits **5 minutes, or 10 for Solitaire, Spider, FreeCell
+    and Pyramid**, and the same device gets its own seat, hand or deal back, in every game. While
+    nobody's there the game stands still, computers and clocks too, so the hand you left is the
+    one you come back to (Claude's call; with friends still playing, the computer plays for you
+    as ever). The home page then has one cobalt button right under Games Drawer, **Rejoin your
+    Solitaire game?**, across the column on a phone and two tiles wide on the wide page. It goes
+    straight back in, with the mic off. It's there only while the table is open: never after
+    Leave table or End game, or while the table is open in a tab, and a table that has closed
+    says nothing. Its place is on the page from the first draw and it fades in, so nothing moves.
+    This browser remembers only which table it was, never the game.
 - **Six at a table, for Jigsaw** (user, 2026-11-25). A table holds as many as the game being
   played takes (`maxPeople` in shared/games.ts: Jigsaw, Solitaire, Spider, FreeCell and Pyramid 6, the rest 4), and six while it's
   picking a game. So a fifth or sixth person can only come in while the table is picking or doing
@@ -821,8 +834,9 @@ Solitaire on its card).
   Staying (the button, the dimmed table or Esc) asks again next time; the game is paused while
   it's open, as under the menu. On your own in a game, Back asks **End your game?** ("Going back
   ends this game of Hearts."), with **Keep playing** and **End game**, which shows that game's page
-  (user, 2026-12-14). On an iPhone or iPad Back doesn't ask (2026-12-10): it leaves the table, or
-  on your own ends the game and shows its page. **Leave table in the menu asks first too** (user,
+  (user, 2026-12-14). On an iPhone or iPad Back doesn't ask (2026-12-10): it goes to the home page,
+  and as it's an easy swipe to make by accident, your place is kept and **Rejoin** is there to go
+  back (user, 2026-12-28; it left the table, or on your own ended the game). **Leave table in the menu asks first too** (user,
   2026-12-14, picked from the design review; it didn't before): "Everyone else stays at the
   table." 
 - **The menu is the same at every game:** the game's own "change what we're doing" actions (like

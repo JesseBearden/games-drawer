@@ -128,10 +128,13 @@ their own deal; the table is for talking. All four are under construction.
   outside column almost at the edge started one; Safari has no way to turn it off. A long column
   closes up its cards to fit (`columnSteps`). Sizes are in `SPEC` and `solLayout` in
   `solitaireView.ts`.
-- **Leaving by mistake** (user, 2026-12-14): on an iPhone or iPad Back leaves the table (main.ts),
-  so a deal waits 5 minutes for whoever left it (`SOL_KEEP_LEFT_MS`): back by the same tab
-  (Forward, or the table's link, then Join) or the same device, it's their game as they left it.
-  An empty table stays open as long (`keepsForLeavers`), instead of closing after a minute.
+- **Leaving by mistake** (user, 2026-12-14; 10 minutes, and Rejoin, 2026-12-28): a table with
+  nobody at it stays open 10 minutes (`SOL_KEEP_LEFT_MS` in shared/tableTimes.ts; 5 for the other
+  games), after a phone dies, a tab closes, or Back on an iPhone or iPad, which keeps your place
+  too (main.ts `stepAway`). The home page's **Rejoin your Solitaire game?** goes back to it, and
+  so does the table's link: the same tab or the same device gets its own deal as it was. A deal
+  also waits that long for someone who chose Leave table while others play on. The deal is on the
+  server only, never saved on the device (user, 2026-12-28).
 - **Card faces** (user, 2026-12-14, from their own design): on phones (the two small designs)
   the phone face, `phoneFaceSvg`: the rank big in the top-left corner with its flat suit right
   beside it, all in the top fifth of the card, the user's papercraft suit big in the middle (a

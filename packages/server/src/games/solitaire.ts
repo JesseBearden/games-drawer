@@ -1,6 +1,7 @@
 import {
   CARD_BACK_COUNT,
   GAME_NAMES,
+  SOL_KEEP_LEFT_MS,
   solCanFinish,
   solCanMove,
   solDeal,
@@ -54,14 +55,6 @@ export const SOL_DEAL_GAP_MS = 1000;
  */
 export const SOL_UNDO_STEPS = 200;
 
-/**
- * How long a deal waits for someone who left the table, for them to come back to: by the same tab
- * (swiping forward, or opening the table again) or the same phone or computer. On an iPhone or
- * iPad Back is a swipe in from the edge, easy to make by accident while playing, and it leaves the
- * table (main.ts); it took your game with it (user, 2026-12-14). An empty table stays open as long.
- */
-export const SOL_KEEP_LEFT_MS = 5 * 60_000;
-
 /** Most people at a solitaire table (a table's most: Jigsaw's six). */
 export const SOLITAIRE_CAPACITY = 6;
 
@@ -79,7 +72,13 @@ export class SolitaireGame implements ServerGame {
   private deals = new Map<string, Deal>();
   /** Deals kept for someone coming straight back in a new tab (removePlayer's comingBack). */
   private kept = new Map<string, Deal>();
-  /** Deals of people who left, newest last, each until SOL_KEEP_LEFT_MS after they went. */
+  /** An empty table waits as long as a deal does, or there'd be nothing to come back to. */
+  readonly keepEmptyMs = SOL_KEEP_LEFT_MS;
+  /**
+   * Deals of people who left the table (Leave table), newest last, each until SOL_KEEP_LEFT_MS
+   * after they went: theirs again if they come back by the same tab, phone or computer. (Someone
+   * who only dropped out is still at the table, and so is their deal.)
+   */
   private left: { session: string; did: string | null; deal: Deal; at: number }[] = [];
   /** Who's watching whose deal: watcher's session to owner's session. */
   private watching = new Map<string, string>();
@@ -152,11 +151,6 @@ export class SolitaireGame implements ServerGame {
   }
 
   renamed() {}
-
-  keepsForLeavers(now: number) {
-    this.letGoOfLeft(now);
-    return this.left.length > 0;
-  }
 
   private letGoOfLeft(now: number) {
     this.left = this.left.filter((l) => now - l.at < SOL_KEEP_LEFT_MS);

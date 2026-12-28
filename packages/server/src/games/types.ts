@@ -10,6 +10,8 @@ export interface Conn {
   net?: string;
   /** An automated test, or someone on the staging site: left out of the site's counts (metrics.ts). */
   test?: boolean;
+  /** An automated test alone, not staging's visitors: tables only these were at close sooner (Room.emptyFor). */
+  auto?: boolean;
   /** Came in on the staging site or a computer of our own: may pick games offered on staging only (games.ts). */
   onStaging?: boolean;
   /** Phone, tablet or computer, as the page's hello said (for the counts and the problem feed). */
@@ -235,9 +237,13 @@ export interface ServerGame {
   usesPhoto?(image: string): boolean;
   /** Nothing is being played yet (Jigsaw, while a saved puzzle is read as it starts). */
   atSetup?(): boolean;
+  /** How long a table playing this stays open with nobody there, if that's longer than most (Room.emptyFor). */
+  readonly keepEmptyMs?: number;
   /**
-   * It's keeping something for someone who left (a Solitaire deal), so an empty table stays open
-   * while it does (Room.housekeeping), or there'd be nothing to come back to.
+   * Everyone was gone for `ms`, and the game stood still for them (the room doesn't step a game
+   * that has this while nobody's there): its waits carry on from where they were. Without it the
+   * computer would have played your hand, and the next, by the time you were back (user,
+   * 2026-12-28). A game where nothing happens on its own (Jigsaw, Solitaire) leaves this out.
    */
-  keepsForLeavers?(now: number): boolean;
+  stoodStill?(ms: number): void;
 }

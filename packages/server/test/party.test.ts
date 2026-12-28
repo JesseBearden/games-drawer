@@ -1021,9 +1021,10 @@ describe('hearts in a room', () => {
 
   it('pauses on a finished trick and between hands', () => {
     const { game, mgr, clock, a, b } = heartsRoom();
-    // Both people step away; bots cover every seat.
-    a.room.disconnect('session-aaaa', a.conn, 'disconnect');
-    b.room.disconnect('session-bbbb', b.conn, 'disconnect');
+    // Both people step away; bots cover every seat. (Both still connected: with nobody here at
+    // all, the game waits instead. comeBack.test.ts)
+    a.room.handle('session-aaaa', { t: 'step-out' });
+    b.room.handle('session-bbbb', { t: 'step-out' });
     run(mgr, clock, 30_000, () => game.round.trickComplete);
     expect(game.round.trickComplete).toBe(true);
     const at = clock.now;
@@ -1249,8 +1250,9 @@ describe('dominoes in a room', () => {
     expect(game.phase).toBe('playing');
     expect(game.handNumber).toBe(2);
 
-    // Now nobody's here at all: the next break is a short pause, as before.
-    a.room.disconnect('session-aaaa', a.conn, 'disconnect');
+    // Now nobody's playing: the last one here has stepped out. The next break is a short pause.
+    // (With nobody here at all, the game waits instead. comeBack.test.ts)
+    a.room.handle('session-aaaa', { t: 'step-out' });
     run(mgr, clock, 600_000, () => game.phase !== 'playing');
     expect(game.phase).toBe('handEnd');
     const end = clock.now;

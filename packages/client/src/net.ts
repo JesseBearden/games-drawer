@@ -7,8 +7,8 @@ const DEVICE_KEY = 'gd.device';
 /**
  * A random number this browser keeps for good (unlike the session, which is per tab), so the admin
  * page can count devices rather than tabs, and a table knows you again in a new tab. It's sent when
- * joining and when the join page looks at a table, and logged only scrambled; it says nothing
- * about who you are (the privacy page explains it). Null if storage is off.
+ * joining, and when the join page or the home page's Rejoin looks at a table, and logged only
+ * scrambled; it says nothing about who you are (the privacy page explains it). Null if storage is off.
  */
 export function getDeviceId(): string | null {
   try {
@@ -291,13 +291,17 @@ export class Net {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
+  /** Leave for good: the table is told, and your place goes. */
   close() {
+    this.send({ t: 'leave' });
+    this.drop();
+  }
+
+  /** Go without a word, as a closed tab does: the table keeps your place a while (rejoin.ts). */
+  drop() {
     this.closedByUs = true;
     this.stop();
-    if (this.ws) {
-      this.send({ t: 'leave' });
-      this.ws.close();
-    }
+    this.ws?.close();
     this.ws = null;
   }
 

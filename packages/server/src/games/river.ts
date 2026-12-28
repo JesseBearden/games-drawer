@@ -436,6 +436,17 @@ export class RiverGame implements ServerGame {
     this.pending = [];
   }
 
+  /** Everyone was gone a while (types.ts): the round, everyone's run and the computers' next moves carry on from where they were. */
+  stoodStill(ms: number) {
+    this.endsAt += ms;
+    this.lastStep += ms;
+    for (const s of this.scores.values()) {
+      if (s.runStart !== null) s.runStart += ms;
+      if (s.lastScoredAt !== null) s.lastScoredAt += ms;
+    }
+    for (const b of this.bots.values()) if (b.mind.wantAt !== null) b.mind.wantAt += ms;
+  }
+
   dispose() {
     this.kept = null;
     this.boats.clear();

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_BACK_COUNT, Rng, type SolBoard, type ServerMessage, type SolitaireView } from '@tank/shared';
+import { CARD_BACK_COUNT, Rng, SOL_KEEP_LEFT_MS, type SolBoard, type ServerMessage, type SolitaireView } from '@tank/shared';
 import { ChatModerator } from '../src/chat';
 import { MemoryLog } from '../src/eventlog';
 import { RoomManager } from '../src/manager';
 import type { Conn, Room } from '../src/room';
-import { SOL_DEAL_GAP_MS, SOL_KEEP_LEFT_MS, SOL_UNDO_STEPS, SolitaireGame } from '../src/games/solitaire';
+import { SOL_DEAL_GAP_MS, SOL_UNDO_STEPS, SolitaireGame } from '../src/games/solitaire';
 
 class FakeConn implements Conn {
   sent: ServerMessage[] = [];
@@ -277,7 +277,7 @@ describe('solitaire at a table', () => {
     expect(a.conn.last()).toMatchObject({ variant: 'spider', suits: 1 });
   });
 
-  it('someone who leaves gets their own game back if they come back within five minutes', () => {
+  it('someone who leaves gets their own game back if they come back within ten minutes', () => {
     const { clock, join, a, room, game } = table();
     send(room, a.session, { t: 'sol-draw' });
     const mine = JSON.stringify(boardOf(game, a.session));
@@ -309,7 +309,7 @@ describe('solitaire at a table', () => {
     expect(JSON.stringify(boardOf(game, back.session))).toBe(mine);
   });
 
-  it('an empty table stays open while it keeps someone’s game, then closes', () => {
+  it('an empty table stays open as long as it keeps someone’s game, then closes', () => {
     const { clock, a, b, room } = table();
     room.handle(a.session, { t: 'leave' } as never);
     room.handle(b.session, { t: 'leave' } as never);

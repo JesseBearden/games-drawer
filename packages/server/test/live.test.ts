@@ -426,7 +426,7 @@ describe('live server: abuse limits', () => {
       const host = await joined(s.port, { kind: 'create-private', game: 'jigsaw' });
       const code = host.w.room.code;
       const info = await (await fetch(`http://127.0.0.1:${s.port}/api/table?code=${code}`, OURS)).json();
-      expect(info).toEqual({ ok: true, from: 'Tester', for: null, game: 'jigsaw', people: ['Tester'], away: [], full: false, back: null, here: false });
+      expect(info).toEqual({ ok: true, from: 'Tester', for: null, game: 'jigsaw', people: ['Tester'], away: [], full: false, back: null, here: false, v: PROTOCOL_VERSION });
       const gone = await (await fetch(`http://127.0.0.1:${s.port}/api/table?code=BBBBB`, OURS)).json();
       expect(gone).toEqual({ ok: false, reason: 'closed' });
       host.c.ws.close();

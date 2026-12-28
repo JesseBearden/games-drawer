@@ -1743,6 +1743,30 @@
   justify-self: start;
   min-height: 56px;
 }
+/* Rejoin your Solitaire game? (lobby.ts rejoinHtml): across the column on a phone; on the wide page,
+   as wide as two of the four tags and tiles under it. Its place is kept while the server is asked,
+   and it fades in. */
+.lobby-rejoin {
+  width: min(100%, 480px);
+  animation: lobby-rejoin 0.25s ease-out;
+}
+.lobby-view.is-wide .lobby-rejoin {
+  width: calc((100% - 10px) / 2);
+}
+.lobby-rejoin.is-waiting {
+  visibility: hidden;
+  animation: none;
+}
+@keyframes lobby-rejoin {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobby-rejoin {
+    animation: none;
+  }
+}
 .lobby-hero {
   width: 100%;
   height: auto;

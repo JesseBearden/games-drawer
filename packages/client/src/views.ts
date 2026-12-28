@@ -1,6 +1,7 @@
 import type { ChatFilterMode, GameChoices, GameId, GameInput, GameServerMessage, MemberInfo, MjRules, PuzzlePick, SolRules, SwapAsk, TableSetup, TablePhotoInfo } from '@tank/shared';
 import type { PlayOptions, Sfx, SoundName } from './audio';
 import type { Gamepads, PadPress } from './gamepad';
+import type { RejoinButton } from './rejoin';
 
 /** A mic mark on a name tag: on the mic, on it but muted (only known for yourself), or off it. */
 export type MicMark = 'on' | 'muted' | 'off';
@@ -43,6 +44,9 @@ export interface ShellApi {
   setChoices(game: GameId, choices: GameChoices): void;
   /** Start or Invite was just pressed and the table is opening on the server. */
   readonly opening: boolean;
+  /** The home page's Rejoin button: back to the table this device was at (rejoin.ts), or null. */
+  readonly rejoin: RejoinButton | null;
+  rejoinTable(): void;
   /** Open Game Rules (the help sheet), with the rules the view has (helpHtml) right now. */
   openRules(): void;
   /**

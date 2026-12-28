@@ -299,7 +299,7 @@ test('Back at a table asks first: staying keeps you there, Leave table goes to t
   await friend.context().close();
 });
 
-test('on an iPad, Back leaves the table without asking, for the page Safari slid in', async ({ page, browser }) => {
+test('on an iPad, Back goes to the landing without asking, for the page Safari slid in, and your place is kept', async ({ page, browser }) => {
   // (User's iPad recording, 2026-12-08: Safari slides the last page in first, so asking made the
   // table jump back over it.) An iPad says it's a Mac with a touch screen.
   await page.addInitScript(() => {
@@ -322,8 +322,16 @@ test('on an iPad, Back leaves the table without asking, for the page Safari slid
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   await expect(page.locator('#leave')).toBeHidden();
   await expect(page).toHaveURL(/\/$/);
-  // (Lou is on Hearts' page, where who's here is the table.)
-  await expect(friend.locator('#lobby-view .tb-seat[data-alias], #lobby-view .lobby-people li[data-alias]')).toHaveCount(1);
+  // It's an easy swipe to make by accident, so the place at the table is kept, for Rejoin on the
+  // landing (user, 2026-12-28; e2e/rejoin.spec.ts): still the two of them.
+  const back = page.locator('#lobby-view [data-act="rejoin"]');
+  await expect(back).toHaveText('Rejoin your Hearts game?');
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(page).toHaveURL(/\/hearts$/);
+  await expect(page.locator('#reconnect')).toBeHidden();
+  await tapBar(friend, '#btn-menu');
+  await expect(friend.locator('#menu-people li[data-alias]')).toHaveCount(2);
   expect(errors).toEqual([]);
   await friend.context().close();
 });

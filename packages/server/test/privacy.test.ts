@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PROBLEM_REPORTS_PER_DAY } from '@tank/shared';
+import { EMPTY_TABLE_MS, gameInfo, PROBLEM_REPORTS_PER_DAY, SOL_KEEP_LEFT_MS } from '@tank/shared';
 import { LOG_KEEP_DAYS } from '../src/eventlog';
 import { minuteMetrics } from '../src/metrics';
 import { ProblemFeed } from '../src/problems';
@@ -35,6 +35,15 @@ describe('the privacy page and house rules match the code', () => {
     expect(privacy).toContain(`keeps the last ${CHAT_HISTORY_SIZE} while the table is open`);
     expect(privacy).toContain(`up to ${RECENT_MESSAGES} recent ones so a message that gets reported can be found`);
     expect(privacy).toContain('All of them are erased when the table closes');
+  });
+
+  it('says how long after everyone has left a table closes', () => {
+    const solitaires = (['klondike', 'spider', 'freecell'] as const).map((g) => gameInfo(g).name).join(', ');
+    expect(privacy).toContain(`about ${EMPTY_TABLE_MS / 60_000} minutes after everyone has left it, or ${SOL_KEEP_LEFT_MS / 60_000} for ${solitaires} and ${gameInfo('pyramid').name}`);
+  });
+
+  it('says the browser remembers the last table you were at, and only which one (rejoin.ts)', () => {
+    expect(privacy).toContain('the code of the last table you were at and which game it was playing, so the home page can offer to take you back (never the game itself, and forgotten when you leave the table or it has closed)');
   });
 
   it('says a table remembers where it was started from, scrambled', () => {

@@ -22,7 +22,9 @@ import { isSlot, type GameConfig } from '@tank/shared';
  *                      first X-Forwarded-For (only behind our own Caddy, which only CloudFront and
  *                      our other boxes can reach)
  *   STATS_TOKEN        required as ?token= for /stats in production
- *   EMPTY_ROOM_MS, MAX_PRIVATE_ROOMS   timers/caps (shorten to test)
+ *   EMPTY_ROOM_MS      close a table this long after its last person leaves (default 5 min; the
+ *                      solitaire games' 10 min is their own; shorten to test)
+ *   MAX_PRIVATE_ROOMS  most tables open at once (default 50)
  *   IDLE_ROOM_MS       close a table after this long with nobody playing or talking (default 10 min)
  *   READY_COUNTDOWN_MS the countdown once a game is picked (default 15 s; shorten to test)
  *   LOG_DIR            where JSONL logs go (default ./logs)

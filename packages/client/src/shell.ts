@@ -7,6 +7,7 @@ import { patchHtml } from './dom';
 import { fitHereNames } from './fitName';
 import { colorCss, escapeHtml } from './html';
 import { reloadIfSiteAnswers } from './reload';
+import type { RejoinButton } from './rejoin';
 import type { AsItWas } from './resume';
 import type { Device, MicMark, ShellApi, View } from './views';
 import { micUnsupportedText, Voice } from './voice';
@@ -36,6 +37,11 @@ export interface ShellHooks {
   held(held: boolean): void;
   /** Your name is one the page made up, not one you chose. */
   madeUp(): boolean;
+  /** The game, the pick or who's here changed at a real table: what Rejoin remembers (rejoin.ts). */
+  tableChanged(): void;
+  /** The home page's Rejoin button, and a tap on it. */
+  rejoin(): RejoinButton | null;
+  rejoinTable(): void;
 }
 
 /**
@@ -307,6 +313,10 @@ export class RoomApp {
       get opening() {
         return shell.opening;
       },
+      get rejoin() {
+        return shell.hooks.rejoin();
+      },
+      rejoinTable: () => this.hooks.rejoinTable(),
       openRules: () => {
         this.fillHelp();
         this.openSheet('help');
@@ -442,6 +452,16 @@ export class RoomApp {
   /** The table on the server is open here (not a table of one). */
   get attached() {
     return this.net !== null;
+  }
+
+  /** The table here, as Rejoin remembers it (rejoin.ts): its code, its game, and whether friends are here. */
+  tableNow() {
+    return { code: this.room.code, game: this.gameId ?? this.tableState.pick, friends: this.othersHere() };
+  }
+
+  /** The Rejoin button came or went: draw the page again. */
+  rejoinChanged() {
+    this.view?.onPage?.();
   }
 
   /** The page between games (null: the landing). */
@@ -609,6 +629,7 @@ export class RoomApp {
       this.wasHeld = held;
       this.hooks.held(held);
     }
+    if (this.net) this.hooks.tableChanged();
   }
 
   /**
@@ -825,6 +846,7 @@ export class RoomApp {
         this.renderBar();
         if (!$('vote').hidden) this.renderVote();
         if (!$('swap').hidden) this.renderSwap();
+        if (this.net) this.hooks.tableChanged();
         return;
       case 'table': {
         const was = this.tableState.pick;

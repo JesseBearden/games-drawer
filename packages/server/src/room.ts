@@ -133,6 +133,14 @@ export interface RoomDeps {
 /** Default idle time before a table closes, and the warning before it does. */
 export const IDLE_ROOM_MS = 10 * 60_000;
 export const IDLE_WARNING_MS = 60_000;
+/**
+ * A table only automated tests were at closes this long after they've gone, at most. The nightly
+ * refresh runs the smoke tests twice, minutes apart, from one address: about 32 tables on the new
+ * box, and past half its tables one address may have only a few (manager.ts
+ * TABLES_PER_ADDRESS_WHEN_BUSY). Kept as long as people's (tableTimes.ts), the second run would be
+ * turned away, and the refresh would fail.
+ */
+export const AUTOMATED_EMPTY_MS = 60_000;
 /** Messages a table remembers so a reported one can be found (the privacy page says how many). */
 export const RECENT_MESSAGES = 200;
 /**
@@ -376,6 +384,10 @@ export class Room {
   private firstJoinAt: number | null = null;
   /** Only automated tests and staging visitors have been here (the problem feed leaves its crash out). */
   testOnly = true;
+  /** Only automated tests have been here (staging's visitors are people): see AUTOMATED_EMPTY_MS. */
+  private autoOnly = true;
+  /** Since when the running game has stood still, with nobody here (ServerGame.stoodStill), or null. */
+  private stillSince: number | null = null;
   /** A vote to switch games, while one runs (one at a time). */
   private vote: Vote | null = null;
   /** Asks to swap seats, while they're open: one per person, asking or asked (user, 2026-12-15). */
@@ -657,6 +669,7 @@ export class Room {
     const now = this.deps.now();
     const existing = this.players.get(session);
     if (existing) {
+      this.carryOn(now);
       if (existing.conn && existing.conn !== conn) {
         existing.conn.send(JSON.stringify({ t: 'error', code: 'replaced', message: 'Opened in another tab.' } satisfies ServerMessage));
         existing.conn.close(4000, 'replaced');
@@ -709,11 +722,12 @@ export class Room {
     if (!old && this.players.size && ![...this.players.values()].some((o) => o.named)) return { ok: false, code: 'room-closed', message: 'That room has closed or the code is wrong.' };
     const oldSeat = old ? (this.game?.seatOf?.(old.session) ?? undefined) : undefined;
     const oldTableSeat = old ? this.setup.seats.indexOf(old.session) : -1;
+    const gone = !old && this.players.size >= this.capacity() ? this.makingWay(now)[0] : null;
+    if (gone === undefined) return { ok: false, code: 'room-full', message: 'Room is full.' };
+    this.carryOn(now);
     if (old) {
       this.removeForGood(old, 'came_back');
-    } else if (this.players.size >= this.capacity()) {
-      const gone = this.makingWay(now)[0];
-      if (!gone) return { ok: false, code: 'room-full', message: 'Room is full.' };
+    } else if (gone) {
       // Their "left" notice first, if housekeeping hasn't got to it yet.
       this.postPendingLeaves(now);
       this.removeForGood(gone, 'made_way');
@@ -768,6 +782,7 @@ export class Room {
     // (Back in a new tab: a game without seats hands over what it kept for their old session.)
     if (this.game && !this.game.addPlayer(p, oldSeat ?? tableSeat, old?.session)) {
       this.players.delete(session);
+      if (this.emptySince !== null) this.stillSince = now;
       return { ok: false, code: 'room-full', message: 'Room is full.' };
     }
     // (The table is told once who's here has changed, below: also when it's their old seat, which
@@ -781,6 +796,7 @@ export class Room {
     this.emptySince = null;
     this.firstJoinAt ??= now;
     if (!conn.test) this.testOnly = false;
+    if (!conn.auto) this.autoOnly = false;
     // did: the browser's device number, scrambled, so the admin page counts devices, not tabs.
     // kind: phone, tablet or computer. back: the same person in a new tab, given their place
     // back (the admin page's joins leave them out). test: an automated test or the staging site,
@@ -877,7 +893,10 @@ export class Room {
       p.pendingLeave = { at: now, text: note ? `${p.name} left. ${note}` : `${p.name} left.` };
       p.leaveAnnounced = false;
     }
-    if (this.humansConnected() === 0) this.emptySince = now;
+    if (this.humansConnected() === 0) {
+      this.emptySince = now;
+      this.stillSince = now;
+    }
     this.broadcastMembers();
     // (Looked at before the vote: one their going ends may switch games, and the new game's
     // countdown then runs as ever, for the phone that just dropped to come back in.)
@@ -940,8 +959,7 @@ export class Room {
     this.countdownOver(now);
     this.voteOver(now);
     this.swapsOver(now);
-    // (Empty, but the game is keeping someone's deal for them a while: it stays open for that.)
-    if (this.emptySince !== null) return now - this.emptySince >= this.deps.emptyRoomMs && !this.game?.keepsForLeavers?.(now) ? 'empty' : false;
+    if (this.emptySince !== null) return now - this.emptySince >= this.emptyFor() ? 'empty' : false;
     // People are connected: close it if none of them has played or talked for a long while,
     // after a minute's warning (anything anyone does in that minute keeps it open).
     const idleMs = this.deps.idleRoomMs ?? IDLE_ROOM_MS;
@@ -955,6 +973,26 @@ export class Room {
       this.log('idle_warning', {});
     }
     return false;
+  }
+
+  /** How long this table stays open with nobody at it: longer for the solitaire games (tableTimes.ts). */
+  private emptyFor(): number {
+    const ms = Math.max(this.deps.emptyRoomMs, this.game?.keepEmptyMs ?? 0);
+    return this.autoOnly ? Math.min(ms, AUTOMATED_EMPTY_MS) : ms;
+  }
+
+  /**
+   * Everyone has gone, and the game waits for someone to come back (ServerGame.stoodStill): the
+   * hand you left is the one you come back to, and an empty table costs the server nothing.
+   */
+  private get standsStill() {
+    return this.stillSince !== null && !!this.game?.stoodStill;
+  }
+
+  /** Someone is coming in: a game that stood still carries on, before it hears who. */
+  private carryOn(now: number) {
+    if (this.standsStill) this.game!.stoodStill!(now - this.stillSince!);
+    this.stillSince = null;
   }
 
   close(reason: string) {
@@ -1946,11 +1984,12 @@ export class Room {
     const sender = invite ? this.players.get(invite.session) : undefined;
     const starter = this.starter ? this.players.get(this.starter) : undefined;
     const named = [...this.players.values()].filter((p) => p.named);
-    // Nobody here has chosen a name: someone on their own, not open to anyone (join refuses too).
-    if (this.players.size && !named.length) return { ok: false, reason: 'closed' };
-    const from = (sender?.named ? sender.name : null) ?? (starter?.named ? starter.name : null);
     const did = deviceId ? devicePseudonym(deviceId) : null;
     const mine = did ? [...this.players.values()].filter((p) => p.did === did) : [];
+    // Nobody here has chosen a name: someone on their own, not open to anyone but them, back on
+    // this device (as join has it).
+    if (this.players.size && !named.length && !mine.length) return { ok: false, reason: 'closed' };
+    const from = (sender?.named ? sender.name : null) ?? (starter?.named ? starter.name : null);
     return {
       ok: true,
       from,
@@ -1961,6 +2000,7 @@ export class Room {
       full: this.openSlots() <= 0,
       back: mine.find((p) => !p.conn && p.awaySince !== null)?.name ?? null,
       here: mine.some((p) => !!p.conn),
+      v: PROTOCOL_VERSION,
     };
   }
 
@@ -2310,7 +2350,7 @@ export class Room {
   /** Advance one tick. Returns the tick duration in ms. */
   step(): number {
     const start = performance.now();
-    this.game?.step();
+    if (!this.standsStill) this.game?.step();
     return performance.now() - start;
   }
 
@@ -2350,9 +2390,9 @@ export class Room {
     }
   }
 
-  /** How many ticks apart this room's game needs stepping, or null with no game running. */
+  /** How many ticks apart this room's game needs stepping, or null with no game running (or nobody here to play it). */
   get tickEvery(): number | null {
-    return this.game ? (this.game.tickEvery ?? 1) : null;
+    return this.game && !this.standsStill ? (this.game.tickEvery ?? 1) : null;
   }
 
   private log(type: string, fields: Record<string, unknown>) {

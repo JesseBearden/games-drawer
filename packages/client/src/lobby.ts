@@ -6,6 +6,7 @@ import { fitHereNames } from './fitName';
 import { GAME_RULES } from './gameRules';
 import { AWAY_SVG, COMPUTER_SVG, escapeHtml } from './html';
 import type { JigsawPicker } from './jigsawPicker';
+import type { RejoinButton } from './rejoin';
 import { onStaging } from './staging';
 import type { MicMark, ShellApi, View } from './views';
 
@@ -422,9 +423,17 @@ const heroImg = (p: HeroPicture, width: number, height: number) => `<img src="${
 const HERO_HTML = `<div class="pc-hero lobby-hero" data-key="hero">${heroImg(HERO_PICTURE, 1536, 498)}</div>`;
 const HERO_WIDE_HTML = `<div class="pc-hero lobby-hero lobby-hero-wide" data-key="hero-wide">${heroImg(HERO_WIDE_PICTURE, 1920, 448)}</div>`;
 
-/** Games Drawer, the picture, and the welcome: the top of the landing (user, 2026-12-14). */
-const landingTopHtml = (wide: boolean) =>
+/**
+ * Back to the table you were at (rejoin.ts; user, 2026-12-28), at the very top. Its place is on the
+ * page from the first draw, so nothing moves when the server says the table is still open and it shows.
+ */
+const rejoinHtml = (b: RejoinButton | null | undefined) =>
+  b ? `<button class="pc-btn pc-btn-main pc-btn-big lobby-rejoin${b.ready ? '' : ' is-waiting'}" data-key="rejoin" data-act="rejoin" type="button">${escapeHtml(b.words)}</button>` : '';
+
+/** Games Drawer, the way back to your table if you've one, the picture, and the welcome: the top of the landing (user, 2026-12-14). */
+const landingTopHtml = (wide: boolean, rejoin?: RejoinButton | null) =>
   '<a class="pc-brand lobby-brand" href="/" data-key="brand" data-act="home"><img src="/art/brand.webp" alt="" width="44" height="44" />Games Drawer</a>' +
+  rejoinHtml(rejoin) +
   (wide ? HERO_WIDE_HTML : HERO_HTML) +
   // (The user's words, 2026-12-14: the title kept, the new line under it, with "It's free" added at my suggestion.)
   '<div class="lobby-welcome" data-key="welcome"><h1 class="pc-h1">Play a game together.</h1><p class="pc-lead">From across the couch or across the country. Share a link and catch up over a game with built-in voice chat. It’s free: no apps, no logins, no ads.</p></div>';
@@ -1049,7 +1058,7 @@ export class LobbyView implements View {
     // A game for fewer people than are here can't be looked at, and says so (user, 2026-11-25: up
     // to six at a table, for Jigsaw).
     const tiles = (list: typeof games) => list.map((g) => gameTileHtml(g.id, false, here > g.maxPeople, true));
-    let html = landingTopHtml(this.wide) + CUT_HTML;
+    let html = landingTopHtml(this.wide, this.shell.rejoin) + CUT_HTML;
     html += `<section class="lobby-sec" data-key="table"><h2 class="pc-h3">Your table</h2>${this.peopleHtml(true)}</section>`;
     html += '<hr class="lobby-cut" data-key="cut-games" />';
     html += `<section class="lobby-sec" data-key="games-sec"><h2 class="pc-h3">Games</h2>${gameTilesHtml(tiles(games.filter((g) => !g.underConstruction)), tiles(games.filter((g) => g.underConstruction)), this.wide ? 4 : 3)}</section>`;
@@ -1514,7 +1523,8 @@ export class LobbyView implements View {
     if (act === 'home') {
       e.preventDefault();
       if (page) this.shell.goTo(null);
-    } else if (act === 'invite') this.shell.share();
+    } else if (act === 'rejoin') this.shell.rejoinTable();
+    else if (act === 'invite') this.shell.share();
     else if (act === 'rename') this.shell.rename();
     else if (act === 'rules') this.shell.openRules();
     else if (act === 'start' && !this.table.pick && page) {
