@@ -117,7 +117,7 @@ test('friends play different solitaire games at one table: going to another move
   const errors = watchErrors(page);
   await page.goto(at('/pyramid'));
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'pyramid');
-  const code = await tableCode(page, 'Jesse');
+  const code = await tableCode(page, 'Robin');
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Penny');
   await notNow(page);
@@ -170,7 +170,7 @@ test('friends play different solitaire games at one table: going to another move
   const spider = await faceUp(friend);
   await friend.reload();
   await expect(friend.locator('#game')).toHaveAttribute('data-view', 'spider');
-  await expect(friend.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Jesse');
+  await expect(friend.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Robin');
   expect(await faceUp(friend)).toEqual(spider);
   await expect(tag.locator('.sol-plays')).toHaveText('Spider');
 
@@ -540,7 +540,7 @@ test('no service: a win still has its cheer and its sheet, and goes in Messages 
   g.board.foundations[3] = g.board.foundations[3].slice(0, 11);
   g.board.tableau[0] = { down: ['QC0'], up: ['KC0'] };
   await openGame(page, g);
-  const code = await tableCode(page, 'Jesse');
+  const code = await tableCode(page, 'Robin');
   await joinByInvite(friend, code, 'Penny');
   await notNow(page);
   await expect(page.locator('#solitaire-view .sol-who .sol-nm')).toHaveText('Penny');
@@ -554,6 +554,6 @@ test('no service: a win still has its cheer and its sheet, and goes in Messages 
   await signal.back();
   await expect(page.locator('#solitaire-view .sol-lost')).toBeHidden({ timeout: 30_000 });
   await tapBar(friend, '#btn-chat');
-  await expect(friend.locator('#chat')).toContainText('Jesse won Solitaire!');
+  await expect(friend.locator('#chat')).toContainText('Robin won Solitaire!');
   await friend.context().close();
 });

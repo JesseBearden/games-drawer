@@ -320,7 +320,7 @@ describe('a solitaire game saved on this device (user, 2026-12-28)', () => {
 
   it('waits to hear about a table with another game: that comes first while it’s open', async () => {
     noteTable({ code: CODE, game: 'hearts', friends: true });
-    const { r, s } = button(open({ game: 'hearts', people: ['Mia'], back: 'Jesse' }));
+    const { r, s } = button(open({ game: 'hearts', people: ['Mia'], back: 'Robin' }));
     s.saved = 'spider';
     r.open();
     expect(r.button).toEqual({ words: 'Rejoin your Hearts game?', ready: false });
@@ -341,7 +341,7 @@ describe('a solitaire game saved on this device (user, 2026-12-28)', () => {
 
   it('friends playing solitaire at the table come first; alone there, the game you last played does', async () => {
     noteTable({ code: CODE, game: 'klondike', friends: true });
-    const friends = button(open({ game: 'klondike', people: ['Mia'], back: 'Jesse' }));
+    const friends = button(open({ game: 'klondike', people: ['Mia'], back: 'Robin' }));
     friends.s.saved = 'spider';
     friends.r.open();
     await tick();
@@ -359,7 +359,7 @@ describe('a solitaire game saved on this device (user, 2026-12-28)', () => {
 
   it('is offered with no service, after a few tries for the table', async () => {
     noteTable({ code: CODE, game: 'hearts', friends: true });
-    const { r, s } = button(...Array<null>(8).fill(null), open({ game: 'hearts', people: ['Mia'], back: 'Jesse' }));
+    const { r, s } = button(...Array<null>(8).fill(null), open({ game: 'hearts', people: ['Mia'], back: 'Robin' }));
     s.saved = 'spider';
     r.open();
     await tick();
