@@ -23,15 +23,17 @@ test('Mahjong: choose points, roll the dice, then pick a tile and throw it away 
   await expect(view.locator('.mj-left')).toContainText('tiles left');
   // Tap a tile to lift it, then Discard.
   const tile = tiles.last();
-  const name = (await tile.getAttribute('aria-label'))!;
+  const name = (await tile.getAttribute('aria-label'))!.replace(' (new)', '');
   await tile.click();
   await expect(tile).toHaveClass(/raised/);
   await view.locator('[data-act="discard"]').click();
-  await expect(view.locator('.mj-pond-0 [role="img"]').last()).toHaveAttribute('aria-label', name.replace(' (new)', ''));
   await expect(tiles).toHaveCount(13);
+  // It's in front of you, or in a set already: a computer can take it 1.5 seconds later (2026-12-28).
+  await expect(view.locator(`:is(.mj-pond-0, .mj-sets) [aria-label="${name}"]`).first()).toBeAttached();
   // Everyone else's discards and sets: All discards lists them.
   await view.locator('[data-act="discards"]').click();
   await expect(view.locator('.mj-hist')).toHaveCount(4);
+  await expect(view.locator('.mj-hist').first().locator('[role="img"]').first()).toHaveAttribute('aria-label', name);
   await view.locator('[data-act="close"]').click();
   expect(errors).toEqual([]);
 });

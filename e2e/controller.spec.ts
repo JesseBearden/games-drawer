@@ -24,25 +24,21 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+/**
+ * Press a button and let go. The page looks at the controller once a frame, so it's held for two,
+ * then up for two. All inside the page: held from out here, the messages back and forth on a slow
+ * machine took it past the controller's repeat (gamepad.ts REPEAT_FIRST_MS), and one press moved
+ * several cards along (2026-12-28).
+ */
 async function press(page: Page, name: keyof typeof BUTTON) {
-  const set = (down: boolean) =>
-    page.evaluate(
-      ([i, d]) => {
-        const b = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[i as number];
-        b.pressed = d as boolean;
-        b.value = d ? 1 : 0;
-      },
-      [BUTTON[name], down],
-    );
-  // About as long as a person holds a button, and never less than two frames: the page checks the
-  // controller once a frame, and on a busy machine a frame can take longer than that.
-  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await set(true);
-  await page.waitForTimeout(90);
-  await frames();
-  await set(false);
-  await page.waitForTimeout(60);
-  await frames();
+  await page.evaluate(async (i) => {
+    const button = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[i];
+    const frames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    Object.assign(button, { pressed: true, value: 1 });
+    await frames();
+    Object.assign(button, { pressed: false, value: 0 });
+    await frames();
+  }, BUTTON[name]);
 }
 
 /** Press a direction until the highlighted element matches. */
@@ -114,12 +110,12 @@ test('a controller gets you from the landing into Hearts and plays a hand', asyn
   const before = await page.locator('#hearts-view .ct-hand .card').count();
   await press(page, 'right');
   await press(page, 'left');
-  const cursor = page.locator('#hearts-view .card.pad-cursor');
-  await expect(cursor).toHaveCount(1);
-  if (!(await cursor.evaluate((el) => el.classList.contains('legal')))) {
-    // Walk to a card we're allowed to play.
-    for (let i = 0; i < 13 && !(await page.locator('#hearts-view .card.pad-cursor.legal').count()); i++) await press(page, 'right');
-  }
+  await expect(page.locator('#hearts-view .card.pad-cursor')).toHaveCount(1);
+  // Walk to a card we're allowed to play (round the end of the hand, twice at most): A on any other
+  // does nothing.
+  const onLegal = page.locator('#hearts-view .card.pad-cursor.legal');
+  for (let i = 0; i < 26 && !(await onLegal.count()); i++) await press(page, 'right');
+  await expect(onLegal).toHaveCount(1);
   await press(page, 'a');
   await expect(page.locator('#hearts-view .ct-hand .card')).toHaveCount(before - 1);
 

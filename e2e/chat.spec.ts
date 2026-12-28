@@ -36,10 +36,14 @@ test('tables star out swearing by default, and anyone can switch the filter', as
   await expect(host.locator('#chat-hint')).toBeVisible();
   await expect(host.locator('#chat-hint')).toContainText('family friendly');
   await input.press('Enter');
-  await expect(friend.locator('#chat-log')).not.toContainText('well shit');
   await input.fill('nice shot');
   await expect(send).toBeEnabled();
   await expect(host.locator('#chat-hint')).toBeHidden();
+  // Messages come in the order they're sent: once the clean one is here, the other would be too,
+  // starred out or not (2026-12-28: looked for at once, it couldn't have arrived yet).
+  await input.press('Enter');
+  await expect(friend.locator('#chat-log .msg-text', { hasText: 'nice shot' })).toHaveCount(1);
+  await expect(friend.locator('#chat-log .msg-text', { hasText: /^well / })).toHaveText(['well ****']);
 
   // Slurs stay blocked even with the filter off.
   await friend.locator('#menu-filter [data-filter="none"]').click();
@@ -48,7 +52,6 @@ test('tables star out swearing by default, and anyone can switch the filter', as
   await expect(send).toBeDisabled();
   await input.fill('well shit');
   await expect(send).toBeEnabled();
-  await friend.context().close();
 });
 
 test('links, email addresses and phone numbers never leave the browser, and the sender is told why', async ({ page: host, browser }) => {
@@ -96,5 +99,4 @@ test('links, email addresses and phone numbers never leave the browser, and the 
   await expect(friend.locator('#chat-log')).toContainText('see you at 7:30');
   // The number and address as typed: a random seat or device id can hold "555" (as in party.test.ts).
   expect(sent.join('\n')).not.toMatch(/555-123|example/);
-  await friend.context().close();
 });

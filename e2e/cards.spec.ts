@@ -1,12 +1,11 @@
 import { scoreSheetHtml } from '../packages/client/src/scoreSheet';
 import { expect, test } from './fixtures';
-import { createRoom, tapBar } from './helpers';
+import { createRoom, smallestWords, tapBar } from './helpers';
 
 test.skip(({ isMobile }) => isMobile, 'it sets its own screen sizes');
 test.skip(() => !!process.env.E2E_BASE_URL, 'local only');
 
 test('a round’s end on a small phone: names have room, and Ready is in sight', async ({ page }) => {
-  // (Before the table opens: on a computer's screen Messages would start open, over the game.)
   await page.setViewportSize({ width: 320, height: 568 });
   await createRoom(page, 'Aunt Mary Lou', 'threethirteen');
   const view = page.locator('#threethirteen-view');
@@ -85,13 +84,15 @@ test('three buttons on a small phone leave everyone’s score in sight', async (
   // (The pointer off the buttons: on a computer a button under it lifts 2 px, which isn't layout.)
   await page.mouse.move(1, 1);
   const panel = view.locator('.ht-panel');
-  await panel.locator('.actions').evaluate((el) => {
-    el.innerHTML = ['New game', 'See the board', 'Switch game'].map((t) => `<button class="pc-btn pc-btn-plain" type="button">${t}</button>`).join('');
+  // (Put in and measured in one go: a computer scoring draws the sheet again, without them, 2026-12-28.)
+  const { buttons, last } = await panel.evaluate((el) => {
+    el.querySelector('.actions')!.innerHTML = ['New game', 'See the board', 'Switch game'].map((t) => `<button class="pc-btn pc-btn-plain" type="button">${t}</button>`).join('');
+    const box = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
+    return { buttons: Array.from(el.querySelectorAll('.actions button'), box), last: box(Array.from(el.querySelectorAll('tbody tr')).at(-1)!) };
   });
-  const [first, second, third] = await Promise.all([0, 1, 2].map(async (i) => (await panel.locator('.actions button').nth(i).boundingBox())!));
+  const [first, second, third] = buttons;
   expect(first.y + first.height).toBeLessThanOrEqual(second.y);
   expect(Math.abs(second.y - third.y)).toBeLessThan(2);
-  const last = (await panel.locator('tbody tr').last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(first.y + 1);
 });
 
@@ -113,8 +114,6 @@ test('the score sheet covers the whole hand', async ({ page }) => {
 test('behind the score sheet the strip under the tabs dims too, and the tabs still work', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await createRoom(page, 'Margaret Ellen', 'hearts');
-  const collapse = page.locator('#chat-collapse');
-  if (await collapse.isVisible()) await collapse.click();
   // The strip's dimming: the arena's ::before, the strip's height (the table starts under it).
   const strip = () =>
     page.evaluate(() => {
@@ -137,18 +136,12 @@ test('behind the score sheet the strip under the tabs dims too, and the tabs sti
 test('Hearts is a fixed design scaled to the window, with no words under Note', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 640 });
   await createRoom(page, 'Wendy Woodworth', 'hearts');
-  // (Messages open beside the table would take some of its room.)
-  const collapse = page.locator('#chat-collapse');
-  if (await collapse.isVisible()) await collapse.click();
   const stage = page.locator('#hearts-view .ct-stage');
   await expect(stage).toHaveAttribute('data-design', 'large-sideways');
-  // 700 × 500, as big as fits the 900 × 592 under the bar.
-  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(592 / 500, 3);
+  // Drawn bigger than its own 700 × 500, to fill the room. (By how much: cardTable.test.ts.)
+  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1);
   // Every word on the table is Note (15 px) or bigger at the design's own size.
-  const sizes = await stage.evaluate((el) =>
-    Array.from(el.querySelectorAll('*')).filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => parseFloat(getComputedStyle(e).fontSize)),
-  );
-  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#hearts-view')).toBeGreaterThanOrEqual(15);
   // A long name fits your tag on one line here.
   expect(await page.locator('#hearts-view .ct-pos-0 .ct-nm').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   // A window too narrow for the large design at full size gets the upright phone's, bigger,

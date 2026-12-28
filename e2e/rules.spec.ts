@@ -4,7 +4,8 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, notNow, openChat, openPage, pickGame, ready, start, tapBar, watchErrors } from './helpers';
+import { nothingFits } from './dominoGames';
+import { createTable, joinByInvite, newPlayer, notNow, notReady, openChat, openPage, pickGame, ready, start, tapBar, watchErrors } from './helpers';
 
 const lobby = (page: Page) => page.locator('#lobby-view');
 const fold = (page: Page) => lobby(page).getByRole('button', { name: 'Additional Settings' });
@@ -76,6 +77,7 @@ test('Spades: with a friend, either of you can change them, both see it with the
   await fold(host).click();
   await pick(host, 'Nil', 'Off');
   await pickGame(host, 'spades');
+  await notReady(host); // (so the countdown can't start Spades while they choose)
   // The friend never opened it, and sees it's changed.
   await expect(fold(friend)).toHaveAttribute('aria-expanded', 'false');
   await expect(changed(friend)).toHaveText('Changed: no Nil.');
@@ -98,80 +100,50 @@ test('Spades: with a friend, either of you can change them, both see it with the
   expect(await atThisTable(friend === first ? friend : host)).toEqual(['No penalty for bags: each one is just 1 point.', 'No Nil: the lowest bid is 1.']);
 });
 
-test('Dominoes: with nothing that fits, a Pass button waits for you, and nobody draws', async ({ page }) => {
-  await openPage(page, 'dominoes');
-  await lobby(page).getByRole('radiogroup', { name: 'How many players' }).getByRole('radio', { name: '4' }).click();
-  await fold(page).click();
-  // (With four playing there's nothing to draw, so it isn't asked.)
-  await expect(rule(page, 'When nothing fits')).toHaveCount(0);
-  await lobby(page).getByRole('radiogroup', { name: 'How many players' }).getByRole('radio', { name: '2' }).click();
-  await pick(page, 'When nothing fits', 'Pass');
-  await pick(page, 'Passing your turn', 'Tap Pass');
-  await start(page, 'dominoes');
-  await expect(page.locator('.dm-ends')).toContainText('Ends add up to');
-  await expect(page.locator('.dm-ends')).not.toContainText('Boneyard');
-  const pass = page.locator('.dm-draw:visible');
-  const legal = page.locator('.ct-hand.my-turn .dm-mine.legal');
-  const spot = page.locator('.dm-ghost').first();
-  const again = page.getByRole('button', { name: /^Ready for hand/ });
-  // Play what fits until nothing does (another hand, if this one ends first).
-  await expect(async () => {
-    if (await again.isVisible()) await again.click({ timeout: 1000 });
-    if (!(await pass.isVisible()) && (await legal.count())) {
-      if (!(await spot.isVisible())) await legal.first().click({ timeout: 1000 });
-      await spot.click({ timeout: 1000 });
-    }
-    await expect(pass).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 60_000, intervals: [100] });
-  await expect(pass).toHaveText('Pass');
-  await expect(page.locator('.ct-status')).toHaveText('Nothing fits: tap Pass');
-  // It waits: by itself, a turn passes in about a second.
-  await page.waitForTimeout(2500);
-  await expect(pass).toBeVisible();
-  const held = await page.locator('.ct-hand .dm-mine').count();
-  await pass.click();
-  await expect(pass).toBeHidden();
-  expect(await page.locator('.ct-hand .dm-mine').count()).toBe(held);
-});
+test.describe('Dominoes, when nothing fits', () => {
+  for (const [value, draw, says] of [
+    ['Draw 1', 'one', 'draw 1 when nothing fits'], // (user, 2026-12-28)
+    ['Pass', 'none', 'pass when nothing fits'],
+  ] as const) {
+    test(`${value}, with Tap Pass`, async ({ page }) => {
+      const { asked, rules } = await nothingFits(page);
+      await openPage(page, 'dominoes');
+      const players = lobby(page).getByRole('radiogroup', { name: 'How many players' });
+      await players.getByRole('radio', { name: '4' }).click();
+      await fold(page).click();
+      // (With four playing there's nothing to draw, so it isn't asked.)
+      await expect(rule(page, 'Passing your turn')).toBeVisible();
+      await expect(rule(page, 'When nothing fits')).toHaveCount(0);
+      await players.getByRole('radio', { name: '2' }).click();
+      await expect(rule(page, 'When nothing fits').getByRole('radio')).toHaveText(['Draw until you can play', 'Draw 1', 'Pass']);
+      await pick(page, 'When nothing fits', value);
+      await pick(page, 'Passing your turn', 'Tap Pass');
+      await fold(page).click();
+      await expect(changed(page)).toHaveText(`Changed: ${says}, tap Pass.`);
+      await start(page, 'dominoes');
 
-test('Dominoes: Draw 1 gives you one tile, and if it doesn’t fit your turn is over', async ({ page }) => {
-  // (User, 2026-12-28.)
-  await openPage(page, 'dominoes');
-  await lobby(page).getByRole('radiogroup', { name: 'How many players' }).getByRole('radio', { name: '2' }).click();
-  await fold(page).click();
-  await expect(rule(page, 'When nothing fits').getByRole('radio')).toHaveText(['Draw until you can play', 'Draw 1', 'Pass']);
-  await pick(page, 'When nothing fits', 'Draw 1');
-  await pick(page, 'Passing your turn', 'Tap Pass');
-  await fold(page).click();
-  await expect(changed(page)).toHaveText('Changed: draw 1 when nothing fits, tap Pass.');
-  await start(page, 'dominoes');
-  await expect(page.locator('.dm-ends')).toContainText('Boneyard: 14');
-  const button = page.locator('.dm-draw:visible');
-  const legal = page.locator('.ct-hand.my-turn .dm-mine.legal');
-  const spot = page.locator('.dm-ghost').first();
-  const tiles = page.locator('.ct-hand .dm-mine');
-  const again = page.getByRole('button', { name: /^Ready for hand/ });
-  // Play what fits, and draw when nothing does, until a tile drawn doesn't fit either.
-  let drew = 0;
-  await expect(async () => {
-    if (await again.isVisible()) await again.click({ timeout: 1000 });
-    const says = (await button.isVisible()) ? await button.textContent() : '';
-    if (says?.startsWith('Draw a tile')) {
-      const had = await tiles.count();
-      await button.click({ timeout: 1000 });
-      await expect(tiles).toHaveCount(had + 1, { timeout: 2000 });
-      drew++;
-      // One is all you get: play it, or pass.
-      await expect(page.locator('.dm-draw:visible', { hasText: 'Draw a tile' })).toHaveCount(0, { timeout: 1000 });
-    } else if (!says && (await legal.count())) {
-      if (!(await spot.isVisible())) await legal.first().click({ timeout: 1000 });
-      await spot.click({ timeout: 1000 });
-    }
-    await expect(button).toHaveText('Pass', { timeout: 500 });
-    expect(drew).toBeGreaterThan(0);
-  }).toPass({ timeout: 80_000, intervals: [100] });
-  await button.click();
-  await expect(button).toBeHidden();
+      const tiles = page.locator('.ct-hand .dm-mine');
+      const button = page.locator('.dm-draw:visible');
+      await expect(tiles).toHaveCount(3);
+      expect(rules()).toMatchObject({ draw, tapPass: true });
+      if (draw === 'one') {
+        await expect(page.locator('.dm-ends')).toContainText('Boneyard: 2');
+        await expect(button).toHaveText('Draw a tile (2 left)');
+        await button.click();
+        await expect(tiles).toHaveCount(4);
+      } else {
+        await expect(page.locator('.dm-ends')).toContainText('Ends add up to');
+        await expect(page.locator('.dm-ends')).not.toContainText('Boneyard');
+      }
+      // One is all you get, and with Pass none.
+      await expect(button).toHaveText('Pass');
+      await expect(page.locator('.ct-status')).toHaveText('Nothing fits: tap Pass');
+      await button.click();
+      await expect(button).toBeHidden();
+      await expect(tiles).toHaveCount(draw === 'one' ? 4 : 3);
+      expect(asked).toEqual(draw === 'one' ? ['draw', 'dm-pass'] : ['dm-pass']);
+    });
+  }
 });
 
 test('Three Thirteen: no jokers reaches the game', async ({ page }) => {

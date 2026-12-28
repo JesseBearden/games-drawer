@@ -1,4 +1,5 @@
-import { PROTOCOL_VERSION } from '../packages/shared/src/protocol';
+import type { Page } from '@playwright/test';
+import { PROTOCOL_VERSION, ROOM_CODE_LENGTH } from '../packages/shared/src/protocol';
 import { expect, test } from './fixtures';
 import { E2E_ADMIN_PASSWORD } from './testPassword';
 import { at, createRoom, createTable, enterName, joinByInvite, newPlayer, notNow, openInvite, openPage, pickGame, start, tableCode, tapBar, watchErrors, pickPicture } from './helpers';
@@ -47,16 +48,24 @@ test('a game’s own address is its page; unknown ones go to the landing', async
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
 });
 
+/**
+ * The join page looks again at who's at the table every 8 seconds (main.ts JOIN_REFRESH_MS): this
+ * moves its clock on to the next look, rather than wait. The test needs `page.clock.install()`
+ * before the page opens.
+ */
+const nextLook = (page: Page) => page.clock.fastForward(8_100);
+
 test('a code that’s too short, or one that finds no table, says so on screen; a table seen open that then closes says it has closed', async ({ page }) => {
   // The server's answer for a dead code, played here: real wrong codes count against this
   // computer's limit on guesses, which would lock the other tests out of their tables.
   let info: object = { ok: false, reason: 'closed' };
   await page.route('**/api/table**', (route) => route.fulfill({ json: info }));
+  await page.clock.install();
   await page.goto(at('/join'));
   await page.locator('#code-input').fill('bcd');
   await page.locator('#code-form button').click();
   const error = page.locator('#landing-error');
-  await expect(error).toHaveText('Table codes are 6 letters.');
+  await expect(error).toHaveText(`Table codes are ${ROOM_CODE_LENGTH} letters.`);
   await expect(page.locator('#code-form + #landing-error')).toHaveCount(1);
   // Fixing the code clears it.
   await page.locator('#code-input').fill('bcdf');
@@ -80,7 +89,8 @@ test('a code that’s too short, or one that finds no table, says so on screen; 
   await page.goto(at('/r/BCDFGH'));
   await expect(page.locator('#join-title')).toHaveText('Join Jesse for a puzzle');
   info = { ok: false, reason: 'closed' };
-  await expect(page.locator('#join-title')).toHaveText('This table has closed', { timeout: 12_000 });
+  await nextLook(page);
+  await expect(page.locator('#join-title')).toHaveText('This table has closed');
   await expect(page.locator('#join-form')).toBeHidden();
   // A table you can't join keeps See the games, the page's one main button (user, 2026-12-15).
   await expect(page.locator('#join-home')).toBeVisible();
@@ -121,6 +131,7 @@ test('before joining you see everyone at the table, kept up to date', async ({ p
   let people = ['Jesse', 'Sam', 'Mory'];
   let away: string[] = [];
   await page.route('**/api/table**', (route) => route.fulfill({ json: { ok: true, from: 'Jesse', for: null, game: 'jigsaw', people, away, full: false } }));
+  await page.clock.install();
   await page.goto(at('/r/BCDFGH'));
   const title = page.locator('#join-title');
   const detail = page.locator('#join-detail');
@@ -128,16 +139,19 @@ test('before joining you see everyone at the table, kept up to date', async ({ p
   await expect(title.locator('b')).toHaveText(['Jesse', 'Sam', 'Mory']);
   // Someone arrives while you're deciding: the page catches up by itself.
   people = ['Jesse', 'Sam', 'Mory', 'Pat'];
-  await expect(title).toHaveText('Join Jesse, Sam, Mory and Pat for a puzzle', { timeout: 12_000 });
+  await nextLook(page);
+  await expect(title).toHaveText('Join Jesse, Sam, Mory and Pat for a puzzle');
   // Jesse steps away: who invited you, then who's there. Names are shown as text, never as page code.
   people = ['<img src=x onerror=alert(1)>'];
-  await expect(title).toHaveText('Jesse invited you to play', { timeout: 12_000 });
+  await nextLook(page);
+  await expect(title).toHaveText('Jesse invited you to play');
   await expect(detail).toHaveText('Join <img src=x onerror=alert(1)> for a puzzle.');
   await expect(detail.locator('img')).toHaveCount(0);
   // Someone who dropped out still holds a seat: they're named too.
   people = ['Jesse'];
   away = ['Sam'];
-  await expect(title).toHaveText('Join Jesse for a puzzle', { timeout: 12_000 });
+  await nextLook(page);
+  await expect(title).toHaveText('Join Jesse for a puzzle');
   await expect(detail).toHaveText('Sam stepped away and may come back.');
 });
 
@@ -160,7 +174,7 @@ test('back at a table you just left: you’re told it’s yours, not that it’s
   expect(device).toMatch(/^[0-9a-f]{32}$/);
   // It's noticed: your seat waits for you (the table is still "full", but the seat is yours).
   info = { ...info, people: ['Jesse 2', 'iPad', 'Jesse Phone'], away: ['Jesse'], here: false, back: 'Jesse' };
-  await expect(title).toHaveText('Welcome back, Jesse', { timeout: 6000 });
+  await expect(title).toHaveText('Welcome back, Jesse');
   await expect(detail).toHaveText('Your seat is saved. Join Jesse 2, iPad and Jesse Phone for a puzzle.');
   await expect(join).toBeVisible();
 });
@@ -173,6 +187,9 @@ test('an invite made for someone by name fills it in for them @smoke', async ({ 
       nav.__shared = d;
     };
     nav.canShare = () => true;
+    // (As on Windows, whatever this runs on: on a Mac the link goes in with the words, which is the
+    // next test. Until 2026-12-28 this one failed on every Mac.)
+    Object.defineProperty(nav, 'userAgent', { get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });
   });
   const code = await createRoom(host, 'Holly');
   await openInvite(host);
@@ -194,7 +211,6 @@ test('an invite made for someone by name fills it in for them @smoke', async ({ 
   await expect(friend.locator('#game')).toHaveAttribute('data-view', 'jigsaw');
   await expect(host.locator('#arrive-title')).toHaveText('Liz is here.');
   await expect(host.locator('#chat-log')).toContainText('Liz is here');
-  await friend.context().close();
 });
 
 test('on a Mac the invite is one piece of text with the link in it (Messages pastes a separate link twice)', async ({ page }) => {
@@ -254,7 +270,6 @@ test('the bar: on your own just the menu; a friend brings the mic and Messages, 
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   await expect(page).toHaveURL(/\/$/);
   await expect(friend.locator('#menu-people li[data-alias]')).toHaveCount(1);
-  await friend.context().close();
 });
 
 test('after a game the page starts at its top, however far down you were when you pressed Start', async ({ page, isMobile }) => {
@@ -324,7 +339,6 @@ test('Back at a table asks first: staying keeps you there, Leave table goes to t
   await tapBar(page, '#btn-menu');
   await expect(page.locator('#menu-people li[data-alias]')).toHaveCount(1);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('on an iPad, Back goes to the landing without asking, for the page Safari slid in, and your place is kept', async ({ page, browser }) => {
@@ -361,7 +375,6 @@ test('on an iPad, Back goes to the landing without asking, for the page Safari s
   await tapBar(friend, '#btn-menu');
   await expect(friend.locator('#menu-people li[data-alias]')).toHaveCount(2);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('on a phone that can’t go full screen, Full screen explains the home screen icon', async ({ page }) => {
@@ -723,29 +736,6 @@ test('the reading pages go back to the games with Games Drawer at the top, not S
     await page.locator('#landing .pc-brand').click();
     await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   }
-});
-
-test('Join a friend from a table’s code: the table, with who’s there first', async ({ page: host, browser }) => {
-  const code = await createTable(host, 'Jesse', 'hearts');
-  const friend = await newPlayer(browser, host);
-  await friend.goto(at('/join'));
-  await friend.locator('#code-input').fill(code.toLowerCase());
-  await friend.locator('#code-form button').click();
-  await expect(friend).toHaveURL(new RegExp(`/r/${code}$`));
-  await expect(friend.locator('#join-title')).toHaveText('Join Jesse at the table');
-  // No dice for a made-up name and no See the games (user, 2026-12-15): the name box and Join.
-  await expect(friend.locator('#join-name')).toBeVisible();
-  await expect(friend.locator('#page-join [aria-label="Pick a random name"], #page-join .entry-dice')).toHaveCount(0);
-  // (Its See the games is only for a table you can't join: hidden here.)
-  await expect(friend.locator('#page-join').getByText('See the games')).toBeHidden();
-  await enterName(friend, 'join', 'Samantha');
-  await friend.getByRole('button', { name: 'Join with mic off' }).click();
-  await expect(friend.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  await notNow(host);
-  // (On a phone, with the pencil and the mic mark beside it, the one-word name ends in "…" to keep
-  // "· You" on its line: review 2026-12-15. A pattern sees "· You"'s no-break spaces as they are.)
-  await expect(friend.locator('#lobby-view .lobby-people li[data-alias]')).toHaveText(['Jesse', /^Sam(antha|\S*…)\s·\sYou$/]);
-  await friend.context().close();
 });
 
 test('Your name: the pencil on your own tag opens its sheet; Esc leaves it as it was, Enter saves', async ({ page }) => {

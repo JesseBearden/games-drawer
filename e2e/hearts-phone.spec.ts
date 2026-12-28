@@ -31,23 +31,22 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   // clear of the player across.
   await page.setViewportSize({ width: 711, height: 340 });
   await expect(stage).toHaveAttribute('data-design', 'small-sideways');
-  await page.waitForTimeout(300);
   await expectHandFits(page);
   await expectTagsApart(page);
-  // (A card still sliding in from the player across starts by their tag: only settled ones count.)
-  const onAcross = await page.evaluate(() => {
-    const across = document.querySelector('.ct-pos-2')!.getBoundingClientRect();
-    return Array.from(document.querySelectorAll('.ct-slot .card'))
-      .filter((card) => !card.getAnimations().length && !card.parentElement!.getAnimations().length)
-      .map((card) => card.getBoundingClientRect())
-      .filter((b) => b.left < across.right && across.left < b.right && b.top < across.bottom && across.top < b.bottom).length;
-  });
-  expect(onAcross).toBe(0);
+  // (A card still sliding in from the player across starts by their tag: only settled ones count,
+  // and there has to be one.)
+  const onAcross = () =>
+    page.evaluate(() => {
+      const across = document.querySelector('.ct-pos-2')!.getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('.ct-slot .card')).filter((card) => !card.getAnimations().length && !card.parentElement!.getAnimations().length);
+      if (!cards.length) return 'no card has settled';
+      return cards.map((card) => card.getBoundingClientRect()).filter((b) => b.left < across.right && across.left < b.right && b.top < across.bottom && across.top < b.bottom).length;
+    });
+  await expect.poll(onAcross).toBe(0);
 
   // And back upright.
   await page.setViewportSize({ width: 393, height: 711 });
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
-  await page.waitForTimeout(300);
   await expectHandFits(page);
 
   // A short window held upright keeps the bar (only short and wider than tall is on its side; user,
@@ -55,7 +54,12 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   // (on your own, the menu's; the mic's too once a friend has come).
   await page.setViewportSize({ width: 360, height: 500 });
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
-  await page.waitForTimeout(300);
+  // (The same design as before, so wait for its new size.)
+  const bottom = async () => {
+    const box = (await stage.boundingBox())!;
+    return box.y + box.height;
+  };
+  await expect.poll(bottom).toBeLessThanOrEqual(500.5);
   const below = async (top: string, over: string) => {
     const [a, b] = [(await page.locator(top).boundingBox())!, (await page.locator(over).boundingBox())!];
     return a.y - (b.y + b.height);
@@ -63,8 +67,6 @@ test('Hearts fits a phone held either way, and turning it keeps the hand centred
   for (const tab of ['#btn-mic', '#btn-menu']) {
     if (await page.locator(tab).isVisible()) await expect.poll(() => below('#hearts-view .ct-pos-2', tab)).toBeGreaterThanOrEqual(0);
   }
-  const box = (await stage.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(500.5);
   await expectHandFits(page);
   await expectTagsApart(page);
 });
@@ -117,7 +119,6 @@ test('on a phone held sideways the Scores sheet’s heading keeps to the room be
     expect(h.x + h.width).toBeLessThanOrEqual(tab.x - 6 + 0.5);
     await close.click();
   }
-  await friend.context().close();
 });
 
 test('on a small phone a long name on the Scores sheet stays Text and ends in "…", and the others keep their size', async ({ page }) => {
@@ -190,6 +191,8 @@ test('brought to a game picked for everyone, the page scrolls so your seats and 
   // Jesse plays Hearts with everyone: Samantha is brought there, the table and the strip in sight.
   await pickGame(jesse, 'hearts');
   await expect(view).toHaveAttribute('data-picked', '');
+  // (Looked at first: when it runs out, Hearts starts.)
+  await expect(sam.locator('.tb-status')).toHaveText(/^Jesse is ready\. Starting in \d+ seconds?\.$/);
   const inSight = async () => {
     const ring = (await view.locator('.tb-ring').boundingBox())!;
     const strip = (await sam.locator('.tb-go:visible').boundingBox())!;
@@ -197,6 +200,4 @@ test('brought to a game picked for everyone, the page scrolls so your seats and 
   };
   await expect.poll(inSight).toBe(true);
   expect(await top()).toBeGreaterThan(0);
-  await expect(sam.locator('.tb-status')).toHaveText(/^Jesse is ready\. Starting in \d+ seconds?\.$/);
-  await sam.context().close();
 });

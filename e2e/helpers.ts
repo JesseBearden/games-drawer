@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { gameInfo, hasSetup, type GameId } from '../packages/shared/src/games';
 import { puzzleImage } from '../packages/shared/src/puzzle';
+import { isSolVariant } from '../packages/shared/src/solChoices';
 import { expect } from './fixtures';
 export { newPlayer } from './fixtures';
 
@@ -75,10 +76,20 @@ export async function createTable(page: Page, name: string, game: GameId | null 
   return tableCode(page, name);
 }
 
+/**
+ * You're in this game, and it's on screen. #game says which game before the game's own code has
+ * come and drawn it, so a test that went by that alone could look at an empty screen (2026-12-28).
+ */
+export async function expectPlaying(page: Page, game: GameId) {
+  await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+  const view = game === 'tanks' ? 'tank' : isSolVariant(game) ? 'solitaire' : game;
+  await expect(page.locator(`#${view}-view`)).toBeVisible();
+}
+
 /** On a game's page on your own: Start <game> (Jigsaw: Start puzzle), and you're in it. */
 export async function start(page: Page, game: GameId) {
   await page.locator('.tb-go [data-act="start"]').click();
-  await expect(page.locator('#game')).toHaveAttribute('data-view', game);
+  await expectPlaying(page, game);
 }
 
 /**
@@ -97,16 +108,27 @@ export async function pickPicture(page: Page, id: string) {
 
 /**
  * Say you're ready, on a game's page with the game picked for everyone. (Whoever pressed Play is
- * ready already: then there's nothing to do.)
+ * ready already: then there's nothing to do.) The game can start at any moment, once everyone else
+ * is ready or the countdown's over, and the button goes with the page: so it looks again rather
+ * than wait for a button that isn't coming back (2026-12-28).
  */
 export async function ready(page: Page) {
-  const go = page.locator('.tb-go [data-act="ready"], .tb-go [data-act="unready"]').first();
   const playing = page.locator('#game:not([data-view="lobby"])');
-  // (Or the game has started already: everyone else was ready.)
-  await expect(go.or(playing)).toBeVisible();
-  if (await playing.isVisible()) return;
-  if ((await go.getAttribute('data-act')) === 'ready') await go.click();
-  await expect(page.locator('.tb-go [data-act="unready"]').or(page.locator(`#game:not([data-view="lobby"])`))).toBeVisible();
+  const said = page.locator('.tb-go [data-act="unready"]');
+  await expect(async () => {
+    if ((await playing.count()) || (await said.count())) return;
+    await page.locator('.tb-go [data-act="ready"]').click({ timeout: 1000 });
+    await expect(said.or(playing).first()).toBeAttached({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+/**
+ * Not ready again, after pickGame: the game stays picked, and with nobody else ready nothing
+ * counts down, so it can't start while the test looks around.
+ */
+export async function notReady(page: Page) {
+  await page.locator('.tb-go [data-act="unready"]').click();
+  await expect(page.locator('.tb-go [data-act="ready"]')).toBeVisible();
 }
 
 /**
@@ -167,8 +189,8 @@ export async function notNow(page: Page) {
 }
 
 /**
- * Menu, then Switch game. On your own it ends the game, and you're on its page; with friends it
- * takes only you out of a running game, to the landing (DESIGN.md, Switching games by vote).
+ * Menu, then Switch game: the landing. On your own it ends the game; with friends it takes only
+ * you out of a running one (DESIGN.md, Switching games by vote).
  */
 export async function toLobby(page: Page) {
   await tapBar(page, '#btn-menu');
@@ -236,19 +258,24 @@ export function overlaps(a: { x: number; y: number; width: number; height: numbe
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-/** No two of the things `selector` finds (that are showing) lie on each other: the card table's tags and Scores, say. */
+/**
+ * No two of the things `selector` finds (that are showing) lie on each other: the card table's tags
+ * and Scores, say. (There have to be two to compare, or it would pass with nothing on screen.)
+ */
 export async function expectApart(page: Page, selector: string) {
   const boxes = await page.locator(selector).evaluateAll((els) =>
     els
       .map((e) => ({ name: `${e.className} ${e.textContent!.trim().slice(0, 20)}`, box: e.getBoundingClientRect().toJSON() as DOMRect }))
       .filter((e) => e.box.width && e.box.height),
   );
+  expect(boxes.length, `showing: ${selector}`).toBeGreaterThan(1);
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].name} on ${boxes[j].name}`).toBe(false);
 }
 
 /**
  * Nothing `selector` finds lies on anything `others` finds (that are showing): a game's own pieces
- * clear of the line saying what's happening, say. Anything still sliding in is left out.
+ * clear of the line saying what's happening, say. Anything still sliding in is left out, but there
+ * has to be something of each.
  */
 export async function expectClearOf(page: Page, selector: string, others: string) {
   const boxes = (sel: string) =>
@@ -259,18 +286,21 @@ export async function expectClearOf(page: Page, selector: string, others: string
         .filter((e) => e.box.width && e.box.height),
     );
   const [a, b] = await Promise.all([boxes(selector), boxes(others)]);
+  expect(a.length, `showing: ${selector}`).toBeGreaterThan(0);
+  expect(b.length, `showing: ${others}`).toBeGreaterThan(0);
   for (const x of a) for (const y of b) expect(overlaps(x.box, y.box), `${x.name} on ${y.name}`).toBe(false);
 }
 
 /** The smallest words on the card table's stage, in px at the design's own size (DESIGN.md: never under Note, 15). */
 export async function smallestWords(page: Page, view: string) {
-  return page.locator(`${view} .ct-stage`).evaluate((el) =>
-    Math.min(
-      ...Array.from(el.querySelectorAll('*'))
-        .filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim()))
-        .map((e) => parseFloat(getComputedStyle(e).fontSize)),
-    ),
+  const sizes = await page.locator(`${view} .ct-stage`).evaluate((el) =>
+    Array.from(el.querySelectorAll('*'))
+      .filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim()))
+      .map((e) => parseFloat(getComputedStyle(e).fontSize)),
   );
+  // (The smallest of none is Infinity, bigger than any size asked for.)
+  expect(sizes.length, `words on ${view}`).toBeGreaterThan(0);
+  return Math.min(...sizes);
 }
 
 /** Every card (or Dominoes' tile: `piece`) in the hand is fully on screen, and the hand is centred under the table. */
@@ -278,19 +308,16 @@ export async function expectHandFits(page: Page, piece = '.card') {
   const { width } = page.viewportSize()!;
   // Cards slide into place, so wait for them to settle rather than measuring mid-slide.
   await expect
-    .poll(
-      async () => {
-        const boxes = await page.locator(`.ct-hand ${piece}`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
-        if (!boxes.length) return 'no cards';
-        const left = Math.min(...boxes.map((b) => b.left));
-        const right = Math.max(...boxes.map((b) => b.right));
-        const hand = (await page.locator('.ct-hand').boundingBox())!;
-        if (left < 0 || right > width) return `off screen: ${left}-${right} of ${width}`;
-        const offCentre = Math.abs((left + right) / 2 - (hand.x + hand.width / 2));
-        return offCentre < 4 ? 'ok' : `off centre by ${offCentre}`;
-      },
-      { timeout: 5000 },
-    )
+    .poll(async () => {
+      const boxes = await page.locator(`.ct-hand ${piece}`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+      if (!boxes.length) return 'no cards';
+      const left = Math.min(...boxes.map((b) => b.left));
+      const right = Math.max(...boxes.map((b) => b.right));
+      const hand = (await page.locator('.ct-hand').boundingBox())!;
+      if (left < 0 || right > width) return `off screen: ${left}-${right} of ${width}`;
+      const offCentre = Math.abs((left + right) / 2 - (hand.x + hand.width / 2));
+      return offCentre < 4 ? 'ok' : `off centre by ${offCentre}`;
+    })
     .toBe('ok');
 }
 
@@ -312,5 +339,6 @@ export async function expectBarFits(page: Page, view: string) {
         return { text: c.textContent!.trim(), fits: !words.width || (words.left >= cell.left - 0.5 && words.right <= cell.right + 0.5 && words.top >= cell.top - 0.5 && words.bottom <= cell.bottom + 0.5) };
       }),
   );
+  expect(cells.length, `cells in the bar of ${view}`).toBeGreaterThan(0);
   for (const c of cells) expect(c.fits, `"${c.text}" runs out of its cell`).toBe(true);
 }

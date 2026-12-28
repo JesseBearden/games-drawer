@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createRoom, expectApart, expectBarFits, expectHandFits, overlaps, playIfMyTurn, watchErrors } from './helpers';
+import { createRoom, expectApart, expectBarFits, expectHandFits, overlaps, playIfMyTurn, smallestWords, watchErrors } from './helpers';
 
 test('Spades in a private room: bid, then play your cards', async ({ page }) => {
   const errors = watchErrors(page);
@@ -36,17 +36,6 @@ test('Spades in a private room: bid, then play your cards', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
-/** Every word on the table is Note (15 px) or bigger at the design's own size. */
-async function smallestWords(page: Page) {
-  return page.locator('#spades-view .ct-stage').evaluate((el) =>
-    Math.min(
-      ...Array.from(el.querySelectorAll('*'))
-        .filter((e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim()))
-        .map((e) => parseFloat(getComputedStyle(e).fontSize)),
-    ),
-  );
-}
-
 /** The tags, the bar (Us, Them and Scores) and the line: none lies on another. */
 const expectPiecesApart = async (page: Page) => {
   await expectApart(page, '#spades-view :is(.ct-seat, .ct-bar, .ct-status)');
@@ -58,9 +47,10 @@ const expectPiecesApart = async (page: Page) => {
  * the shade) and of the tabs in the top corners, and its bids at least 44 px square.
  */
 async function expectBidSheetFits(page: Page) {
-  await expect(page.locator('#spades-view .sp-bid')).toBeVisible();
-  // (It eases in.)
-  await page.waitForTimeout(300);
+  const bidSheet = page.locator('#spades-view .sp-bid');
+  await expect(bidSheet).toBeVisible();
+  // (It eases in, starting lower.)
+  await bidSheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
   const { sheet, cards, tabs, bid, view, handOver } = await page.evaluate(() => {
     const box = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
     const hand = document.querySelector('#spades-view .ct-hand')!;
@@ -85,15 +75,25 @@ async function expectBidSheetFits(page: Page) {
   expect(Math.min(bid.width, bid.height)).toBeGreaterThanOrEqual(44);
 }
 
-/** The bar never lies under a card played (only settled cards count: one sliding in starts by its player's tag). */
+/**
+ * The bar never lies under a card played. Only settled cards count (one sliding in starts by its
+ * player's tag), and there has to be one: a trick just taken leaves none, and if it's yours nobody
+ * leads the next but you. So it plays on until there is (2026-12-28).
+ */
 async function expectBarClearOfTrick(page: Page) {
-  const { bar, cards } = await page.evaluate(() => ({
-    bar: document.querySelector('#spades-view .ct-bar')!.getBoundingClientRect().toJSON() as DOMRect,
-    cards: Array.from(document.querySelectorAll('#spades-view .ct-slot .card'))
-      .filter((card) => !card.getAnimations().length && !card.parentElement!.getAnimations().length)
-      .map((e) => e.getBoundingClientRect().toJSON() as DOMRect),
-  }));
-  for (const card of cards) expect(overlaps(bar, card), 'a card played on the bar').toBe(false);
+  const trick = () =>
+    page.evaluate(() => {
+      const box = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
+      const settled = Array.from(document.querySelectorAll('#spades-view .ct-slot .card')).filter((card) => !card.getAnimations().length && !card.parentElement!.getAnimations().length);
+      return { bar: box(document.querySelector('#spades-view .ct-bar')!), cards: settled.map(box) };
+    });
+  let seen = await trick();
+  await expect(async () => {
+    if (!seen.cards.length) await playIfMyTurn(page);
+    seen = await trick();
+    expect(seen.cards.length, 'cards in the middle').toBeGreaterThan(0);
+  }).toPass({ timeout: 30_000, intervals: [200] });
+  for (const card of seen.cards) expect(overlaps(seen.bar, card), 'a card played on the bar').toBe(false);
 }
 
 test('Spades fits a phone held either way: the bids and the bar clear of the tags and the trick', async ({ page, isMobile }) => {
@@ -107,7 +107,7 @@ test('Spades fits a phone held either way: the bids and the bar clear of the tag
   // each keep their own room. No tag says "Bidding…" (the sunflower band shows whose turn it is).
   await expectBidSheetFits(page);
   await expectPiecesApart(page);
-  expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#spades-view')).toBeGreaterThanOrEqual(15);
   await expect(page.locator('#spades-view .ct-seat', { hasText: 'Bidding' })).toHaveCount(0);
   // Sideways, still bidding: the sheet starts under the tabs, with the mic tab and Messages there
   // too, as with a friend at the table (the widest the corners get).
@@ -122,28 +122,21 @@ test('Spades fits a phone held either way: the bids and the bar clear of the tag
   await expectBidSheetFits(page);
   await expectPiecesApart(page);
   await expectHandFits(page);
-  expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#spades-view')).toBeGreaterThanOrEqual(15);
 
   // Back upright: bid, and play until there are cards in the middle.
   await page.setViewportSize({ width: 393, height: 711 });
   await expect(stage).toHaveAttribute('data-design', 'small-upright');
   await bids.locator('[data-bid="3"]').click();
   await expect(page.locator('#spades-view .ct-us')).toContainText('won', { timeout: 30_000 });
-  const deadline = Date.now() + 30_000;
-  while (!(await page.locator('#spades-view .ct-slot .card').count()) && Date.now() < deadline) {
-    if (!(await playIfMyTurn(page))) await page.waitForTimeout(200);
-  }
-  await expect(page.locator('#spades-view .ct-slot .card').first()).toBeVisible();
-  await page.waitForTimeout(400);
-  await expectPiecesApart(page);
   await expectBarClearOfTrick(page);
+  await expectPiecesApart(page);
   await expectHandFits(page);
-  expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#spades-view')).toBeGreaterThanOrEqual(15);
 
   // And sideways while playing.
   await page.setViewportSize({ width: 711, height: 340 });
   await expect(stage).toHaveAttribute('data-design', 'small-sideways');
-  await page.waitForTimeout(400);
   await expectPiecesApart(page);
   await expectBarClearOfTrick(page);
   await expectHandFits(page);
@@ -154,16 +147,13 @@ test('Spades is a fixed design scaled to the window, with no words under Note', 
   test.skip(!!process.env.E2E_BASE_URL, 'local only');
   await page.setViewportSize({ width: 900, height: 640 });
   await createRoom(page, 'Wendy Woodworth', 'spades');
-  // (Messages open beside the table would take some of its room.)
-  const collapse = page.locator('#chat-collapse');
-  if (await collapse.isVisible()) await collapse.click();
   const stage = page.locator('#spades-view .ct-stage');
   await expect(stage).toHaveAttribute('data-design', 'large-sideways');
-  // 700 × 500, as big as fits the 900 × 592 under the bar.
-  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(592 / 500, 3);
+  // Drawn bigger than its own 700 × 500, to fill the room. (By how much: cardTable.test.ts.)
+  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1);
   const bids = page.locator('#spades-view .ct-bids');
   await expect(bids).toBeVisible();
-  expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#spades-view')).toBeGreaterThanOrEqual(15);
   await expectBidSheetFits(page);
   await expectPiecesApart(page);
   // A long name shows whole in your tag here, beside the bar: with room kept for "Bid 13 · 13
@@ -181,7 +171,7 @@ test('Spades is a fixed design scaled to the window, with no words under Note', 
   await page.setViewportSize({ width: 900, height: 640 });
   await bids.locator('[data-bid="3"]').click();
   await expect(page.locator('#spades-view .ct-us')).toContainText('won', { timeout: 30_000 });
-  expect(await smallestWords(page)).toBeGreaterThanOrEqual(15);
+  expect(await smallestWords(page, '#spades-view')).toBeGreaterThanOrEqual(15);
   await expectPiecesApart(page);
   // A window too narrow for the large design at full size gets the upright phone's, bigger.
   await page.setViewportSize({ width: 600, height: 640 });

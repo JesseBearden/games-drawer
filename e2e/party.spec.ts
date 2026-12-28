@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, notNow, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar, pickPicture } from './helpers';
+import { createTable, joinByInvite, newPlayer, notNow, notReady, passThree, pickGame, playIfMyTurn, ready, sendChat, toLobby, watchErrors, tapBar, pickPicture } from './helpers';
 
 test('past four at a table only Jigsaw can be picked; a four-person pick is let go', async ({ page: host, browser }) => {
   const code = await createTable(host, 'Hana', 'mahjong');
@@ -13,6 +13,9 @@ test('past four at a table only Jigsaw can be picked; a four-person pick is let 
   await join('Bo');
   await notNow(host);
   await pickGame(host, 'mahjong');
+  // (Not ready, or the countdown runs out while the others are still arriving, and Mahjong starts:
+  // it did on a slow machine, 2026-12-28. Someone arriving doesn't start the countdown again.)
+  await notReady(host);
   for (const name of ['Cy', 'Di', 'Ed']) await join(name);
   // Five here: Mahjong is let go, and it and the other four-person games are locked. Bo, on
   // Mahjong's page, stays there (only ‹ takes you back), and its strip says why there's no button.
@@ -35,6 +38,7 @@ test('past four at a table only Jigsaw can be picked; a four-person pick is let 
   await expect(bo.locator('.tb-go [data-act="play"]')).toHaveText('Play Jigsaw with everyone');
   // It takes all five to Jigsaw's page, picked for everyone, its puzzle marked.
   await bo.locator('.tb-go [data-act="play"]').click();
+  await notReady(bo); // (so it doesn't start while all five are looked at)
   for (const p of [host, ...others]) await expect(p.locator('#lobby-view')).toHaveAttribute('data-picked', '');
   await expect(others[3].locator('#lobby-view .gs-title')).toHaveText('Jigsaw');
   await expect(others[3].locator('#lobby-view .pz-image.picked')).toHaveCount(1);
@@ -143,7 +147,6 @@ test('friends meet at a table, chat, play Hearts and switch games @smoke', async
 
   expect(errors).toEqual([]);
   expect(friendErrors).toEqual([]);
-  await friend.context().close();
 });
 
 test('who’s here is tags all one size, the + too: two to a row in the page’s column (four on a wide landing)', async ({ page: host, browser, isMobile }) => {
@@ -176,7 +179,14 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
     );
   const here = '#lobby-view .lobby-people';
   await expect(host.locator(`${here} > li`)).toHaveCount(4);
-  // (Names are fitted a frame after they're drawn.)
+  // Names are fitted again a frame after their list changes width, and when the site's font arrives
+  // (fitName.ts): tags measured before that aren't the ones you see (2026-12-28).
+  const fitDone = () =>
+    host.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    });
+  await fitDone();
   await expect.poll(async () => (await boxes(here)).find((b) => b.name === 'Maximilian Ross')?.size).toBe(isMobile ? '15px' : '16px');
   const tags = await boxes(here);
   expect(new Set(tags.map((t) => t.w)).size).toBe(1);
@@ -221,6 +231,7 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   await expect(host.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
   if (isMobile) await expect.poll(async () => fit(await boxes(here))).toEqual(fit(tags));
   else await expect.poll(async () => (await boxes(here)).filter((t, _, all) => t.y === all[0].y).length).toBe(2);
+  await fitDone();
   const drawn = await boxes(here);
   expect(new Set(drawn.map((t) => t.w)).size).toBe(1);
   const before = await measured();
@@ -270,7 +281,6 @@ test('who’s here is tags all one size, the + too: two to a row in the page’s
   expect(spread(menu.map((t) => t.w))).toBeLessThanOrEqual(1);
   expect(spread(menu.map((t) => t.h))).toBeLessThanOrEqual(1);
   expect(menu.filter((t) => t.y === menu[0].y)).toHaveLength(2);
-  for (const p of others) await p.context().close();
 });
 
 test('a game’s page is yours alone while you look; Play … with everyone brings the table there, and ‹ takes only you back', async ({ page: host, browser }) => {
@@ -321,10 +331,9 @@ test('a game’s page is yours alone while you look; Play … with everyone brin
   await expect(friend.locator('#lobby-view')).toHaveAttribute('data-picked', '');
   await expect(friend.locator('.gs-title')).toHaveText('Spades');
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
-test('ready, then ‹: the landing and another game’s page say Hearts is coming, with Back to Hearts and no Not ready', async ({ page: host, browser }, info) => {
+test('ready, then ‹: the landing and another game’s page say Hearts is coming, with Back to Hearts and no Not ready', async ({ page: host, browser }) => {
   // (Review 2026-12-15: Hearts opened over Spades' page unsaid. Not ready is only on Hearts' own
   // page: user, 2026-12-15.)
   const code = await createTable(host, 'Hana', 'hearts');
@@ -344,7 +353,6 @@ test('ready, then ‹: the landing and another game’s page say Hearts is comin
   await expect(strip.locator('[data-act="to-pick"]')).toHaveText('Back to Hearts');
   await expect(strip.locator('[data-act="play"]')).toHaveText('Play Spades with everyone');
   await expect(strip.locator('[data-act="unready"]')).toHaveCount(0);
-  await host.screenshot({ path: info.outputPath('spades-while-ready.png') });
   // Finn, on Spades' page too, isn't ready: the line says who is.
   await friend.locator('#btn-back').click();
   await friend.locator('.lobby-games [data-game="spades"]').click();
@@ -358,7 +366,6 @@ test('ready, then ‹: the landing and another game’s page say Hearts is comin
   // (A screen reader hears it once, not a line a second.)
   await expect(friend.locator('#lobby-said')).toHaveText('Hana isn’t ready.');
   await expect(host.locator('#game')).toHaveAttribute('data-view', 'lobby');
-  await friend.context().close();
 });
 
 test('another game picked before the start moves the table there: ready starts over, seats stay', async ({ page: host, browser }) => {
@@ -388,7 +395,6 @@ test('another game picked before the start moves the table there: ready starts o
   await expect(host.locator('#lobby-view .tb-seats')).toContainText('Hana and a computer partner play against Finn and a computer partner.');
   await ready(host);
   for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'spades');
-  await friend.context().close();
 });
 
 test('Jigsaw with friends: Play picks the puzzle and starts the countdown; anyone can change it; I’m ready starts it sooner', async ({ page: ann, browser }) => {
@@ -451,7 +457,6 @@ test('Jigsaw with friends: Play picks the puzzle and starts the countdown; anyon
   await expect(bo.getByText('Back to Jigsaw')).toHaveCount(0);
   await expect(annPage).toHaveAttribute('data-page', 'game');
   expect(errors).toEqual([]);
-  await bo.context().close();
 });
 
 test('Play Tanks starts Tanks for everyone at once', async ({ page: host, browser }) => {
@@ -462,7 +467,6 @@ test('Play Tanks starts Tanks for everyone at once', async ({ page: host, browse
   await pickGame(friend, 'tanks');
   await expect(host.locator('#game')).toHaveAttribute('data-view', 'tanks');
   await expect(host.locator('#chat-log')).toContainText('Finn started Tanks.');
-  await friend.context().close();
 });
 
 test('Play starts the countdown, and it runs out into the game, everyone in their seats', async ({ page: host, browser }) => {
@@ -475,11 +479,10 @@ test('Play starts the countdown, and it runs out into the game, everyone in thei
   await expect(friend.locator('.tb-status')).toHaveText(/^Hana is ready\. Starting in \d+ seconds?\.$/);
   // Finn never says he's ready: when the countdown runs out the game starts, with both in their
   // seats, across from each other.
-  for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts', { timeout: 20_000 });
+  for (const p of [host, friend]) await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts', { timeout: 40_000 });
   await expect(host.locator('.ct-hand .card')).toHaveCount(13);
   await expect(host.locator('#hearts-view .ct-pos-2')).toContainText('Finn');
   await expect(host.locator('#chat-log')).toContainText('Hearts is starting.');
-  await friend.context().close();
 });
 
 test('a choice for the whole table starts the countdown again; Not ready stops it', async ({ page: host, browser }) => {
@@ -489,10 +492,11 @@ test('a choice for the whole table starts the countdown again; Not ready stops i
   await notNow(host);
   await pickGame(host, 'dominoes');
   const status = friend.locator('.tb-status');
-  // (The server checks it once a second, never early: with 3 seconds showing, at least 2 are left.)
-  await expect(status).toHaveText(/Starting in [23] seconds\.$/, { timeout: 15_000 });
+  // (It's 20 seconds here, playwright.config.ts. Well under way, with time left for the tap to get
+  // there on a slow machine; then it's back near the top.)
+  await expect(status).toHaveText(/Starting in [5-9] seconds\.$/, { timeout: 30_000 });
   await friend.locator('[data-players="3"]').click();
-  await expect(status).toHaveText(/^Hana is ready\. Starting in ([4-9]|\d\d) seconds\.$/);
+  await expect(status).toHaveText(/^Hana is ready\. Starting in (1\d|20) seconds\.$/);
   await expect(host.locator('.tb-go [data-act="unready"]')).toBeVisible();
 
   // Not ready, with nobody else ready: the countdown stops, and Dominoes stays picked.
@@ -500,10 +504,9 @@ test('a choice for the whole table starts the countdown again; Not ready stops i
   await expect(host.locator('.tb-go [data-act="ready"]')).toBeVisible();
   await expect(status).toHaveCount(0);
   await expect(friend.locator('#lobby-view')).toHaveAttribute('data-picked', '');
-  await friend.context().close();
 });
 
-test('asking to swap seats: Asking to swap on their seat, a sheet for them, Swap seats or Stay here', async ({ page: jesse, browser }) => {
+test('asking to swap seats: Asking to swap on their seat, a sheet for them, taken back or Stay here', async ({ page: jesse, browser }) => {
   const errors = watchErrors(jesse);
   const code = await createTable(jesse, 'Jesse', 'hearts');
   const penny = await newPlayer(browser, jesse);
@@ -531,16 +534,31 @@ test('asking to swap seats: Asking to swap on their seat, a sheet for them, Swap
   await expect(sheet).toBeHidden();
   await expect(pennySeat).not.toContainText('Asking to swap');
 
-  // Asked again (the same person only 15 seconds after the last ask: room.ts SWAP_REASK_MS,
-  // review 2026-12-15), Stay here: Jesse hears she'd rather stay put.
-  await jesse.waitForTimeout(15_100);
-  await pennySeat.click();
-  await expect(sheet).toBeVisible();
-  await penny.locator('#swap-no').click();
-  await expect(sheet).toBeHidden();
-  await expect(jesse.locator('#toasts')).toContainText('Penny would rather stay put.');
-  await expect(pennySeat).not.toContainText('Asking to swap');
+  // Penny asks him the same, and Jesse says Stay here: she hears he'd rather stay put. (Her ask, not
+  // his again: the same person can be asked again only after 15 seconds, room.ts SWAP_REASK_MS,
+  // review 2026-12-15; swap.test.ts has that wait.)
+  const jesseSeat = penny.locator('.tb-seat.s-far');
+  await expect(jesseSeat.locator('.pc-nm')).toHaveText('Jesse');
+  await jesseSeat.click();
+  await expect(jesseSeat.locator('small')).toHaveText('Asking to swap');
+  await expect(jesse.locator('#swap')).toBeVisible();
+  await jesse.locator('#swap-no').click();
+  // (The note first: it's only up for a few seconds.)
+  await expect(penny.locator('#toasts')).toContainText('Jesse would rather stay put.');
+  await expect(jesse.locator('#swap')).toBeHidden();
+  await expect(jesseSeat).not.toContainText('Asking to swap');
+  // Nobody moved.
+  await expect(jesse.locator('.tb-seat.s-far .pc-nm')).toHaveText('Penny');
+  expect(errors).toEqual([]);
+});
 
+test('Swap seats: the two change places, each gets a note, and Messages says so', async ({ page: jesse, browser }) => {
+  const errors = watchErrors(jesse);
+  const code = await createTable(jesse, 'Jesse', 'hearts');
+  const penny = await newPlayer(browser, jesse);
+  await joinByInvite(penny, code, 'Penny');
+  await notNow(jesse);
+  await penny.locator('.lobby-games [data-game="hearts"]').click();
   // Penny moves to a side seat and asks Jesse: across from his seat now is the computer.
   await penny.locator('.tb-seat.is-open').first().click();
   const jesseSeat = penny.locator('.tb-seat', { has: penny.locator('.pc-nm', { hasText: /^Jesse$/ }) });
@@ -551,14 +569,16 @@ test('asking to swap seats: Asking to swap on their seat, a sheet for them, Swap
   await expect(jesse.locator('#swap-title')).toHaveText('Penny wants to swap seats');
   await expect(jesse.locator('#swap-text')).toHaveText('You’d sit where Penny is now, across from the computer.');
   await jesse.locator('#swap-yes').click();
+  // Each gets a note (review 2026-12-15: the seats just changed). Looked at first: it's only up for
+  // a few seconds.
+  await Promise.all([
+    expect(jesse.locator('#toasts')).toContainText('You and Penny swapped seats.'),
+    expect(penny.locator('#toasts')).toContainText('You and Jesse swapped seats.'),
+  ]);
   await expect(jesse.locator('#swap')).toBeHidden();
   // They've swapped: each sees their own seat where the other's was, and Messages says so.
   await expect(jesse.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', pennyWas!);
   await expect(penny.locator('.tb-seat.is-mine')).toHaveAttribute('data-seat', '0');
-  // Each gets a note too (review 2026-12-15: the seats just changed).
-  await expect(jesse.locator('#toasts')).toContainText('You and Penny swapped seats.');
-  await expect(penny.locator('#toasts')).toContainText('You and Jesse swapped seats.');
   for (const p of [jesse, penny]) await expect(p.locator('#chat-log')).toContainText('Penny and Jesse swapped seats.');
   expect(errors).toEqual([]);
-  await penny.context().close();
 });

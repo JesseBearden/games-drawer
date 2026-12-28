@@ -153,7 +153,6 @@ test('with Messages open beside the page on a 1280 laptop, it’s one column aga
   await expect(lobby).toHaveClass(/\bis-wide\b/);
   expect(await firstRow(host, '#lobby-view .lobby-games > .pc-choice')).toBe(4);
   expect(errors).toEqual([]);
-  await sam.context().close();
 });
 
 test('a phone is as it was: one column, three across, the first picture', async ({ page, isMobile }) => {

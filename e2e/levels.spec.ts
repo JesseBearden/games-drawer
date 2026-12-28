@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { LEVEL_GAMES } from '../packages/shared/src/levels';
 import { expect, test } from './fixtures';
-import { createTable, joinByInvite, newPlayer, notNow, openChat, openPage, pickGame, ready, start, watchErrors } from './helpers';
+import { createTable, joinByInvite, newPlayer, notNow, notReady, openChat, openPage, pickGame, ready, start, watchErrors } from './helpers';
 
 const levels = (page: Page) => page.locator('#lobby-view').getByRole('radiogroup', { name: 'Computer players' });
 const picked = (page: Page) => levels(page).locator('[aria-checked="true"]');
@@ -42,6 +42,7 @@ test('with a friend: either of you can change it, Messages says who did, and itâ
   await notNow(host);
   await levels(host).getByRole('radio', { name: 'Hard' }).click();
   await pickGame(host, 'spades');
+  await notReady(host); // (so the countdown can't start Spades while they choose)
   await expect(picked(friend)).toHaveText('Hard');
   await levels(friend).getByRole('radio', { name: 'Easy' }).click();
   await expect(picked(host)).toHaveText('Easy');

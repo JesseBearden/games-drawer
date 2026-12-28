@@ -54,8 +54,10 @@ test('Back in a game on your own asks first: Keep playing is the same deal, Leav
   const errors = watchErrors(page);
   await page.goto(at('/solitaire'));
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
-  await page.locator('#solitaire-view .sol-card[data-pile="stock"]').click();
   const shown = () => page.locator('#solitaire-view .sol-card:not(.sol-down)').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.k).sort());
+  await expect.poll(async () => (await shown()).length).toBe(7);
+  const dealt = await shown();
+  await page.locator('#solitaire-view .sol-card[data-pile="stock"]').click();
   await expect.poll(async () => (await shown()).length).toBe(10);
   const mine = await shown();
   await page.goBack();
@@ -78,8 +80,9 @@ test('Back in a game on your own asks first: Keep playing is the same deal, Leav
   await page.locator('#leave-go').click();
   await page.locator('.tb-go [data-act="start"]').click();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
+  // (Another deal, not this one from the start.)
   await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
-  expect(await shown()).not.toEqual(mine);
+  expect(await shown()).not.toEqual(dealt);
   expect(errors).toEqual([]);
 });
 
@@ -120,7 +123,6 @@ test('a friend at the table: tap their name to watch their game, and Back to my 
   await friend.getByRole('button', { name: 'Back to my game' }).click();
   await expect(friend.locator('#solitaire-view .sol-who .sol-nm')).toHaveText(host);
   await expect(friend.locator('#solitaire-view .sol-card[data-pile]').first()).toBeVisible();
-  await friend.context().close();
 });
 
 test('friends play different solitaire games at one table: going to another moves only you, and each can watch the other', async ({ page, browser }) => {
@@ -158,8 +160,6 @@ test('friends play different solitaire games at one table: going to another move
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'pyramid');
   expect(await faceUp(page)).toEqual(mine);
   await expect(page.locator('#vote')).toBeHidden();
-  // (The choices are your own, so nothing about them is said.)
-  for (const p of [page, friend]) await expect(p.locator('#chat-log')).not.toContainText(/chose|suits/);
 
   // Each watches the other, as the game that one's playing.
   await tag.click();
@@ -167,6 +167,9 @@ test('friends play different solitaire games at one table: going to another move
   await expect(page.locator('#solitaire-view')).toHaveAttribute('data-variant', 'spider');
   await expect.poll(() => faceUp(page)).toEqual(await faceUp(friend));
   await expect(page.locator('#solitaire-view .sol-slot-col')).toHaveCount(10);
+  // (The choices are your own, so nothing about them is said. The table has told both of what came
+  // after by now, so it would have said so.)
+  for (const p of [page, friend]) await expect(p.locator('#chat-log')).not.toContainText(/chose|suits/);
   await friend.locator('#solitaire-view .sol-who').click();
   await expect(friend.locator('#solitaire-view')).toHaveAttribute('data-variant', 'pyramid');
   await expect.poll(() => faceUp(friend)).toEqual(mine);
@@ -208,7 +211,6 @@ test('friends play different solitaire games at one table: going to another move
   await page.locator('#vote-okay').click();
   for (const p of [page, friend]) await expect(p.locator('#lobby-view .tb-go')).toContainText('Hearts');
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('the last card home: the cards hop, then You won! with Deal again; a win isn’t kept', async ({ page }) => {
@@ -438,15 +440,23 @@ test('Hint: where it points shakes its head with its outline', async ({ page }) 
   } }));
   await page.locator('#solitaire-view .sol-hint').click();
   await expect(bands(page).to).toHaveCount(1);
+  // What's been told to shake since the last tap. (Not from the animation starting: it's only on for
+  // 0.4 s, and a slow machine that drew one frame in that time never started it: 2026-12-28.)
   await page.evaluate(() => {
-    const w = window as unknown as { shook: string[] };
-    w.shook = [];
-    document.addEventListener('animationstart', (e) => e.animationName === 'sol-nope' && w.shook.push((e.target as HTMLElement).dataset.k ?? 'outline'));
+    const w = window as unknown as { shook: Set<string> };
+    w.shook = new Set();
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (!r.oldValue?.includes('sol-nope') && getComputedStyle(el).animationName === 'sol-nope') w.shook.add(el.dataset.k ?? 'outline');
+      }
+    }).observe(document.querySelector('#solitaire-view')!, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
   });
-  const shook = () => page.evaluate(() => (window as unknown as { shook: string[] }).shook.splice(0).sort());
+  const shook = () => page.evaluate(() => [...(window as unknown as { shook: Set<string> }).shook].sort());
   await cardIn(page)('6H0').click();
   await expect.poll(shook).toEqual(['6H0', 'outline']);
   // Another card shakes on its own.
+  await page.evaluate(() => (window as unknown as { shook: Set<string> }).shook.clear());
   await cardIn(page)('2S0').click();
   await expect.poll(shook).toEqual(['2S0']);
 });
@@ -599,7 +609,8 @@ test('FreeCell: a run that goes across plays out a card at a time, through the f
   // The 7 and the 8 into free cells, the 9 across, then the 8 and the 7 back onto it.
   await expect.poll(piles).toEqual({ '9H0': ['t0', 't1'], '8S0': ['t0', 'c1', 't1'], '7H0': ['t0', 'c0', 't1'] });
   await expect(page.locator('#solitaire-view .sol-card[data-pile^="c"]')).toHaveCount(0);
-  // And they end up on the 10, in order.
+  // And they end up on the 10, in order (once the last has slid there: its pile changes as it sets off).
+  await settled(page);
   const tops = await Promise.all(['TS0', '9H0', '8S0', '7H0'].map(async (k) => (await card(k).boundingBox())!.y));
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
   expect(errors).toEqual([]);
@@ -729,7 +740,8 @@ test('no service: play, take back, deal again and start another game, with nothi
   await expect(overlay).toBeHidden();
   await pile(page).click();
   await expect(page.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
-  // Deal again, three times over, each with its own card back.
+  // Deal again, three times over, each with its own card back. (Not straight after the last: two
+  // taps within 0.6 s are one, DEAL_GAP_MS.)
   for (let i = 0; i < 3; i++) {
     const was = await faceUp(page);
     await page.locator('#btn-menu').click();
@@ -782,5 +794,4 @@ test('no service: a win still has its cheer and its sheet, and goes in Messages 
   await expect(page.locator('#solitaire-view .sol-lost')).toBeHidden({ timeout: 30_000 });
   await tapBar(friend, '#btn-chat');
   await expect(friend.locator('#chat')).toContainText('Robin won Solitaire!');
-  await friend.context().close();
 });

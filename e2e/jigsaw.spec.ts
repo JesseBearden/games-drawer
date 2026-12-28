@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, newPlayer, test } from './fixtures';
-import { createTable, joinByInvite, notNow, openPage, ready, start, watchErrors, tapBar, pickPicture } from './helpers';
+import { createTable, joinByInvite, notNow, notReady, openPage, ready, start, watchErrors, tapBar, pickPicture } from './helpers';
 import sharp from 'sharp';
 import { PUZZLE_IMAGES, cutPuzzle, findPictures, pieceRoom, tableBounds } from '../packages/shared/src/puzzle';
 
@@ -74,14 +74,32 @@ async function heldUnder(page: Page, x: number, y: number, maxX: number, r = 6) 
   );
 }
 
+interface Puzzle {
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  seed: number;
+  pieces: { x: number; y: number; g: number }[];
+}
 interface Seen {
-  state: { width: number; height: number; cols: number; rows: number; seed: number; pieces: { x: number; y: number; g: number }[] } | null;
+  state: Puzzle | null;
+  /** Every piece picked up on this page, in order. */
+  grabs: number[];
+  /** Where it said each piece was let go. */
+  drops: { x: number; y: number }[];
 }
 
-/** Follow the puzzle as the server sends it (call before joining a room). */
+/** Follow the puzzle as the server sends it, and what this page does to it (call before joining a room). */
 function watchPuzzle(page: Page): Seen {
-  const seen: Seen = { state: null };
-  page.on('websocket', (ws) =>
+  const seen: Seen = { state: null, grabs: [], drops: [] };
+  page.on('websocket', (ws) => {
+    ws.on('framesent', (f) => {
+      if (typeof f.payload !== 'string' || !f.payload.includes('"pz-')) return;
+      const { m } = JSON.parse(f.payload);
+      if (m?.t === 'pz-grab') seen.grabs.push(m.piece);
+      if (m?.t === 'pz-drop') seen.drops.push({ x: m.x, y: m.y });
+    });
     ws.on('framereceived', (f) => {
       if (typeof f.payload !== 'string' || !f.payload.includes('"pz-')) return;
       const frame = JSON.parse(f.payload);
@@ -90,16 +108,45 @@ function watchPuzzle(page: Page): Seen {
         if (msg.m.t === 'pz-state') seen.state = msg.m.state;
         if (msg.m.t === 'pz-moved' && seen.state) for (const [i, x, y, g] of msg.m.pieces) Object.assign(seen.state.pieces[i], { x, y, g });
       }
-    }),
-  );
+    });
+  });
   return seen;
 }
 
+/**
+ * Let go at (x, y), piece i stays just there: it's well clear of its own place in the frame, and of
+ * lining up with any piece it joins (but those in `skip`, which it's meant to). Pieces are dealt at
+ * random, and the server snaps one onto a neighbor within 0.22 of a piece, so a piece moved
+ * anywhere is now and then pulled aside: in 351 of 20,000 deals for the magnifier's test (2026-12-28).
+ */
+function landsClear(s: Puzzle, i: number, x: number, y: number, skip: number[] = []) {
+  const pw = s.width / s.cols;
+  const ph = s.height / s.rows;
+  const off = (tx: number, ty: number) => Math.max(Math.abs(x - tx), Math.abs(y - ty)) > 0.35 * Math.min(pw, ph);
+  const col = i % s.cols;
+  const row = Math.floor(i / s.cols);
+  if (!off(col * pw, row * ph)) return false;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dc, dr]) => {
+    const [c, r] = [col + dc, row + dr];
+    if (c < 0 || r < 0 || c >= s.cols || r >= s.rows) return true;
+    const j = r * s.cols + c;
+    return skip.includes(j) || off(s.pieces[j].x - dc * pw, s.pieces[j].y - dr * ph);
+  });
+}
+
+/**
+ * What the page has been told so far is on screen. The table is drawn once a frame, so its pixels,
+ * data-cam and the magnifier can be a frame behind (a long one, on a slow machine).
+ */
+const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+/** Where the view is: the board point at the canvas's top-left corner, and the zoom. */
+const camera = async (page: Page) => (await page.locator('#jigsaw-view .pz-canvas').getAttribute('data-cam'))!.split(',').map(Number);
+
 /** Page coordinates of a board point, from where the view is right now. */
 async function onScreen(page: Page, bx: number, by: number) {
-  const canvas = page.locator('#jigsaw-view .pz-canvas');
-  const [cx, cy, s] = (await canvas.getAttribute('data-cam'))!.split(',').map(Number);
-  const box = (await canvas.boundingBox())!;
+  const [cx, cy, s] = await camera(page);
+  const box = (await page.locator('#jigsaw-view .pz-canvas').boundingBox())!;
   return { x: box.x + (bx - cx) * s, y: box.y + (by - cy) * s };
 }
 
@@ -158,16 +205,19 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
   await expect(fview.locator('.pz-play')).toBeVisible();
   await expect(fview.locator('.pz-loading')).toBeHidden();
 
-  // Put piece 1 next to piece 0: they snap together, and the puzzle is 1 join in 53 done.
+  // Put a piece next to the one it goes beside: they snap together, and the puzzle is 1 join in 53
+  // done. (Two that no third one joins there, or it would be 2; and not the corner piece, below.)
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
   const st = seen.state!;
   const pw = st.width / st.cols;
   const ph = st.height / st.rows;
-  const [p0, p1] = st.pieces;
-  await drag(page, await onScreen(page, p1.x + pw / 2, p1.y + ph / 2), await onScreen(page, p0.x + pw * 1.55, p0.y + ph * 0.45));
+  const a = st.pieces.findIndex((p, i) => i % st.cols < st.cols - 1 && i + 1 !== st.cols - 1 && landsClear(st, i, p.x, p.y, [i + 1]) && landsClear(st, i + 1, p.x + pw, p.y, [i]));
+  expect(a).toBeGreaterThanOrEqual(0);
+  const [left, right] = [{ ...st.pieces[a] }, { ...st.pieces[a + 1] }];
+  await drag(page, await onScreen(page, right.x + pw / 2, right.y + ph / 2), await onScreen(page, left.x + pw * 1.55, left.y + ph * 0.45));
   await expect(view.locator('.pz-pct')).toHaveText('4%');
   await expect(fview.locator('.pz-pct')).toHaveText('4%');
-  expect(st.pieces[1].g).toBe(st.pieces[0].g);
+  expect(st.pieces[a + 1].g).toBe(st.pieces[a].g);
 
   // Drag the top-right corner piece into the middle of the frame (far from where it belongs,
   // so it stays there): it moves for both of us.
@@ -236,7 +286,6 @@ test('Jigsaw in a private room: build it together, put it away and pick it up ag
   await expect(page.locator('#lobby-view .pz-saves')).toHaveCount(0);
 
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('a 6-piece puzzle for little kids: big pieces, any picture', async ({ page }, info) => {
@@ -333,7 +382,7 @@ test('finding a picture: the search, Show more pictures and All pictures; the pi
   await expect(box).toHaveAttribute('placeholder', 'Search, like dogs, animals, flowers, paintings');
   await expect(view.locator('.pz-hint')).toBeVisible();
   await box.fill('pony');
-  await expect.poll(async () => (await ids(page)).sort()).toEqual(['bluegrass-horses', 'carousel', 'ranch-horses']);
+  await expect.poll(async () => (await ids(page)).sort()).toEqual(findPictures('pony').map((p) => p.id).sort());
   await expect(view.locator('.pz-upload, .pz-surprise')).toHaveCount(0);
   await expect(view.locator('.pz-hint')).toBeHidden();
   await expect(more).toHaveCount(0);
@@ -403,6 +452,7 @@ test('finding a picture: the search, Show more pictures and All pictures; the pi
   await joinByInvite(friend, code, 'Penny');
   await notNow(page);
   await page.locator('.tb-go [data-act="play"]').click();
+  await notReady(page);
   const theirs = friend.locator('#lobby-view');
   await expect(theirs).toHaveAttribute('data-picked', '');
   await expect(theirs.locator('.pz-image.picked')).toHaveAttribute('data-image', last.id);
@@ -415,7 +465,6 @@ test('finding a picture: the search, Show more pictures and All pictures; the pi
   await expect(view.locator('.pz-image.picked')).toHaveAttribute('data-image', next.id);
   await expect.poll(async () => (await ids(page))[0]).toBe(next.id);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('the page scrolls behind the strip, showing round its corners and below it, and clear of it at its end (user, 2026-12-28)', async ({ page, isMobile }) => {
@@ -470,26 +519,33 @@ test('holding a piece at the edge of the screen scrolls the table', async ({ pag
   await expect(view.locator('[data-pz="loupe"]')).toBeVisible({ visible: info.project.name === 'phone' });
   const canvas = view.locator('.pz-canvas');
   const box = (await canvas.boundingBox())!;
-  // Zoom in on a piece on the left side of the table (pieces are scattered at random, so aim at
-  // one: zooming keeps what's under the pointer there).
-  const middleBand = (p: { x: number; y: number }) => p.y > 120 && p.y < box.height - 140 && p.x > 80 && p.x < box.width - 120;
-  const aim = (await pieceSpots(page)).filter((p) => middleBand(p) && p.x < box.width * 0.45);
-  const target = aim[Math.floor(aim.length / 2)];
-  expect(target).toBeTruthy();
-  await page.mouse.move(box.x + target.x, box.y + target.y);
-  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -500);
-  await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(5);
-  const camX = async () => Number((await canvas.getAttribute('data-cam'))!.split(',')[0]);
-  // The piece spot nearest where we aimed.
-  const near = (p: { x: number; y: number }) => Math.hypot(p.x - target.x, p.y - target.y);
-  const from = (await pieceSpots(page)).filter(middleBand).sort((a, b) => near(a) - near(b))[0];
-  expect(from).toBeTruthy();
+  // Zoom in on a piece on the left side of the table, the one nearest halfway up. Pieces are
+  // scattered at random, and while the whole table fits on the screen it stays in the middle, not
+  // under the pointer: so follow the piece as it moves. (Zooming in on where it was, 1 deal in 40 on
+  // a computer ended on the empty frame, with no piece in sight: 2026-12-28.)
+  const st = seen.state!;
+  const middleOf = (i: number) => onScreen(page, st.pieces[i].x + st.width / st.cols / 2, st.pieces[i].y + st.height / st.rows / 2);
+  const spots = await Promise.all(st.pieces.map(async (_, i) => ({ i, ...(await middleOf(i)) })));
+  const halfway = (p: { y: number }) => Math.abs(p.y - box.y - box.height / 2);
+  const piece = spots.filter((p) => p.x > box.x + 80 && p.x < box.x + box.width * 0.45).sort((a, b) => halfway(a) - halfway(b))[0].i;
+  const [, , whole] = await camera(page);
+  for (let i = 0; i < 5; i++) {
+    const { x, y } = await middleOf(piece);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -500);
+    await drawn(page);
+  }
+  // (It has to be drawn zoomed in before the piece is picked up: zooming in moves the view right by itself.)
+  await expect.poll(async () => (await camera(page))[2]).toBeGreaterThan(whole * 2);
+  await drawn(page);
+  const camX = async () => (await camera(page))[0];
+  const from = await middleOf(piece);
   const before = await camX();
   // Carry it to the right edge and hold it there.
   const edgeX = box.x + box.width - 4;
-  await page.mouse.move(box.x + from.x, box.y + from.y);
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + from.x + ((edgeX - box.x - from.x) * i) / 8, box.y + from.y);
+  for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + ((edgeX - from.x) * i) / 8, from.y);
   // The table scrolls right...
   await expect.poll(camX).toBeGreaterThan(before + 100);
   // ...and the piece is still in hand under the pointer. Looked at straight away, while there's
@@ -497,19 +553,21 @@ test('holding a piece at the edge of the screen scrolls the table', async ({ pag
   // pointer out over the margin (no piece leaves the table), and a slow machine holding on longer
   // got there first (CI, 2026-12-12). (Polled, and within a few pixels: the exact pixel can fall in
   // the gap beside one of the piece's knobs.)
-  const { maxX } = tableBounds(seen.state!.width, seen.state!.height, seen.state!.cols, seen.state!.rows);
-  await expect.poll(() => heldUnder(page, edgeX - box.x, from.y, maxX), { timeout: 3000 }).toBe(true);
+  const { maxX } = tableBounds(st.width, st.height, st.cols, st.rows);
+  await expect.poll(() => heldUnder(page, edgeX - box.x, from.y - box.y, maxX), { timeout: 3000 }).toBe(true);
+  expect(seen.grabs).toEqual([piece]);
   // A mouse doesn't hide what it drags: no magnifier.
   await expect(view.locator('.pz-loupe')).not.toHaveClass(/\bon\b/);
   await page.mouse.up();
-  // Letting go stops the scrolling (give the last frame a moment to draw first).
-  await page.waitForTimeout(200);
+  // Letting go stops the scrolling.
+  await drawn(page);
   const stopped = await camX();
   await page.waitForTimeout(400);
   expect(await camX()).toBe(stopped);
 });
 
 test('looking around stops at the edge of the table', async ({ page }) => {
+  const seen = watchPuzzle(page);
   await puzzleTable(page, 'Pan', 'dog', 50);
   const view = page.locator('#jigsaw-view');
   await expect.poll(async () => (await pieceSpots(page)).length).toBeGreaterThan(50);
@@ -522,11 +580,20 @@ test('looking around stops at the edge of the table', async ({ page }) => {
       return c.getContext('2d')!.getImageData(Math.round(p.x * k), Math.round(p.y * k), 1, 1).data[3];
     }, { x, y });
 
-  // Zoomed all the way out, the whole table stays in the middle: nothing to drag around.
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Zoomed all the way out, the whole table stays in the middle: nothing to drag around (from the
+  // middle of the frame, which is empty).
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 600);
+  await drawn(page);
+  const whole = await camera(page);
+  await drag(page, middle, { x: middle.x + 120, y: middle.y + 90 });
+  await drawn(page);
+  (await camera(page)).forEach((v, i) => expect(v).toBeCloseTo(whole[i], 3));
   // Zoom in, then try to drag far past each corner of the table.
+  await page.mouse.move(middle.x, middle.y);
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -500);
+  await expect.poll(async () => (await camera(page))[2]).toBeGreaterThan(whole[2] * 2);
   const toolsTop = (await view.locator('.pz-tools').boundingBox())!.y - box.y;
   const corners = [
     { dx: 1, dy: 1, check: { x: 40, y: 90 } },
@@ -534,14 +601,16 @@ test('looking around stops at the edge of the table', async ({ page }) => {
     { dx: -1, dy: -1, check: { x: box.width - 40, y: toolsTop - 20 } },
   ];
   for (const { dx, dy, check } of corners) {
-    // Start the drag on bare table, not a piece.
+    // Start the drag on bare table, not a piece (or the soft edge of one: so no piece within 6 px).
+    await drawn(page);
     const start = await canvas.evaluate((c: HTMLCanvasElement) => {
       const g = c.getContext('2d')!;
       const k = c.width / c.clientWidth;
+      const r = Math.round(6 * k);
       for (let y = 120; y < c.clientHeight - 120; y += 9) {
         for (let x = 60; x < c.clientWidth - 60; x += 9) {
-          const a = g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data[3];
-          if (a > 0 && a < 255) return { x, y };
+          const { data } = g.getImageData(Math.round(x * k) - r, Math.round(y * k) - r, 2 * r + 1, 2 * r + 1);
+          if (data.every((a, i) => i % 4 !== 3 || (a > 0 && a < 255))) return { x, y };
         }
       }
       return null;
@@ -554,6 +623,8 @@ test('looking around stops at the edge of the table', async ({ page }) => {
     await expect.poll(() => alphaAt(check.x, check.y)).toBeGreaterThan(0);
     await expect.poll(() => alphaAt(box.width / 2, box.height / 2)).toBeGreaterThan(0);
   }
+  // (It was the table that moved, every time.)
+  expect(seen.grabs).toEqual([]);
 });
 
 test('a finger dragging a piece gets a magnifier above it, and the piece stays under the finger', async ({ page }, info) => {
@@ -565,18 +636,20 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   const st = seen.state!;
   const pw = st.width / st.cols;
   const ph = st.height / st.rows;
-  const scale = Number((await view.locator('.pz-canvas').getAttribute('data-cam'))!.split(',')[2]);
+  const [, , scale] = await camera(page);
   // Pieces are scattered at random: use ones with no other piece close by, so nothing covers
-  // the middle we grab, and nothing snaps on (a group gets no magnifier).
+  // the middle we grab, and that stay where they're let go: 40 pixels sideways, towards the middle
+  // of the table (away from its edge).
+  const aside = (i: number) => (seen.state!.pieces[i].x > st.width / 2 ? -1 : 1);
   const alone = (i: number) => {
     const ps = seen.state!.pieces;
     return ps.every((q, j) => j === i || Math.hypot(q.x - ps[i].x, q.y - ps[i].y) > 1.3 * pw);
   };
   const byY = st.pieces
     .map((p, i) => ({ y: p.y, i }))
-    .filter(({ i }) => alone(i))
+    .filter(({ i }) => alone(i) && landsClear(st, i, st.pieces[i].x + (aside(i) * 40) / scale, st.pieces[i].y))
     .sort((a, b) => a.y - b.y);
-  expect(byY.length).toBeGreaterThan(4);
+  expect(byY.length).toBeGreaterThan(2);
   const middle = byY[Math.floor(byY.length / 2)].i;
   const loupe = view.locator('.pz-loupe');
   const screen = (await view.locator('.pz-canvas').boundingBox())!;
@@ -591,29 +664,34 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   const tapped = { ...st.pieces[middle] };
   const tapAt = await onScreen(page, tapped.x + pw / 2, tapped.y + ph / 2);
   await touch('touchStart', tapAt.x, tapAt.y);
+  await drawn(page);
   await expect(loupe).not.toHaveClass(/\bon\b/);
   await touch('touchEnd', tapAt.x, tapAt.y);
-  await expect.poll(() => seen.state!.pieces[middle].y, { timeout: 3000 }).toBeCloseTo(tapped.y, 0);
+  await expect.poll(() => seen.drops.length).toBe(1);
+  expect(seen.grabs).toEqual([middle]);
+  expect(seen.drops[0].x).toBeCloseTo(tapped.x, 3);
+  expect(seen.drops[0].y).toBeCloseTo(tapped.y, 3);
 
-  // Drag a piece from the middle of the table 40 pixels sideways (towards the middle, away from
-  // the table's edge).
+  // Drag a piece from the middle of the table.
   let start = { ...st.pieces[middle] };
   let at = await onScreen(page, start.x + pw / 2, start.y + ph / 2);
-  let dir = start.x > st.width / 2 ? -1 : 1;
+  let dir = aside(middle);
   let to = { x: at.x + dir * 40, y: at.y };
   await touch('touchStart', at.x, at.y);
   for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + dir * i * 8, at.y);
-  // The magnifier shows up straight above the finger...
+  // The magnifier shows up straight above the finger... (It comes with the first moves and is drawn
+  // again for each, so look until it's where the last one left it.)
   await expect(loupe).toHaveClass(/\bon\b/);
-  await page.waitForTimeout(200);
-  let lb = (await loupe.boundingBox())!;
-  expect(lb.x + lb.width / 2).toBeCloseTo(aboveX(to.x, lb.width / 2), 0);
-  expect(lb.y + lb.height).toBeLessThan(to.y - 30);
-  // ...centred on the piece in hand, bigger than on the table...
-  const [bx, by, zoom] = (await loupe.getAttribute('data-at'))!.split(',').map(Number);
-  expect(zoom).toBeGreaterThan(scale * 1.2);
-  expect(bx).toBeCloseTo(start.x + (dir * 40) / scale + pw / 2, -1);
-  expect(by).toBeCloseTo(start.y + ph / 2, -1);
+  await expect(async () => {
+    const lb = (await loupe.boundingBox())!;
+    expect(lb.x + lb.width / 2).toBeCloseTo(aboveX(to.x, lb.width / 2), 0);
+    expect(lb.y + lb.height).toBeLessThan(to.y - 30);
+    // ...centered on the piece in hand, bigger than on the table...
+    const [bx, by, zoom] = (await loupe.getAttribute('data-at'))!.split(',').map(Number);
+    expect(zoom).toBeGreaterThan(scale * 1.2);
+    expect(bx).toBeCloseTo(start.x + (dir * 40) / scale + pw / 2, -1);
+    expect(by).toBeCloseTo(start.y + ph / 2, -1);
+  }).toPass({ timeout: 15_000 });
   // ...and it's drawn (a picture has lots of colours; an empty table has a handful).
   const colours = await loupe.evaluate((c: HTMLCanvasElement) => {
     const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
@@ -631,22 +709,22 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
 
   // The piece nearest the top of the screen: the magnifier still sits straight above the finger
   // (sliding off the top of the screen if it has to), and the table doesn't move.
-  const canvas = view.locator('.pz-canvas');
-  const cam = async () => (await canvas.getAttribute('data-cam'))!.split(',').map(Number);
   const top = byY[0].i;
   start = { ...seen.state!.pieces[top] };
   at = await onScreen(page, start.x + pw / 2, start.y + ph / 2);
-  dir = start.x > st.width / 2 ? -1 : 1;
+  dir = aside(top);
   to = { x: at.x + dir * 40, y: at.y };
-  const before = await cam();
+  const before = await camera(page);
   await touch('touchStart', at.x, at.y);
   for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + dir * i * 8, at.y);
   await expect(loupe).toHaveClass(/\bon\b/);
-  await page.waitForTimeout(600);
-  lb = (await loupe.boundingBox())!;
-  expect(lb.x + lb.width / 2).toBeCloseTo(aboveX(to.x, lb.width / 2), 0);
-  expect(lb.y + lb.height).toBeCloseTo(to.y - 46, 0);
-  (await cam()).forEach((v, i) => expect(v).toBeCloseTo(before[i], 3));
+  await expect(async () => {
+    const lb = (await loupe.boundingBox())!;
+    expect(lb.x + lb.width / 2).toBeCloseTo(aboveX(to.x, lb.width / 2), 0);
+    expect(lb.y + lb.height).toBeCloseTo(to.y - 46, 0);
+  }).toPass({ timeout: 15_000 });
+  await drawn(page);
+  (await camera(page)).forEach((v, i) => expect(v).toBeCloseTo(before[i], 3));
   await page.screenshot({ path: info.outputPath('magnifier-top.png') });
   await touch('touchEnd', to.x, to.y);
   await expect(loupe).not.toHaveClass(/\bon\b/);
@@ -663,7 +741,7 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   at = await onScreen(page, start.x + pw / 2, start.y + ph / 2);
   await touch('touchStart', at.x, at.y);
   for (let i = 1; i <= 5; i++) await touch('touchMove', at.x - i * 8, at.y);
-  await page.waitForTimeout(200);
+  await drawn(page);
   await expect(loupe).not.toHaveClass(/\bon\b/);
   await touch('touchEnd', at.x - 40, at.y);
   // (Wait for the server to place it: usually 40 pixels left, unless that's where it belongs.)
@@ -675,7 +753,7 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   // moved, which may have landed on others. Asking for two with nothing close by at all, as the
   // magnifier's pieces are, sometimes found none: review 2026-12-15.)
   const spot = { x: screen.x + screen.width * 0.4, y: screen.y + screen.height * 0.6 };
-  const [cx0, cy0] = await cam();
+  const [cx0, cy0] = await camera(page);
   const spotOnTable = { x: cx0 + (spot.x - screen.x) / scale, y: cy0 + (spot.y - screen.y) / scale };
   const ps = seen.state!.pieces;
   const moved = [ps[middle], ps[top]];
@@ -684,7 +762,13 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
     i !== top &&
     moved.every((q) => Math.hypot(q.x - ps[i].x, q.y - ps[i].y) > 1.3 * pw) &&
     Math.hypot(ps[i].x + pw / 2 - spotOnTable.x, ps[i].y + ph / 2 - spotOnTable.y) > 2.5 * pw;
-  const a = ps.findIndex((_, i) => i % st.cols < st.cols - 1 && clear(i) && clear(i + 1));
+  // (And nothing else joins them, where they're put or where they're dragged after: 40 pixels right.)
+  const settles = (i: number) =>
+    [0, 40 / scale].every((d) => {
+      const [x, y] = [spotOnTable.x - pw / 2 + d, spotOnTable.y - ph / 2];
+      return landsClear(seen.state!, i, x, y, [i + 1]) && landsClear(seen.state!, i + 1, x + pw, y, [i]);
+    });
+  const a = ps.findIndex((_, i) => i % st.cols < st.cols - 1 && clear(i) && clear(i + 1) && settles(i));
   expect(a).toBeGreaterThanOrEqual(0);
   const pa = { ...ps[a] };
   await drag(page, await onScreen(page, pa.x + pw / 2, pa.y + ph / 2), spot);
@@ -699,7 +783,7 @@ test('a finger dragging a piece gets a magnifier above it, and the piece stays u
   at = await onScreen(page, pair.x + pw / 2, pair.y + ph / 2);
   await touch('touchStart', at.x, at.y);
   for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + i * 8, at.y);
-  await page.waitForTimeout(250);
+  await drawn(page);
   await expect(loupe).not.toHaveClass(/\bon\b/);
   await touch('touchEnd', at.x + 40, at.y);
   await expect.poll(() => seen.state!.pieces[a].x).toBeCloseTo(pair.x + 40 / scale, -1);
@@ -715,7 +799,7 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   const pw = st.width / st.cols;
   const ph = st.height / st.rows;
   const canvas = view.locator('.pz-canvas');
-  const scale = Number((await canvas.getAttribute('data-cam'))!.split(',')[2]);
+  const [, , scale] = await camera(page);
   // At Fit on a phone a piece is much smaller than a fingertip.
   expect(Math.min(pw, ph) * scale).toBeLessThan(30);
   const screen = (await canvas.boundingBox())!;
@@ -727,7 +811,6 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
     await touch('touchStart', x, y);
     for (let i = 1; i <= 5; i++) await touch('touchMove', x, y + i * 6);
     await touch('touchEnd', x, y + 30);
-    await page.waitForTimeout(400);
   };
   // The deal leaves no piece sure to have room round it, so lay one (with the mouse) in the
   // middle of the empty frame: the top-left corner, far from where it goes.
@@ -756,6 +839,7 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   const row = [0.2, 0.15, 0.1, 0.8, 0.85, 0.9].map((f) => f * ph).reduce((best, y) => (clearance(best) >= 5 / scale ? best : clearance(y) > clearance(best) ? y : best));
   /** Where piece i's drawn edge is, going right from inside its top-right corner, along that row. */
   const rightEdge = async (i: number) => {
+    await drawn(page);
     const from = await onScreen(page, seen.state!.pieces[i].x + 0.8 * pw, seen.state!.pieces[i].y + row);
     expect(await solidAt(from.x, from.y)).toBe(true);
     let x = from.x;
@@ -764,11 +848,12 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   };
   const home = { ...ps[a] };
 
-  // 20 pixels off: too far. The piece stays put.
+  // 20 pixels off: too far. The piece stays put (it isn't picked up at all: checked with the next,
+  // as nothing comes to say so).
+  let grabs = seen.grabs.length;
   let edge = await rightEdge(a);
   expect(await solidNear(edge.x + 20, edge.y, 9)).toBe(false);
   await slide(edge.x + 20, edge.y);
-  expect(seen.state!.pieces[a]).toMatchObject({ x: home.x, y: home.y });
 
   // 5 pixels off (not touching it at all): it's picked up and moves with the finger.
   edge = await rightEdge(a);
@@ -776,6 +861,7 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   await slide(edge.x + 5, edge.y);
   await expect.poll(() => seen.state!.pieces[a].y).toBeCloseTo(home.y + 30 / scale, -1);
   expect(seen.state!.pieces[a].x).toBeCloseTo(home.x, -1);
+  expect(seen.grabs.slice(grabs), 'only the nearer touch picked it up').toEqual([a]);
   await page.screenshot({ path: info.outputPath('near-miss.png') });
 
   // Put it back (with the mouse), and lay another piece 6 pixels to its right: the bottom-right
@@ -794,7 +880,15 @@ test('on a phone, a touch just off a piece picks it up; a wider miss, or one bet
   while (!(await solidAt(other, edge.y)) && other < edge.x + 20) other += 1;
   expect(other - edge.x, 'the gap between them').toBeLessThan(10);
   await page.screenshot({ path: info.outputPath('near-miss-between.png') });
+  grabs = seen.grabs.length;
   await slide((edge.x + other) / 2, edge.y);
+  // (Then a tap on one of them, which does pick it up and lets it go where it was: once that's been
+  // said, it's the only one that was picked up.)
+  const onA = await onScreen(page, atA.x + pw / 2, atA.y + ph / 2);
+  await touch('touchStart', onA.x, onA.y);
+  await touch('touchEnd', onA.x, onA.y);
+  await expect.poll(() => Math.hypot(seen.drops.at(-1)!.x - atA.x, seen.drops.at(-1)!.y - atA.y)).toBeLessThan(0.01);
+  expect(seen.grabs.slice(grabs)).toEqual([a]);
   expect(seen.state!.pieces[a]).toMatchObject({ x: atA.x, y: atA.y });
   expect(seen.state!.pieces[b]).toMatchObject({ x: atB.x, y: atB.y });
 });
@@ -897,7 +991,6 @@ test('your own photo: checked, shared with the table, puzzled together, never sa
   expect(asked).toContain('aren’t saved');
   await expect(view.locator('.pz-saves')).toHaveCount(0);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('Surprise me: a tile after Your photo, picked when the page opens; the puzzle starts with a gallery picture that has the pieces', async ({ page }) => {

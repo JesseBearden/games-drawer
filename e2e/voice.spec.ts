@@ -43,7 +43,6 @@ test('a friend joins with their mic on, you turn yours on when they arrive, and 
   await expect(peer.locator('.pc-mic')).toHaveAttribute('aria-label', 'Mic muted');
   await tapBar(friend, '#btn-mic');
   await expect(peer.locator('.pc-mic.is-on')).toBeVisible();
-  await friend.context().close();
 });
 
 test('the menu has a slider for each person you can hear, under Game sounds: all the way left is off', async ({ page: host, browser }) => {
@@ -138,7 +137,6 @@ test('the menu has a slider for each person you can hear, under Game sounds: all
   await host.locator('#menu-mic [data-v="leave"]').click();
   await expect(voices).toHaveCount(0);
   await expect(gameSounds).toBeVisible();
-  for (const p of [vic, wes]) await p.context().close();
 });
 
 test('"with mic on" turns the mic on, and the bar mutes and unmutes it', async ({ page: host, browser }) => {
@@ -164,7 +162,6 @@ test('"with mic on" turns the mic on, and the bar mutes and unmutes it', async (
   await expect(btn).toHaveText('Turn on mic');
   await expect(btn).toHaveClass(/pc-btn-alert/);
   await expect(btn).toHaveClass(/is-struck/);
-  await page.context().close();
 });
 
 test('on your own, turning your mic on brings its tab, and it stays when you turn the mic off', async ({ page }) => {
@@ -240,7 +237,6 @@ test('"with mic off" leaves it off, with an easy way to turn it on', async ({ pa
   await expect(page.locator('.lobby-view .pc-alert')).toHaveCount(0);
   await btn.click();
   await expect(btn).toHaveText('Mute mic');
-  await page.context().close();
 });
 
 test('a reload comes back muted if you were muted, and off if you turned the mic off', async ({ page: host, browser }) => {
@@ -249,8 +245,8 @@ test('a reload comes back muted if you were muted, and off if you turned the mic
   await expect(btn).toHaveText('Mute mic');
   await btn.click();
   await expect(btn).toHaveText('Unmute mic');
-  await page.reload();
-  await expect(page.locator('#game')).toBeVisible();
+  // (Not waiting for every picture: the note is only up for a few seconds.)
+  await page.reload({ waitUntil: 'commit' });
   await expect(page.locator('.toasts')).toContainText('muted');
   await expect(btn).toHaveText('Unmute mic');
   await tapBar(page, '#btn-menu');
@@ -259,7 +255,6 @@ test('a reload comes back muted if you were muted, and off if you turned the mic
   await page.reload();
   await expect(page.locator('#game')).toBeVisible();
   await expect(btn).toHaveText('Turn on mic');
-  await page.context().close();
 });
 
 test('a microphone the browser blocks explains how to allow it', async ({ page: host, browser }) => {
@@ -290,7 +285,6 @@ test('a microphone the browser blocks explains how to allow it', async ({ page: 
   await page.locator('#mic-help-retry').click();
   await expect(help).toBeHidden();
   await expect(btn).toHaveText('Mute mic');
-  await page.context().close();
 });
 
 test('the first no to Turn on mic says the mic is blocked at once, with Show me how', async ({ page: host, browser }) => {
@@ -310,7 +304,6 @@ test('the first no to Turn on mic says the mic is blocked at once, with Show me 
   await expect(help.locator('[data-for="computer"]')).toBeVisible();
   await expect(page.locator('#mic-help-reload')).toBeVisible();
   await expect(page.locator('#mic-help-how')).toBeHidden();
-  await page.context().close();
 });
 
 test('a mic question closed without an answer: the mic button asks again', async ({ page: host, browser }) => {
@@ -325,7 +318,6 @@ test('a mic question closed without an answer: the mic button asks again', async
   await btn.click();
   await expect(btn).toHaveText('Mute mic');
   await expect(page.locator('#mic-help')).toBeHidden();
-  await page.context().close();
 });
 
 test('the mic help shows this browser’s steps, and Reload the page comes back asking, with the mic on', async ({ page: host, browser }) => {
@@ -344,5 +336,4 @@ test('the mic help shows this browser’s steps, and Reload the page comes back 
   await page.locator('#mic-help-reload').click();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'lobby');
   await expect(btn).toHaveText('Mute mic');
-  await page.context().close();
 });

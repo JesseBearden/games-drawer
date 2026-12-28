@@ -6,19 +6,16 @@ import { at, createRoom, createTable, joinByInvite, newPlayer, notNow, passThree
 test.skip(({ isMobile }) => isMobile, 'one screen size is enough');
 test.skip(() => !!process.env.E2E_BASE_URL, 'local only');
 
-/** What this page sends and gets over its WebSocket, batches opened up. */
-function watchWire(page: Page) {
+/** What this page sends over its WebSocket. */
+function watchSent(page: Page) {
   const sent: string[] = [];
-  const got: string[] = [];
-  page.on('websocket', (ws) => {
-    const kind = (m: { t: string; m?: { t: string } }) => (m.t === 'g' ? m.m!.t : m.t);
-    ws.on('framesent', (f) => sent.push(kind(JSON.parse(String(f.payload)))));
-    ws.on('framereceived', (f) => {
-      const m = JSON.parse(String(f.payload));
-      for (const one of m.t === 'batch' ? m.msgs : [m]) got.push(kind(one));
-    });
-  });
-  return { sent, got };
+  page.on('websocket', (ws) =>
+    ws.on('framesent', (f) => {
+      const m = JSON.parse(String(f.payload)) as { t: string; m?: { t: string } };
+      sent.push(m.t === 'g' ? m.m!.t : m.t);
+    }),
+  );
+  return sent;
 }
 
 /** On Jigsaw's page on your own: the dog in 50 pieces, and Start puzzle. */
@@ -34,7 +31,7 @@ async function startPuzzle(page: Page) {
 
 test('puzzling alone sends no pointers; with company, pointers move without redrawing the table', async ({ page, browser }) => {
   const errors = watchErrors(page);
-  const wire = watchWire(page);
+  const sent = watchSent(page);
   const code = await createTable(page, 'Ida', 'jigsaw');
   await startPuzzle(page);
   const box = (await page.locator('.pz-canvas').boundingBox())!;
@@ -42,13 +39,13 @@ test('puzzling alone sends no pointers; with company, pointers move without redr
   await page.mouse.move(middle.x - 80, middle.y);
   await page.mouse.move(middle.x + 80, middle.y, { steps: 20 });
   await page.waitForTimeout(400);
-  expect(wire.sent).not.toContain('pz-cursor');
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent).not.toContain('pz-cursor');
 
   const friend = await newPlayer(browser, page);
   await joinByInvite(friend, code, 'Ned');
   await notNow(page);
   await expect(friend.locator('.pz-loading')).toBeHidden();
-  await page.waitForTimeout(800); // (settled: joining redraws)
   await page.evaluate(() => {
     const w = window as unknown as { draws: number };
     w.draws = 0;
@@ -59,13 +56,22 @@ test('puzzling alone sends no pointers; with company, pointers move without redr
       clear(...a);
     };
   });
+  // (Someone joining redraws the table: wait until that's over.)
+  const draws = () => page.evaluate(() => (window as unknown as { draws: number }).draws);
+  let drawn = -1;
+  const since = async () => {
+    const before = drawn;
+    drawn = await draws();
+    return drawn - before;
+  };
+  await expect.poll(since, { intervals: [500] }).toBe(0);
   await friend.mouse.move(middle.x - 60, middle.y);
   for (let i = 0; i < 10; i++) {
     await friend.mouse.move(middle.x - 60 + i * 12, middle.y + 5);
     await friend.waitForTimeout(70);
   }
   await expect(page.locator('.pz-cursor')).toContainText('Ned');
-  expect(await page.evaluate(() => (window as unknown as { draws: number }).draws)).toBe(0);
+  expect(await since()).toBe(0);
 
   // It ends up exactly where theirs stopped (the last move always goes out).
   await expect
@@ -75,7 +81,6 @@ test('puzzling alone sends no pointers; with company, pointers move without redr
     })
     .toBeLessThan(12);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('the puzzle’s cloth still follows a zoom, though its position no longer restyles the whole page', async ({ page }) => {
@@ -176,10 +181,9 @@ test('the table changes around a button you’re about to tap, without replacing
   await joinByInvite(fourth, code, 'Bo');
   await expect(page.locator('#lobby-view .tb-seat[data-alias]')).toHaveCount(4);
   expect(await button.evaluate(same)).toBe(true);
-  for (const p of [friend, third, fourth]) await p.context().close();
 });
 
-test('the first page leaves the chat filter and the games’ own pictures for later', async ({ page, isMobile }) => {
+test('the first page leaves the chat filter and the games’ own pictures for later', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await page.goto(at('/'));
@@ -189,10 +193,7 @@ test('the first page leaves the chat filter and the games’ own pictures for la
   // shown (loading="lazy"; review 2026-12-15: they fetched a copy nobody saw). A computer with
   // room has the wide landing (user, 2026-12-14) and its own wider picture: one size of that, not
   // the biggest, and none of the narrow one.
-  const together = asked.filter((p) => p.includes('together') && !p.includes('together-wide'));
-  expect(together).toHaveLength(isMobile ? 1 : 0);
-  const wide = asked.filter((p) => p.includes('together-wide'));
-  expect(wide).toEqual(isMobile ? [] : ['/art/together-wide-960.webp']);
+  expect(asked.filter((p) => p.includes('together'))).toEqual(['/art/together-wide-960.webp']);
   // The games' tiles below the screen are their felt's colour, and ask for their felt as they
   // come into view (review 2026-12-15: all twelve came with the first page).
   const felts = await page.locator('#lobby-view .pc-choice.felt-later').evaluateAll((els) => els.map((el) => (el as HTMLElement).className.split(' ').find((c: string) => c.startsWith('paper-'))!.slice(6)));

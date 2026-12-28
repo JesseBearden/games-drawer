@@ -122,8 +122,11 @@ async function showRoundEleven(page: Page) {
 
 /** Everything a design has to hold: pieces apart, the count clear, the hand on screen and centred, no word under Note. */
 async function expectFits(page: Page) {
-  // (Cards and the trick slide into place: let them settle.)
-  await page.waitForTimeout(400);
+  // (A new screen size reaches the table a frame later, and its cards slide into place.)
+  await page.locator(`${VIEW} .ct-stage`).evaluate(async (el) => {
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished));
+  });
   await expectPiecesApart(page);
   await expectCountClear(page);
   await expectHandFits(page);
@@ -198,13 +201,10 @@ test('Three Thirteen is a fixed design scaled to the window, with no words under
   await page.setViewportSize({ width: 900, height: 640 });
   await showRoundEleven(page);
   await createRoom(page, 'Wendy Woodworth', 'threethirteen');
-  // (Messages open beside the table would take some of its room.)
-  const collapse = page.locator('#chat-collapse');
-  if (await collapse.isVisible()) await collapse.click();
   const stage = page.locator(`${VIEW} .ct-stage`);
   await expect(stage).toHaveAttribute('data-design', 'large-sideways');
-  // 700 × 500, as big as fits the 900 × 592 under the bar.
-  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeCloseTo(592 / 500, 3);
+  // Drawn bigger than its own 700 × 500, to fill the room. (By how much: cardTable.test.ts.)
+  await expect.poll(() => stage.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(1);
   await expect(page.locator(`${VIEW} .ct-hand .card`)).toHaveCount(14);
   await expect(page.locator(`${VIEW} .ct-action`)).toBeVisible();
   await expectFits(page);
@@ -233,12 +233,12 @@ test('Three Thirteen: dragging a card works on a table scaled up', async ({ page
   // A laptop: the design is drawn 1.4 times its size, so the finger and the hand's px differ.
   await page.setViewportSize({ width: 1280, height: 800 });
   await createRoom(page, 'Tess', 'threethirteen');
-  const collapse = page.locator('#chat-collapse');
-  if (await collapse.isVisible()) await collapse.click();
   const hand = page.locator(`${VIEW} .ct-hand .card`);
   await expect(page.locator(`${VIEW} .ct-status`)).toContainText('Your turn: take a card', { timeout: 20_000 });
   await page.locator(`${VIEW} .ct-stock`).click();
   await expect(hand).toHaveCount(4);
+  // (The others slide over for it: until they have, the third is halfway to the fourth's place.)
+  await expectHandFits(page);
   // Drag the first card onto the third one's place (the card you hold is centred on the
   // pointer): it lands there, not at the end.
   const order = await hand.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.card!));

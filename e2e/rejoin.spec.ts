@@ -13,6 +13,8 @@ import { gameWith, openGame, saved } from './solGames';
 const button = (page: Page) => page.locator('#lobby-view [data-act="rejoin"]');
 const deal = (page: Page) => page.locator('#solitaire-view .sol-card').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.k ?? '').sort());
 const hand = (page: Page) => page.locator('#hearts-view .ct-hand .card[data-card]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.card ?? '').sort());
+/** (Polled: a game is on screen a moment before its cards are, and a deal read then is empty.) */
+const expectDeal = (page: Page, mine: string[]) => expect.poll(() => deal(page)).toEqual(mine);
 const remembered = (page: Page) => page.evaluate(() => localStorage.getItem('gd.lastTable'));
 
 /** Solitaire on your own, some way in: three cards turned from the pile. */
@@ -88,7 +90,7 @@ test('Solitaire is saved: the tab closed and its table gone, it’s the same dea
   await expect(tab.locator('#game')).toHaveAttribute('data-view', 'klondike');
   await expect(tab).toHaveURL(/\/solitaire$/);
   await expect(tab.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(10);
-  expect(await deal(tab)).toEqual(mine);
+  await expectDeal(tab, mine);
   await tab.locator('#solitaire-view .sol-undo').click();
   await expect(tab.locator('#solitaire-view .sol-card:not(.sol-down)')).toHaveCount(7);
   // A table of its own again, for Invite, with nothing said about the old one.
@@ -103,21 +105,21 @@ test('each solitaire game keeps its place: the last one played is on the home pa
   await openGame(page, gameWith('spider', { tableau: Array.from({ length: 10 }, (_, i) => ({ down: [], up: [`${'A23456789T'[i]}S0`] })) }));
   const spider = await deal(page);
   await toLobby(page);
-  await page.locator('.lobby-games [data-game="klondike"], #btn-back').first().click();
-  if ((await page.locator('#lobby-view').getAttribute('data-page')) === 'landing') await page.locator('.lobby-games [data-game="klondike"]').click();
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
+  await page.locator('.lobby-games [data-game="klondike"]').click();
   await start(page, 'klondike');
   await page.locator('#solitaire-view .sol-card[data-pile="stock"]').click();
   await expect.poll(async () => (await saved(page, 'klondike'))?.moves).toBe(1);
   // On your own at a table between games, the home page offers it.
   await toLobby(page);
-  if ((await page.locator('#lobby-view').getAttribute('data-page')) !== 'landing') await page.locator('#btn-back').click();
+  await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   await expect(button(page)).toHaveText('Rejoin your Solitaire game?');
   await expect(button(page)).toBeVisible();
   // Spider's own page has the other.
   await page.locator('.lobby-games [data-game="spider"]').click();
   await page.locator('.tb-go [data-act="carry-on"]').click();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'spider');
-  expect(await deal(page)).toEqual(spider);
+  await expectDeal(page, spider);
 });
 
 test('Hearts with a friend: the same cards in the same seat, and the mic off', async ({ page, browser }) => {
@@ -145,7 +147,6 @@ test('Hearts with a friend: the same cards in the same seat, and the mic off', a
   await tapBar(friend, '#btn-menu');
   await expect(friend.locator('#menu-people li[data-alias]')).toHaveCount(2);
   await expect(friend.locator('#menu-people')).toContainText('Hana');
-  await friend.context().close();
 });
 
 test('on an iPhone, Back out of a game goes to the home page, and Rejoin puts you back', async ({ page }) => {
@@ -169,17 +170,20 @@ test('on an iPhone, Back out of a game goes to the home page, and Rejoin puts yo
     await expect(button(page)).toBeVisible();
     await button(page).click();
     await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
-    expect(await deal(page)).toEqual(mine);
+    await expectDeal(page, mine);
   }
   expect(errors).toEqual([]);
 });
 
 test('no button while the game’s open, or after End game or Leave table; a saved solitaire game is still offered', async ({ page, browser }) => {
   // Open in this tab: a reload goes straight back in, as ever, with no button on the way.
+  // (Its table opens behind it, a moment after the game: the page remembers it once it has.)
   const mine = await playSolitaire(page);
+  await expect.poll(() => remembered(page)).not.toBeNull();
   await page.reload();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'klondike');
-  expect(await deal(page)).toEqual(mine);
+  await expectDeal(page, mine);
+  await expect.poll(() => remembered(page)).not.toBeNull();
   expect(JSON.parse((await remembered(page))!)).toEqual({ code: expect.stringMatching(/^[A-Z]{6}$/), game: 'klondike', until: expect.any(Number) });
   // Open in another tab: the home page here doesn't offer it.
   const other = await homeInNewTab(page.context());
@@ -217,7 +221,6 @@ test('no button while the game’s open, or after End game or Leave table; a sav
   await expect(page.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
   expect(await remembered(page)).toBeNull();
   await expect(button(page)).toHaveCount(0);
-  await friend.context().close();
 });
 
 test('once the table has closed: no button, and nothing said about it', async ({ page }) => {
@@ -228,11 +231,11 @@ test('once the table has closed: no button, and nothing said about it', async ({
   const { code } = JSON.parse(kept) as { code: string };
   const context = page.context();
   await page.close();
-  // (An empty table closes after 5 seconds here: playwright.config.ts.)
+  // (An empty table closes after 20 seconds here: playwright.config.ts EMPTY_ROOM_MS.)
   const tab = await context.newPage();
   await tab.goto(at('/privacy'));
   const look = () => tab.evaluate(async (c) => (await (await fetch(`/api/table?code=${c}`, { headers: { 'x-gd': '1', 'x-gd-device': localStorage.getItem('gd.device')! } })).json()) as { ok: boolean }, code);
-  await expect.poll(async () => (await look()).ok, { timeout: 40_000 }).toBe(false);
+  await expect.poll(async () => (await look()).ok, { timeout: 60_000 }).toBe(false);
 
   const errors = watchErrors(tab);
   const asked = tab.waitForResponse('**/api/table**');
@@ -240,7 +243,7 @@ test('once the table has closed: no button, and nothing said about it', async ({
   await asked;
   await expect.poll(() => remembered(tab)).toBeNull();
   await expect(button(tab)).toBeHidden();
-  await expect(tab.locator('#toasts, .toast')).not.toContainText(/closed/i);
+  await expect(tab.locator('#toasts')).not.toContainText(/closed/i);
   await openPage(tab, null);
   await expect(button(tab)).toHaveCount(0);
 

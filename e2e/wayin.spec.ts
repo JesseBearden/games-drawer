@@ -117,10 +117,15 @@ test('Invite asks your name before the code shows; the code works at Join a frie
   // Samantha types it at Join a friend.
   const friend = await newPlayer(browser, host);
   await friend.goto(at('/join'));
-  await friend.locator('#code-input').fill(code);
+  // (Small letters do as well.)
+  await friend.locator('#code-input').fill(code.toLowerCase());
   await friend.locator('#code-form button').click();
   await expect(friend).toHaveURL(new RegExp(`/r/${code}$`));
   await expect(friend.locator('#join-title')).toHaveText('Join Jesse at the table');
+  // The name box and Join, and nothing else to tap: no dice for a made-up name and no See the games
+  // (user, 2026-12-15; that one's only for a table you can't join).
+  await expect(friend.locator('#join-name')).toBeVisible();
+  await expect(friend.locator('#page-join :is(button, a):visible')).toHaveText(['Join with mic on', 'Join with mic off']);
   await enterName(friend, 'join', 'Samantha');
   await friend.getByRole('button', { name: 'Join with mic off' }).click();
   await expect(friend.locator('#lobby-view')).toHaveAttribute('data-page', 'landing');
@@ -129,7 +134,6 @@ test('Invite asks your name before the code shows; the code works at Join a frie
   await expect(friend.locator('#lobby-view .lobby-people li[data-alias]')).toHaveText(['Jesse', /^Sam(antha|\S*…)\s·\sYou$/]);
   await notNow(host);
   expect(errors).toEqual([]);
-  await friend.context().close();
 });
 
 test('the first friend to arrive: "Samantha is here." asks about the mic, once; the mic tab and Messages come', async ({ page: host, browser }) => {
@@ -158,7 +162,6 @@ test('the first friend to arrive: "Samantha is here." asks about the mic, once; 
   await expect(sheet).toBeHidden();
   // Whoever arrives chose their mic on the join page: no sheet for them.
   await expect(sam.locator('#arrive')).toBeHidden();
-  for (const p of [sam, penny]) await p.context().close();
 });
 
 /** Jesse, then the others by name, at one table, all playing Hearts. */
@@ -203,7 +206,6 @@ test('Switch game with friends takes only you out; Back to Hearts takes you back
   await expect(jesse.locator('#game')).toHaveAttribute('data-view', 'hearts');
   await expect(jesse.locator('.ct-hand .card')).toHaveCount(13);
   expect(errors).toEqual([]);
-  await sam.context().close();
 });
 
 test('a vote to switch games: most keep playing, then most say Okay', async ({ page: jesse, browser }) => {
@@ -215,24 +217,28 @@ test('a vote to switch games: most keep playing, then most say Okay', async ({ p
   await jesse.locator('.tb-go [data-act="propose"]').click();
   await expect(jesse.locator('#vote-title')).toHaveText('You proposed Spades');
   await expect(jesse.locator('#vote-cancel')).toBeVisible();
-  // Everyone else is asked, over their game.
-  for (const p of [sam, penny]) {
-    await expect(p.locator('#vote-title')).toHaveText('Jesse wants to play Spades.');
-    await expect(p.locator('#vote-text')).toHaveText('This game of Hearts would end.');
-    await expect(p.locator('#vote')).toContainText('No answer counts as Okay.');
-    await expect(p.locator('#vote-okay')).toHaveText('Okay');
-    await expect(p.locator('#vote-keep')).toHaveText('Keep playing Hearts');
-    await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts');
-  }
+  // Everyone else is asked, over their game. (Both looked at together: there are 15 seconds to
+  // answer, then no answer is an Okay.)
+  await Promise.all(
+    [sam, penny].map(async (p) => {
+      await expect(p.locator('#vote-title')).toHaveText('Jesse wants to play Spades.');
+      await expect(p.locator('#vote-text')).toHaveText('This game of Hearts would end.');
+      await expect(p.locator('#vote')).toContainText('No answer counts as Okay.');
+      await expect(p.locator('#vote-okay')).toHaveText('Okay');
+      await expect(p.locator('#vote-keep')).toHaveText('Keep playing Hearts');
+      await expect(p.locator('#game')).toHaveAttribute('data-view', 'hearts');
+    }),
+  );
   // Samantha says Keep playing: her tag on Jesse's sheet has the cross.
   await sam.locator('#vote-keep').click();
   await expect(jesse.locator('#vote-people li[data-alias].is-no')).toHaveCount(1);
   // Penny too: one Okay of three isn't more than half, so Hearts goes on.
   await penny.locator('#vote-keep').click();
+  // (The note first: it's only up for a few seconds.)
+  await expect(sam.locator('#toasts')).toContainText('Most want to keep playing Hearts.');
   for (const p of [jesse, sam, penny]) await expect(p.locator('#vote')).toBeHidden();
   await expect(jesse.locator('.tb-wait')).toHaveText(/^Most want to keep playing Hearts\. You can propose again in \d+ seconds?\.$/);
   await expect(jesse.locator('.tb-go [data-act="propose"]')).toBeDisabled();
-  await expect(sam.locator('#toasts')).toContainText('Most want to keep playing Hearts.');
   await expect(sam.locator('#game')).toHaveAttribute('data-view', 'hearts');
 
   // Samantha steps out and proposes Spades: Jesse (out too) and Penny say Okay, and everyone is
@@ -250,7 +256,6 @@ test('a vote to switch games: most keep playing, then most say Okay', async ({ p
   }
   await expect(jesse.locator('.tb-wait')).toHaveCount(0);
   expect(errors).toEqual([]);
-  for (const p of [sam, penny]) await p.context().close();
 });
 
 test('tapping outside your own proposal, or Esc, cancels it for everyone', async ({ page: jesse, browser }) => {
@@ -274,5 +279,4 @@ test('tapping outside your own proposal, or Esc, cancels it for everyone', async
     await expect(jesse.locator('.tb-wait')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
-  await sam.context().close();
 });
