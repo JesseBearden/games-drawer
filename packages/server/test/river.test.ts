@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { RIVER, Rng, ROBOT_NAMES, riverClash, type GameServerMessage, type RiverEvent, type RiverScore, type RiverServerMessage } from '@tank/shared';
+import { RIVER, Rng, ROBOT_NAMES, riverClash, type ComputerLevel, type GameServerMessage, type RiverEvent, type RiverScore, type RiverServerMessage } from '@tank/shared';
 import { RiverGame } from '../src/games/river';
-import { chooseBotPiece, RIVER_BOT } from '../src/games/riverBots';
+import { riverRound } from './levelGames';
+import { chooseBotPiece, RIVER_BOTS } from '../src/games/riverBots';
 import type { GameHost, Member } from '../src/games/types';
 
 /** A table with these people, a clock the test moves, and every message kept. */
@@ -267,6 +268,19 @@ describe('River Game against the computer (user, 2026-12-06)', () => {
     }
   });
 
+  it('Hard beats Medium and Medium beats Easy, and someone quick can still beat Hard', () => {
+    const wins = (one: Parameters<typeof riverRound>[0][number], others: ComputerLevel, rounds: number) => {
+      const rng = new Rng(2028);
+      let won = 0;
+      for (let i = 0; i < rounds; i++) won += riverRound([0, 1, 2, 3].map((s) => (s === i % 4 ? one : others)), rng).won[i % 4];
+      return won / rounds;
+    };
+    // (A quarter each would be even.)
+    expect(wins('hard', 'medium', 40)).toBeGreaterThan(0.5);
+    expect(wins('medium', 'easy', 40)).toBeGreaterThan(0.4);
+    expect(wins([800, 1300], 'hard', 24)).toBeGreaterThan(0.75);
+  }, 60_000);
+
   it('a computer slips now and then: about one piece in sixteen ends its run', () => {
     const t = table(['Liz'], { players: 4 });
     t.step(60 * 60 * 3);
@@ -274,7 +288,7 @@ describe('River Game against the computer (user, 2026-12-06)', () => {
     const slips = got.filter((e) => e.clash).length;
     expect(got.length).toBeGreaterThan(90);
     expect(slips).toBeGreaterThan(0);
-    expect(slips / got.length).toBeLessThan(RIVER_BOT.slip * 2);
+    expect(slips / got.length).toBeLessThan(RIVER_BOTS.medium.slip * 2);
   });
 
   it('chooses a piece it may take, leaving one another boat is closer to and after', () => {

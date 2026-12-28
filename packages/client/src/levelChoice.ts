@@ -32,6 +32,11 @@ const ABOUT: Partial<Record<GameId, Record<ComputerLevel, string>>> = {
     medium: 'will finish a hand as fast as they can, but won’t watch yours.',
     hard: 'will avoid throwing what you might be waiting for and, with points, go for hands that score more.',
   },
+  river: {
+    easy: 'will take their time, and often slip up.',
+    medium: 'will take their time and sometimes slip up, so quick decisions beat them.',
+    hard: 'will choose quickly and hardly ever slip up, so you’ll need to be quick and careful.',
+  },
 };
 
 /**

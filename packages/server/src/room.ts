@@ -475,7 +475,7 @@ export class Room {
     if (id === 'dominoes') return new DominoesGame(this.host, table, this.levelOf(id));
     if (id === 'threethirteen') return new ThreeThirteenGame(this.host, table, this.levelOf(id));
     if (id === 'mahjong') return new MahjongGame(this.host, { ...this.mahjongRules }, this.levelOf(id));
-    if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players });
+    if (id === 'river') return new RiverGame(this.host, { minutes: this.riverMinutes, players: table?.players }, this.levelOf(id));
     if (id === 'jigsaw') return new JigsawGame(this.host, (this.deps.puzzles ??= new PuzzleStore(null)), this.jigsawMemo);
     if (isSolVariant(id)) return new SolitaireGame(this.host, id, id === 'spider' ? this.spiderSuits : 4, this.solRules[id]);
     return new TanksGame(this.host, { cfg: this.deps.cfg, seed: this.deps.seed });

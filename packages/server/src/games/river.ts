@@ -9,6 +9,7 @@ import {
   riverStandings,
   riverTick,
   RiverWorld,
+  type ComputerLevel,
   type GameInput,
   type RiverEvent,
   type RiverMode,
@@ -17,7 +18,7 @@ import {
   type RiverScore,
 } from '@tank/shared';
 import { leftLongAgo, type GameHost, type Member, type ServerGame } from './types';
-import { botPickedUp, chooseBotPiece, between, newBotMind, RIVER_BOT, type RiverBotMind } from './riverBots';
+import { botPickedUp, chooseBotPiece, between, newBotMind, RIVER_BOTS, type RiverBotMind } from './riverBots';
 
 /** A computer player's boat: its name and colour, and its mind (riverBots.ts). */
 interface RiverBot {
@@ -71,6 +72,8 @@ export class RiverGame implements ServerGame {
     private host: GameHost,
     /** `players`: how many the table picked (computers make up the number past the people). */
     opts: { minutes?: number; mode?: RiverMode; players?: number } = {},
+    /** How good the computers are. */
+    readonly level: ComputerLevel = 'medium',
   ) {
     this.world = new RiverWorld((n) => host.randomInt(n));
     this.lastStep = host.now();
@@ -96,7 +99,7 @@ export class RiverGame implements ServerGame {
     const name = freshBotName(taken, { int: (min, max) => min + this.host.randomInt(max - min + 1) });
     const id = this.world.freeBoatId();
     this.world.addBoat(id);
-    this.bots.set(id, { name, color: this.freeColor(), mind: newBotMind(this.host.now(), () => this.random()) });
+    this.bots.set(id, { name, color: this.freeColor(), mind: newBotMind(this.host.now(), () => this.random(), RIVER_BOTS[this.level]) });
     this.scores.set(id, newRiverScore());
   }
 
@@ -118,7 +121,7 @@ export class RiverGame implements ServerGame {
     this.over = false;
     this.rounds++;
     for (const id of this.scores.keys()) this.scores.set(id, newRiverScore());
-    for (const b of this.bots.values()) b.mind.wantAt = this.host.now() + between(RIVER_BOT.startMs, () => this.random());
+    for (const b of this.bots.values()) b.mind.wantAt = this.host.now() + between(b.mind.skill.startMs, () => this.random());
   }
 
   private endRound() {
@@ -397,11 +400,11 @@ export class RiverGame implements ServerGame {
         continue;
       }
       // What it was after went (taken, or floated off): a moment to look again.
-      mind.wantAt ??= now + between(RIVER_BOT.rethinkMs, () => this.random());
+      mind.wantAt ??= now + between(mind.skill.rethinkMs, () => this.random());
       if (now < mind.wantAt) continue;
-      const o = chooseBotPiece(this.world, id, this.scores.get(id)?.last ?? null, () => this.random());
+      const o = chooseBotPiece(this.world, id, this.scores.get(id)?.last ?? null, () => this.random(), mind.skill);
       if (o) this.world.steer(id, o.x, o.y, o.id);
-      else mind.wantAt = now + between(RIVER_BOT.rethinkMs, () => this.random());
+      else mind.wantAt = now + between(mind.skill.rethinkMs, () => this.random());
     }
   }
 

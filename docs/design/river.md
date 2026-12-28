@@ -21,13 +21,12 @@ own, including the places where it departs from the shared rules on purpose.
   screen on their tags (in the corner and over their boats), and take the felts nobody here has,
   keeping theirs all race. Someone who joins partway takes over a computer's boat where it is,
   with their own scoreboard from zero, so the river keeps the number picked. How they play is in `packages/server/src/games/riverBots.ts`: they see the river as
-  a person does and paddle like anyone; they choose the next piece 1.1 to 4.2 seconds after a
-  pickup (each a little quicker or slower), so only now and then is it quick enough to double;
-  they pick one of the nearest three pieces they may take, not always the nearest; about one
-  piece in sixteen they slip and take one that ends their run; and they leave a piece alone that
-  another boat is nearer to and after. Measured over 30 three-minute rounds against three of
-  them: someone choosing within 1.3 seconds, or within 3, won every one; someone taking 2.5 to 5
-  seconds won 10 (their median end score about 25; now and then one gets lucky into thousands).
+  a person does and paddle like anyone; they leave a piece alone that another boat is nearer to
+  and after. **On Medium** they choose the next piece 1.1 to 4.2 seconds after a pickup (each a
+  little quicker or slower), so only now and then is it quick enough to double; they pick one of
+  the nearest three pieces they may take, not always the nearest; and about one piece in sixteen
+  they slip and take one that ends their run. Easy and Hard (user, 2026-12-28) and how people get
+  on against each are in [computer-levels.md](computer-levels.md).
 - **Back in a new tab** (user, 2026-12-07), as in Tanks: someone who comes back to the table in
   a new tab (or after a reload) gets their own boat back where it was, with their score, best,
   run and clock as they were. Leaving the table gives it up.

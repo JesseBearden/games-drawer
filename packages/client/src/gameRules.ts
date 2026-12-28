@@ -144,7 +144,7 @@ export const GAME_RULES: Record<GameId, string> = {
       p('Everyone races on one river for the time picked before it starts, with no draining. Highest score at the end wins. Your clock still goes back to zero with your points, so you can compare longest runs too.'),
       p('Bump other boats to knock them off course: the further you’ve paddled, the harder you hit.'),
     ),
-    part('Computer players', p('Pick how many play before it starts, 1 to 4, and computer players paddle the boats nobody here has. They take their time and sometimes slip up, so quick decisions beat them. Someone who joins partway takes over a computer’s boat.')),
+    part('Computer players', p('Pick how many play before it starts, 1 to 4, and computer players paddle the boats nobody here has. On Easy and Medium they take their time and sometimes slip up, so quick decisions beat them. On Hard you’ll need to be quick and careful. Someone who joins partway takes over a computer’s boat.')),
   ),
   klondike: sheet(
     part(null, p('Move every card home to the four piles at the top, one suit each, from Ace up to King. Everyone at the table plays their own game.')),

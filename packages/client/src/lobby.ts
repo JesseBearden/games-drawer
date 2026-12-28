@@ -1199,7 +1199,7 @@ export class LobbyView implements View {
     let html = '<section class="tb-mj" data-key="river">' + this.playersHtml('river', c, people);
     const count = Math.max(c.players, people);
     if (count < 2) return html + '<p class="tb-sub">On your own there’s no time limit, but your points drain away if you stop scoring.</p></section>';
-    html += '<h2 class="pc-h3">How long a round?</h2><div class="tb-count" role="radiogroup" aria-label="How long a round">';
+    html += this.levelHtml('river', c, people) + '<h2 class="pc-h3">How long a round?</h2><div class="tb-count" role="radiogroup" aria-label="How long a round">';
     for (const m of RIVER.roundMinutes) {
       const on = m === minutes;
       html += `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" data-rv-minutes="${m}" role="radio" aria-checked="${on}" type="button">${m} minutes</button>`;

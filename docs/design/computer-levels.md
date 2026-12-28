@@ -52,6 +52,7 @@ them lost to one Medium, because they overreached. Look at both.)
 | Three Thirteen | 25% | 31% | 44% | 20% |
 | Mahjong, points | 25% | 41% | 40% | 15% |
 | Mahjong, no points (most of 8 hands) | 25% | 27% | 61% | 24% |
+| River Game, 3 minutes | 25% | 73% | 50% | 2% |
 
 Uncle Matt (Dominoes, below) against Hard: 43% with four playing (25% would be even), 71% with two
 (50%). One Hard against three of him wins 10%.
@@ -136,3 +137,21 @@ out no better.
   So without points, Easy is the choice that changes the game.
 - Learning Mode's advice is the same at every level: it comes from the player's own tiles and what's
   on offer, never from what a computer would do (`packages/server/test/mahjong.test.ts` checks).
+
+## River Game
+
+They all see the river as a person does and paddle like anyone; the levels differ in how soon they
+choose the next piece after a pickup, and how often they slip (take a piece that ends their run).
+
+- **Easy** chooses 1.8 to 5.2 seconds after a pickup and slips 1 time in 10.
+- **Medium** 1.1 to 4.2 seconds, and 1 in 16.
+- **Hard** 1 to 3.2 seconds, and 1 in 33, and nearly always goes for the nearest piece it may take.
+  Planning for the piece after next was tried, and made no difference.
+
+How often someone who never slips wins, against three of each, by how quickly they choose:
+
+| They choose within | Easy | Medium | Hard |
+| --- | --- | --- | --- |
+| 0.8 to 1.3 seconds | 100% | 100% | 99% |
+| 1.3 to 2.5 seconds | 100% | 100% | 32% |
+| 2.5 to 5 seconds | 92% | 28% | 1% |
