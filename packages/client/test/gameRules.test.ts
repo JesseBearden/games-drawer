@@ -118,7 +118,8 @@ describe('the other games’ choices', () => {
       // How many hints (user, 2026-12-28): each its own words, and nothing about a limit with none.
       const hints = SOL_HINTS.map((hint) => says(game, { sol: { hint } }));
       expect(new Set(hints).size).toBe(SOL_HINTS.length);
-      expect(says(game)).toContain('You get 3 each game, and the button says how many are left.');
+      expect(says(game)).toBe(says(game, { sol: { hint: true } })); // no limit, the usual
+      expect(says(game, { sol: { hint: 3 } })).toContain('You get 3 each game, and the button says how many are left.');
       expect(says(game, { sol: { hint: 1 } })).toContain('You get one each game.');
       expect(says(game, { sol: { hint: true } })).not.toContain('each game');
     }

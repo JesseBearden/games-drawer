@@ -1335,7 +1335,7 @@ export class LobbyView implements View {
    * the deck. Undo: On / Off"): Solitaire turns one card or three, Solitaire and Pyramid go through
    * the pile as often as you like, 3 times or once; and in every game, Undo and how many hints are
    * under Additional Settings (user, 2026-12-28). Each game starts with the rules it had before
-   * there was a choice (solDefaultRules), Undo on and 3 hints. They're your own, at a
+   * there was a choice (solDefaultRules), Undo on and no limit on hints. They're your own, at a
    * table too: everyone picks theirs (user, 2026-12-28).
    */
   private solHtml(game: SolVariant, c: Shown, first = '') {

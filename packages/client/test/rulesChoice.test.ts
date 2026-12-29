@@ -80,27 +80,29 @@ describe('the computers’ line in Spades', () => {
 });
 
 describe('a solitaire game’s fold', () => {
-  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "Default it to 3 for now.")
+  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "change the default number of hints to unlimited".)
   const GAMES = ['klondike', 'spider', 'freecell', 'pyramid'] as const;
-  it('has Undo and Hints, on and 3 to start with', () => {
+  it('has Undo and Hints, on and with no limit to start with', () => {
     for (const g of GAMES) {
       expect(headings(solMoreHtml(solDefaultRules(g)))).toEqual(['Undo', 'Hints']);
-      expect(buttons(solMoreHtml(solDefaultRules(g)))).toEqual(['[On]', 'Off', 'Off', '1', '[3]', '5', 'No limit']);
+      expect(buttons(solMoreHtml(solDefaultRules(g)))).toEqual(['[On]', 'Off', 'Off', '1', '3', '5', '[No limit]']);
       expect(solChangedLine(g, solDefaultRules(g))).toBe('');
     }
   });
 
-  it('has a line for each, with that one picked, says closed what isn’t the usual, and a tap is that choice', () => {
+  it('has each one picked in turn, a line under Undo, says closed what isn’t the usual, and a tap is that choice', () => {
     const picked = (html: string) => buttons(html).filter((b) => b.startsWith('['));
     const hints = SOL_HINTS.map((hint) => solMoreHtml(solRulesFor('spider', { hint })));
     const undos = [true, false].map((undo) => solMoreHtml(solRulesFor('spider', { undo })));
     expect(hints.map(picked)).toEqual(['[Off]', '[1]', '[3]', '[5]', '[No limit]'].map((h) => ['[On]', h]));
-    expect(undos.map(picked)).toEqual([['[On]', '[3]'], ['[Off]', '[3]']]);
-    // (The buttons' words are the same whichever is picked, so only the lines under them differ.)
-    expect(new Set(hints.map(words)).size).toBe(SOL_HINTS.length);
+    expect(undos.map(picked)).toEqual([['[On]', '[No limit]'], ['[Off]', '[No limit]']]);
+    // (The buttons' words are the same whichever is picked, so only a line under them can differ. Hints
+    // has none: "It's pretty self explanatory", user, 2026-12-28.)
+    expect(new Set(hints.map(words)).size).toBe(1);
+    for (const h of hints) expect(h.match(/<p /g)).toHaveLength(1);
     expect(new Set(undos.map(words)).size).toBe(2);
     expect([...hints, ...undos].map(words).join()).not.toMatch(/undefined|true|false/);
-    expect(SOL_HINTS.map((hint) => solChangedLine('spider', solRulesFor('spider', { hint })))).toEqual(['Changed: no hints.', 'Changed: 1 hint.', '', 'Changed: 5 hints.', 'Changed: no limit on hints.']);
+    expect(SOL_HINTS.map((hint) => solChangedLine('spider', solRulesFor('spider', { hint })))).toEqual(['Changed: no hints.', 'Changed: 1 hint.', 'Changed: 3 hints.', 'Changed: 5 hints.', '']);
     expect(solChangedLine('pyramid', solRulesFor('pyramid', { undo: false, hint: 5 }))).toBe('Changed: no Undo, 5 hints.');
     const tap = (dataset: object) => solMoreTapped({ closest: () => ({ dataset }) } as never);
     // What the page's own buttons say they are, in their order.

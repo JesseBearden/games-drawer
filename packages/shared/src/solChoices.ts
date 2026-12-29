@@ -45,10 +45,10 @@ export const solOffers = (v: SolVariant) => ({ draw: v === 'klondike', trips: v 
 /**
  * Each game's rules before anyone changes them: as they were before there was a choice (Solitaire
  * turning three, as many times through as you like; Pyramid three times through: the rules agreed
- * 2026-12-13 and 2026-12-14), Undo on, and 3 hints (user, 2026-12-28: "Default it to 3 for now").
+ * 2026-12-13 and 2026-12-14), Undo on, and no limit on hints (user, 2026-12-28; first it was 3).
  */
 export function solDefaultRules(v: SolVariant): SolRules {
-  return { draw: v === 'klondike' ? 3 : 1, trips: v === 'pyramid' ? 3 : 0, undo: true, hint: 3 };
+  return { draw: v === 'klondike' ? 3 : 1, trips: v === 'pyramid' ? 3 : 0, undo: true, hint: true };
 }
 
 /** A game's rules from anything (a saved game's, say): what it doesn't offer is its default. */

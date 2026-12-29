@@ -140,7 +140,7 @@ describe('hints', () => {
     const saved = packSolGame(g, 5);
     expect(unpackSolGame(saved, 'freecell')!.game.hint).toBe(false);
     const { hint: _, hinted: __, ...older } = JSON.parse(saved) as { hint: boolean; hinted: number };
-    for (const was of [older, { ...older, hint: true }]) expect(unpackSolGame(JSON.stringify(was), 'freecell')!.game).toMatchObject({ hint: 3, hinted: 0 });
+    for (const was of [older, { ...older, hint: true }]) expect(unpackSolGame(JSON.stringify(was), 'freecell')!.game).toMatchObject({ hint: true, hinted: 0 });
     expect(unpackSolGame(JSON.stringify({ ...older, hint: false }), 'freecell')!.game.hint).toBe(false);
   });
 
@@ -156,6 +156,6 @@ describe('hints', () => {
     }
     const g = solNewGame('spider', 1, solDefaultRules('spider'), { seed: 1, swap: 0, id: 9, back: 1, n: 1 });
     const junk = { ...(JSON.parse(packSolGame(g, 5)) as object), hint: 'lots', hinted: -4 };
-    expect(unpackSolGame(JSON.stringify(junk), 'spider')!.game).toMatchObject({ hint: 3, hinted: 0 });
+    expect(unpackSolGame(JSON.stringify(junk), 'spider')!.game).toMatchObject({ hint: true, hinted: 0 });
   });
 });

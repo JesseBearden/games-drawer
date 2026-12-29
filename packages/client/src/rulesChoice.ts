@@ -111,10 +111,11 @@ const hintLabel = (h: SolHint) => (h === true ? 'No limit' : h === false ? 'Off'
 /**
  * What's in a solitaire game's fold: Undo and Hints (user, 2026-12-28: "Let's move hint and undo
  * into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"). They're your
- * own, not the table's, as all its choices are. `note`: a line for the foot of it.
+ * own, not the table's, as all its choices are. Hints has no line under it (user, 2026-12-28: "It's
+ * pretty self explanatory"). `note`: a line for the foot of it.
  */
 export function solMoreHtml(r: SolRules, note = ''): string {
-  const ask = (heading: string, buttons: string, about: string) => `<h2 class="pc-h3">${heading}</h2><div class="tb-count tb-rows" role="radiogroup" aria-label="${heading}">${buttons}</div><p class="tb-sub">${about}</p>`;
+  const ask = (heading: string, buttons: string, about = '') => `<h2 class="pc-h3">${heading}</h2><div class="tb-count tb-rows" role="radiogroup" aria-label="${heading}">${buttons}</div>${about && `<p class="tb-sub">${about}</p>`}`;
   const choice = (attr: string, value: string, on: boolean, label: string) =>
     `<button class="pc-btn ${on ? 'pc-btn-main' : 'pc-btn-plain'}" ${attr}="${value}" role="radio" aria-checked="${on}" type="button">${label}</button>`;
   const undo = ask(
@@ -122,11 +123,7 @@ export function solMoreHtml(r: SolRules, note = ''): string {
     [true, false].map((v) => choice('data-sol-undo', `${v}`, r.undo === v, v ? 'On' : 'Off')).join(''),
     r.undo ? '<b>Undo</b> takes back your last move, as many times as you like.' : 'Every move stands: no taking it back.',
   );
-  const hints = ask(
-    'Hints',
-    SOL_HINTS.map((v) => choice('data-sol-hint', `${v}`, r.hint === v, hintLabel(v))).join(''),
-    r.hint === false ? 'No hints: every move is yours to find.' : `<b>Hint</b> points out a good move, and leaves it to you to make.${r.hint === true ? '' : r.hint === 1 ? ' You get one each game.' : ` You get ${r.hint} each game.`}`,
-  );
+  const hints = ask('Hints', SOL_HINTS.map((v) => choice('data-sol-hint', `${v}`, r.hint === v, hintLabel(v))).join(''));
   return `<div class="tb-mj">${undo}${hints}${note && `<p class="tb-sub">${note}</p>`}</div>`;
 }
 

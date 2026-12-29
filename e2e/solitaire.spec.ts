@@ -461,8 +461,8 @@ test('Hint: where it points shakes its head with its outline', async ({ page }) 
   await expect.poll(shook).toEqual(['2S0']);
 });
 
-test('Hints: 3 a game to start with, counted on the button, kept when the page closes; how many is under Additional Settings', async ({ page }) => {
-  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "Default it to 3 for now.")
+test('Hints: with a limit, counted on the button and kept when the page closes; how many is under Additional Settings, no limit to start with', async ({ page }) => {
+  // (User, 2026-12-28: "Let's move hint and undo into additional settings and make a hint limit feature that is 1, 3, 5 or infinite"; "change the default number of hints to unlimited".)
   const errors = watchErrors(page);
   const table = ['QH0', '2S0', '5H0', '8D0', '2C0', '6C0', 'JS0 TH0'].map((c) => ({ down: [] as SolCard[], up: c.split(' ') }));
   await openGame(page, gameWith('klondike', { tableau: table }, { hint: 3 }));
@@ -504,11 +504,11 @@ test('Hints: 3 a game to start with, counted on the button, kept when the page c
   const fold = lobby.getByRole('button', { name: 'Additional Settings' });
   const pick = (group: string, name: string) => lobby.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true });
   await expect(lobby.getByRole('radiogroup', { name: 'Undo' })).toHaveCount(0);
-  // (It starts as the game you're in: 1 hint. The usual 3 has nothing to say.)
+  // (It starts as the game you're in: 1 hint. No limit, the usual, has nothing to say.)
   await expect(lobby.locator('[data-key="changed"]')).toHaveText('Changed: 1 hint.');
   await fold.click();
   await expect(pick('Hints', '1')).toHaveAttribute('aria-checked', 'true');
-  await pick('Hints', '3').click();
+  await pick('Hints', 'No limit').click();
   await fold.click();
   await expect(lobby.locator('[data-key="changed"]')).toHaveCount(0);
   await fold.click();

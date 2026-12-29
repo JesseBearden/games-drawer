@@ -63,11 +63,12 @@ their own deal; the table is for talking. All four are under construction.
     hints.").
   - Each starts as it was before there was a choice (Draw 3, no limit; Pyramid 3 times), with
     Undo **on** (Claude's call, for the user's review: the old "no undo" was for now, and most
-    people expect it) and **3** hints (user, 2026-12-28: "Default it to 3 for now"). From a game's
-    address, those first rules.
+    people expect it) and **no limit** on hints (user, 2026-12-28: "change the default number of hints
+    to unlimited"; first it was 3). From a game's address, those first rules.
   - A line under each says what it means ("Tap the pile to turn over one card at a time: the
     easier game.", "When the pile runs out, you can turn it back over twice.", "**Undo** takes
-    back your last move, as many times as you like." / "Every move stands: no taking it back.").
+    back your last move, as many times as you like." / "Every move stands: no taking it back."). Hints
+    has none (user, 2026-12-28: "It's pretty self explanatory").
   - At a table too they're **your own**, Spider's suits included (user, 2026-12-28, with each
     person at a game of their own). They stay on your page, so Messages says nothing about them;
     with friends there the page says "These are just for you. Everyone picks their own." When a
@@ -90,7 +91,7 @@ their own deal; the table is for talking. All four are under construction.
   the next best, and in the end the first again (FreeCell has just the one). It goes once you move. While it shows, tapping a card it has lifted
   sends it where the hint points (Claude's call: a tap alone would send it where it goes best, which
   can be somewhere else).
-  - *How many* (user, 2026-12-28): 3 a game to start with. With a limit the button counts down,
+  - *How many* (user, 2026-12-28): no limit to start with. With a limit the button counts down,
     "Hint (3)", and at "Hint (0)" it's greyed, keeping its place. Each new thing it points out is one
     of them. These aren't (Claude's calls): one it's already shown you with the table just as it is
     (tapped round again, or after Undo), and finding no good moves. Undo doesn't give one back, nor
