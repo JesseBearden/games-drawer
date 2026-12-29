@@ -80,8 +80,9 @@ export default defineConfig({
           READY_COUNTDOWN_MS: '20000',
           // Every test comes from this one machine. (Wrong codes too: the tests that play the
           // server load a made-up table's page, /r/BCDFGH, from this one, and each counts as a
-          // wrong try; past 10 in 5 minutes, real joins said "Too many tries".)
-          LIMITS: JSON.stringify({ privateRoomsPer10Min: 1000, maxConnectionsPerIp: 500, connectsPerMinute: 5000, failedJoinsPer5Min: 1000 }),
+          // wrong try; past 10 in 5 minutes, real joins said "Too many tries". And looks at saved puzzles:
+          // past 20 in a minute, Jigsaw's page has no Continue list.)
+          LIMITS: JSON.stringify({ privateRoomsPer10Min: 1000, maxConnectionsPerIp: 500, connectsPerMinute: 5000, failedJoinsPer5Min: 1000, savesAsksPerMinute: 1000 }),
         },
       },
 });

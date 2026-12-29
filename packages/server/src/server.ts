@@ -53,6 +53,8 @@ export interface Limits {
   privateRoomsPer10Min: number;
   /** Failed table lookups (wrong codes) per IP per 5 minutes. */
   failedJoinsPer5Min: number;
+  /** Jigsaw's page may ask about the puzzles saved in a browser this often from one address, a minute. */
+  savesAsksPerMinute: number;
   /** Close a client whose unsent backlog grows past this many bytes (slow or stalled reader). */
   maxBufferedBytes: number;
   helloTimeoutMs: number;
@@ -73,6 +75,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxStrikes: 200,
   privateRoomsPer10Min: 5,
   failedJoinsPer5Min: 10,
+  savesAsksPerMinute: 20,
   maxBufferedBytes: 1_000_000,
   helloTimeoutMs: 10_000,
   heartbeatMs: 15_000,
@@ -84,8 +87,6 @@ export const DEFAULT_LIMITS: Limits = {
  */
 const CLOSE_WAIT_MS = 2000;
 
-/** Jigsaw's page may ask about the puzzles saved in a browser this often from one address, a minute. */
-const SAVES_ASKS_PER_MINUTE = 20;
 /** The browser remembers at most 30 saves (jigsawPicker.ts): never look up more than that at once. */
 const SAVES_ASK_MAX = 30;
 
@@ -320,7 +321,7 @@ export async function startGameServer(o: ServerOptions): Promise<GameServer> {
         }
         const ip = clientIp(req, o.trustProxy);
         const now = Date.now();
-        if (savesAsked.count(ip, now) >= SAVES_ASKS_PER_MINUTE) {
+        if (savesAsked.count(ip, now) >= limits.savesAsksPerMinute) {
           res.writeHead(429, { 'cache-control': 'no-store' }).end();
           return;
         }
