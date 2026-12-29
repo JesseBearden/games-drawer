@@ -141,7 +141,11 @@ export class PuzzleStore {
         return;
       }
       if (data === null) {
-        await fs.promises.unlink(file).catch(() => {}); // (already gone)
+        // (Already gone is as good. If the disk wouldn't, it's still this table's to delete, and the
+        // next remove tries again: a finished puzzle is asked for again as it's put away.)
+        await fs.promises.unlink(file).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== 'ENOENT') throw err;
+        });
         this.seen.delete(table);
         return;
       }

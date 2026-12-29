@@ -1035,6 +1035,33 @@ describe('jigsaw in a room', () => {
       }));
   });
 
+  it('a finished puzzle’s save the disk wouldn’t delete goes when the puzzle is put away', () =>
+    withDir(async (dir) => {
+      const store = new PuzzleStore(dir);
+      const { s, game, send, mgr, clock } = started({ puzzles: store });
+      const home = (i: number) => {
+        send('a', { t: 'pz-grab', piece: i });
+        send('a', { t: 'pz-drop', x: (i % s.cols) * (s.width / s.cols) + 2, y: Math.floor(i / s.cols) * (s.height / s.rows) + 2 });
+      };
+      home(0);
+      run(mgr, clock, 5000);
+      await store.flush();
+      expect(fs.readdirSync(dir)).toEqual([`${s.id}.json`]);
+      const unlink = vi.spyOn(fs.promises, 'unlink').mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }));
+      try {
+        for (let i = 1; i < s.pieces.length; i++) home(i);
+        expect(game.phase).toBe('done');
+        await store.flush();
+        expect(unlink).toHaveBeenCalledTimes(1);
+        expect(fs.readdirSync(dir)).toEqual([`${s.id}.json`]);
+        send('a', { t: 'pz-setup' });
+        await store.flush();
+        expect(fs.readdirSync(dir)).toEqual([]);
+      } finally {
+        unlink.mockRestore();
+      }
+    }));
+
   it('will not load a save that has been tampered with', () =>
     withDir(async (dir) => {
       const store = new PuzzleStore(dir);
