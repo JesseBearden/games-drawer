@@ -140,6 +140,32 @@ describe('Jigsaw’s puzzle picker', () => {
     second.dispose();
   });
 
+  it('your table’s puzzle saved under a new id as you come to the page goes on the list you’re looking at', async () => {
+    localStorage.setItem('gd.puzzles', JSON.stringify([{ id: 'p1', at: 1 }]));
+    const answers: ((ids: string[]) => void)[] = [];
+    const fetch = vi.fn((_url: string) => new Promise<Response>((r) => answers.push((ids) => r(new Response(JSON.stringify({ saves: ids.map(save), gone: [] }))))));
+    vi.stubGlobal('fetch', fetch);
+    const { JigsawPicker, savedApart } = await import('../src/jigsawPicker');
+    const s = shell() as never;
+    const p = new JigsawPicker(s, () => {});
+    const listed = () => [...p.html().matchAll(/data-resume="([^"]+)"/g)].map((m) => m[1]).sort();
+    // The page has asked about the puzzles it knew of when the new id comes: it asks again.
+    savedApart('p2', s);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain('ids=p2,p1');
+    answers[1](['p1', 'p2']);
+    await vi.waitFor(() => expect(listed()).toEqual(['p1', 'p2']));
+    // The first answer, late, doesn't take it off again.
+    answers[0](['p1']);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(listed()).toEqual(['p1', 'p2']);
+    // In the middle of a puzzle there's no list to bring up to date: it's only remembered.
+    p.dispose();
+    savedApart('p3', s);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(localStorage.getItem('gd.puzzles')!).map((x: { id: string }) => x.id)).toEqual(['p3', 'p2', 'p1']);
+  });
+
   it('shows Your photo, Surprise me, then 7 of the gallery’s (three rows), and Show more pictures', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const { JigsawPicker } = await import('../src/jigsawPicker');

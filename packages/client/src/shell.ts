@@ -1101,7 +1101,7 @@ export class RoomApp {
         // Another table saved your puzzle too, so this table's is saved under a new id: it goes on
         // your Continue list. (Here, not in the puzzle's screen: it may have just been put away.)
         const savedAs = msg.m.t === 'pz-held' ? msg.m.savedAs : undefined;
-        if (savedAs) void import('./jigsawPicker').then((p) => p.remember(savedAs), () => {});
+        if (savedAs) void import('./jigsawPicker').then((p) => p.savedApart(savedAs, this.api), () => {});
         // Your made-up name says "You" in the games too (user, 2026-12-14).
         const mine = this.hooks.madeUp() ? this.membersList.find((m) => m.id === this.alias)?.name : undefined;
         const m = mine ? renamed(msg.m, mine) : msg.m;

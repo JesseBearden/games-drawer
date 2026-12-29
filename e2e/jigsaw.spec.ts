@@ -1038,7 +1038,7 @@ test('one saved puzzle open at two tables: each keeps its own, and the one whose
     await expect(p.locator('#lobby-view')).toHaveAttribute('data-page', 'game');
   };
   const goOn = async (p: Page) => {
-    await p.locator('#lobby-view [data-resume]').click();
+    await p.locator(`#lobby-view [data-resume="${id}"]`).click();
     await expect(p.locator('#jigsaw-view .pz-canvas')).toBeVisible();
     await expect(p.locator('#jigsaw-view .pz-loading')).toBeHidden();
     await expect.poll(async () => (await pieceSpots(p)).length).toBeGreaterThan(20);
@@ -1103,5 +1103,17 @@ test('one saved puzzle open at two tables: each keeps its own, and the one whose
   const done = (await rows.locator('small').allTextContents()).map((t) => /(\d+)% done/.exec(t)?.[1]);
   expect(new Set(done).size).toBe(2);
   expect(await savedIds(page)).toEqual([id]);
+
+  // Robin goes on with Mia's, and puts it away straight after a move: the new save turns up on the
+  // list Robin is already looking at. (From a page opened again, so it isn't still close up.)
+  await friend.reload();
+  await goOn(friend);
+  expect(fseen.state!.id).toBe(id);
+  await home(page, seen.state!, 4);
+  await putAway(page);
+  await home(friend, fseen.state!, 5);
+  await putAway(friend);
+  await expect(rows).toHaveCount(3);
+  expect(await savedIds(friend)).toHaveLength(3);
   expect(errors).toEqual([]);
 });

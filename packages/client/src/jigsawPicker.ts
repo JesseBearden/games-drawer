@@ -343,6 +343,16 @@ let savesKnown: PuzzleSummary[] | null = null;
 /** Asked too often: the page asks again after this long, once. */
 const SAVES_AGAIN_MS = 60_000;
 
+/**
+ * Another table saved your table's puzzle too, so yours is saved under a new id: it goes on your
+ * list, and on the page if you're looking at it. (Put away straight after a move, the page is up
+ * and has asked for your saves before the new id comes.)
+ */
+export function savedApart(id: string, shell: ShellApi) {
+  remember(id);
+  shown.get(shell)?.savesChanged();
+}
+
 export class JigsawPicker {
   /** What's typed in the search (the page's box and the sheet's are one): yours alone, never sent. */
   private query = '';
@@ -393,6 +403,8 @@ export class JigsawPicker {
   private gone = false;
   /** Asking again how your saved puzzles are going (the server said to ask less often). */
   private savesAgain: ReturnType<typeof setTimeout> | undefined;
+  /** How many times it has asked: only the last one's answer counts. */
+  private savesAsked = 0;
 
   constructor(
     private shell: ShellApi,
@@ -444,6 +456,13 @@ export class JigsawPicker {
       this.awaiting = null;
       this.choose({ image: id, pieces: this.sizeFor(id) });
     }
+  }
+
+  /** There's another on your list: ask how they're all going, if the page is still up. */
+  savesChanged() {
+    if (this.gone) return;
+    clearTimeout(this.savesAgain);
+    void this.loadSaves();
   }
 
   /**
@@ -971,8 +990,10 @@ export class JigsawPicker {
       .map((s) => s.id)
       .slice(0, SAVES_MAX);
     if (!ids.length) return;
+    const asked = ++this.savesAsked;
     try {
       const res = await fetch(`/api/puzzles?ids=${ids.join(',')}${pageSlotParam()}`, { cache: 'no-store', headers: { 'x-gd': '1' } });
+      if (asked !== this.savesAsked) return;
       if (!res.ok) {
         // Asked too often (or the server is busy): the list as it last said, meanwhile, and once
         // more in a minute after a "too often".
@@ -984,7 +1005,7 @@ export class JigsawPicker {
         return;
       }
       const out = (await res.json()) as { saves?: PuzzleSummary[]; gone?: string[] };
-      if (!Array.isArray(out.saves) || !Array.isArray(out.gone)) return;
+      if (asked !== this.savesAsked || !Array.isArray(out.saves) || !Array.isArray(out.gone)) return;
       const drop = [...out.gone, ...out.saves.filter((s) => s.done).map((s) => s.id)];
       forget(drop);
       this.saves = out.saves.filter((s) => !drop.includes(s.id));
