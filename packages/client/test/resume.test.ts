@@ -17,6 +17,7 @@ describe('going back to your table after a reload', () => {
   it('brings the mic back muted if it was muted, with the people you muted', () => {
     const was = { room: { kind: 'private', code: 'BCDFG' }, mic: true, muted: true, mutedPeople: [['a1b2', 'Sam']] };
     expect(readActive(JSON.stringify(was))).toEqual(was);
+    expect(readActive(JSON.stringify({ ...was, friends: true }))).toEqual({ ...was, friends: true });
   });
 
   it('reads what an older page kept, and ignores junk', () => {

@@ -12,6 +12,8 @@ export interface AsItWas {
 /** The table this tab is at (kept for the life of the tab), and how you had it. */
 export interface Active extends AsItWas {
   room: RoomRequest;
+  /** Friends were there too (a solitaire game's table is then more than your own: main.ts onFatal). */
+  friends?: boolean;
 }
 
 /** Reads back what was kept, also as older pages wrote it (just the room, or the room and the mic). */
@@ -22,7 +24,7 @@ export function readActive(raw: string | null): Active | null {
     if (!room?.kind) return null;
     const pair = (x: unknown): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string';
     const mutedPeople = Array.isArray(a.mutedPeople) ? a.mutedPeople.filter(pair) : [];
-    return { room, mic: a.mic === true, muted: a.muted === true, mutedPeople };
+    return { room, mic: a.mic === true, muted: a.muted === true, mutedPeople, ...(a.friends === true && { friends: true }) };
   } catch {
     return null;
   }

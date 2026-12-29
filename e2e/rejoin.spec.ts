@@ -73,6 +73,17 @@ test('close the tab, open the home page, and the button comes without moving any
   expect(errors).toEqual([]);
 });
 
+/** After an update: the table's box refuses the newest page, which a plain load gets; the page from the box itself gets in. */
+async function refuseNewest(page: Page, loads: string[]) {
+  page.on('request', (r) => {
+    if (r.isNavigationRequest()) loads.push(r.url().replace(/^https?:\/\/[^/]+/, ''));
+  });
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    if (loads[loads.length - 1].includes('page=')) ws.connectToServer();
+    else ws.onMessage(() => ws.send(JSON.stringify({ t: 'error', code: 'version', message: 'The game was updated. Please reload.' })));
+  });
+}
+
 test('an update left your table on its old box: a reload gets that box’s page, and you’re back in your game', async ({ page }) => {
   await openPage(page, 'hearts');
   await start(page, 'hearts');
@@ -80,20 +91,32 @@ test('an update left your table on its old box: a reload gets that box’s page,
   const mine = await hand(page);
   const { code } = JSON.parse((await remembered(page))!) as { code: string };
   const loads: string[] = [];
-  page.on('request', (r) => {
-    if (r.isNavigationRequest()) loads.push(r.url().replace(/^https?:\/\/[^/]+/, ''));
-  });
-  // The old box refuses the newest page, which a plain load gets; the page from the box itself gets in.
-  await page.routeWebSocket(/\/ws/, (ws) => {
-    if (loads[loads.length - 1].includes('page=')) ws.connectToServer();
-    else ws.onMessage(() => ws.send(JSON.stringify({ t: 'error', code: 'version', message: 'The game was updated. Please reload.' })));
-  });
+  await refuseNewest(page, loads);
   await page.reload();
   await expect(page.locator('#game')).toHaveAttribute('data-view', 'hearts');
   await expect.poll(() => hand(page)).toEqual(mine);
   await expect(page.locator('#reconnect')).toBeHidden();
   expect(loads).toEqual(['/hearts', `/hearts?page=${slotOfCode(code)}`]);
   expect(new URL(page.url()).search).toBe('');
+});
+
+test('the same at Solitaire with a friend: you’re back in your deal, and at the table with them', async ({ page: mia, browser }) => {
+  const code = await createTable(mia, 'Mia', 'hearts');
+  const liz = await newPlayer(browser, mia);
+  await joinByInvite(liz, code, 'Liz');
+  await notNow(mia);
+  await pickGame(mia, 'klondike');
+  await expect(mia.locator('#solitaire-view .sol-card').first()).toBeVisible();
+  const mine = await deal(mia);
+  const loads: string[] = [];
+  await refuseNewest(mia, loads);
+  await mia.reload();
+  await expect.poll(() => loads.length).toBe(2);
+  expect(loads[1]).toContain(`page=${slotOfCode(code)}`);
+  await expectDeal(mia, mine);
+  await expect(mia.locator('#menu-people li[data-alias]')).toHaveCount(2);
+  await expect(liz.locator('#menu-people li[data-alias]')).toHaveCount(2);
+  await expect(liz.locator('#menu-people li.is-away')).toHaveCount(0);
 });
 
 test('Solitaire is saved: the tab closed and its table gone, it’s the same deal, moves to take back and all', async ({ page }) => {

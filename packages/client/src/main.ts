@@ -684,7 +684,11 @@ function offerRejoin(page: GameId | null) {
 
 /** Remember the table on screen, as it is now. */
 function noteNow() {
-  if (app?.attached) noteTable(app.tableNow());
+  if (!app?.attached) return;
+  const now = app.tableNow();
+  noteTable(now);
+  const active = getActive();
+  if (active && !!active.friends !== now.friends) setActive({ ...active, friends: now.friends });
 }
 window.setInterval(noteNow, 60_000);
 window.addEventListener('pagehide', noteNow);
@@ -829,9 +833,9 @@ function stepAway() {
  * Join a table (`how` 'join', from its invite page; `from` is what was tapped, where a reason it
  * didn't work shows), or open one for the table of one on screen ('attach': Start, Invite, or
  * coming back after a reload or with Rejoin, `resumed`; `tapped` for Rejoin; `quiet` behind a
- * solitaire game that's on already).
+ * solitaire game that's on already; `friends` were there before the reload).
  */
-function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; resumed?: boolean; tapped?: boolean; quiet?: boolean; game?: GameId | null }, how: 'join' | 'attach', from?: HTMLElement) {
+function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; friends?: boolean; resumed?: boolean; tapped?: boolean; quiet?: boolean; game?: GameId | null }, how: 'join' | 'attach', from?: HTMLElement) {
   // Called from a button tap, so sound is allowed to start (required on iPhone).
   sfx.unlock();
   let table: RoomRequest | null = null;
@@ -841,7 +845,8 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
     mutedPeople: opts.mutedPeople ?? [],
     // (Not once you've left: that has already forgotten the table.)
     keep: (now) => {
-      if (table && getActive()) setActive({ room: table, ...now });
+      const active = getActive();
+      if (table && active) setActive({ ...active, room: table, ...now });
     },
     resumed: !!opts.resumed,
     micStream: opts.mic && !opts.resumed ? requestMic() : null,
@@ -901,15 +906,16 @@ function connect(room: RoomRequest, opts: Partial<AsItWas> & { mic: boolean; res
       },
       onFatal: (err) => {
         // An update changed how pages talk to tables. A solitaire game on your own needn't stop for
-        // it: the page reloads once it's over (soloOver).
-        const soloAlone = !!app?.playsHere && app.alone() && (thisNet === net || !!opts.quiet);
+        // it: the page reloads once it's over (soloOver). (On its way back to a table, the page sees
+        // nobody else yet: with friends there, it's their table too, and it goes back in below.)
+        const soloAlone = !!app?.playsHere && app.alone() && (thisNet === net || (!!opts.quiet && !opts.friends));
         if (err.code === 'version' && soloAlone) updateWaits = true;
         const at: RoomRequest = table ?? room;
         if (err.code === 'version' && !soloAlone) {
           // The table goes on where it is: this page loads again from there, and goes back in (or
           // in, if you were just joining: that page takes it for your table).
           if (at.kind === 'private' && loadFromBox(at.code)) {
-            if (!table) setActive({ room: at, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople });
+            if (!table) setActive({ room: at, mic: entry.mic, muted: entry.muted, mutedPeople: entry.mutedPeople, friends: opts.friends });
             return;
           }
           if (at.kind !== 'private' && reloadForUpdate()) return;
