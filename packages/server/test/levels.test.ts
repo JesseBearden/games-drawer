@@ -89,6 +89,19 @@ describe('how good the computers are', () => {
     }
   });
 
+  it('Tanks is played at the level on the page of whoever presses Play, not the one it was last played at', () => {
+    const t = table('mia', 'liz');
+    const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
+    mia.choose('tanks', { level: 'easy' });
+    mia.pick('tanks');
+    expect(level(t.room)).toBe('easy');
+    t.room.handle('mia', { t: 'lobby' });
+    // (There's no countdown to see it in: Liz's page says Hard, so Hard it is.)
+    expect(liz.shows('tanks').level).toBe('hard');
+    liz.pick('tanks');
+    expect(level(t.room)).toBe('hard');
+  });
+
   it('Tanks starts at once, so the level comes with it, and Messages says when it isn’t the usual one', () => {
     const play = (choices: GameChoices, ...people: string[]) => {
       const t = table(...people);

@@ -1,5 +1,5 @@
 import type { GameChoices, GameId, ServerMessage } from '@tank/shared';
-import { defaultChoices, keepTableChoices } from '../../client/src/choices';
+import { defaultChoices, keepTableChoices, picksWith } from '../../client/src/choices';
 import type { Room } from '../src/room';
 
 /**
@@ -36,10 +36,10 @@ export class Page {
     this.choices.set(game, { ...this.shows(game), ...change });
   }
 
-  /** Play <game> with everyone (lobby.ts picksWith). */
+  /** Play <game> with everyone. */
   pick(game: GameId) {
-    this.hear();
-    const choices = this.choices.get(game);
+    const shown = this.shows(game);
+    const choices = picksWith(game, this.choices.get(game) ?? null, shown);
     this.room.handle(this.session, choices ? { t: 'pick', game, choices } : { t: 'pick', game });
   }
 }

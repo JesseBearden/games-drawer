@@ -1,4 +1,4 @@
-import { choosesLevel, choosesPlayers, defaultLevel, defaultPlayers, isRuledGame, isSolo, isSolVariant, RIVER, rulesFor, solDefaultRules, type GameChoices, type GameId, type TableSetup } from '@tank/shared';
+import { choosesLevel, choosesPlayers, defaultLevel, defaultPlayers, hasSetup, isRuledGame, isSolo, isSolVariant, RIVER, rulesFor, solDefaultRules, type GameChoices, type GameId, type TableSetup } from '@tank/shared';
 
 /**
  * Your choices on each game's page. In a file of their own, with nothing of the page in it, so the
@@ -16,6 +16,17 @@ export function defaultChoices(id: GameId): GameChoices {
   if (id === 'spider') c.spider = 1;
   if (isSolVariant(id)) c.sol = solDefaultRules(id);
   return c;
+}
+
+/**
+ * What a page picks a game for everyone with, or proposes it with: its choices (`shown`), if it has
+ * any for that game (`yours`). A page that's just been loaded again hasn't heard what the table chose
+ * last time, and sending the usual ones would put them back for everyone; with none, the server goes
+ * by the ones it kept, and everyone sees them while the countdown runs. A game with no countdown
+ * (Tanks) starts as this page shows it, and Jigsaw's puzzle is always the one ticked.
+ */
+export function picksWith(id: GameId, yours: GameChoices | null, shown: GameChoices): GameChoices | undefined {
+  return yours || id === 'jigsaw' || !hasSetup(id) ? shown : undefined;
 }
 
 /**

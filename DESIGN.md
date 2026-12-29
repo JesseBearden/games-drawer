@@ -696,7 +696,8 @@ Solitaire on its card).
     game?. Someone who has dropped out but not left (a locked phone) still counts as at the table
     here for 5 minutes, as long as an empty table waits, so neither Switch game nor Back ends the
     game under them (Claude's call, 2026-12-28; in the solitaire games, each person's own, only who's
-    here now counts). With nobody here to ask meanwhile, Propose Spades switches at once.
+    here now counts). With nobody here to ask meanwhile, Propose Spades switches at once (but
+    not in the minute after Keep playing).
   - **Solitaire games aren't voted on** (user, 2026-12-28: "players can freely switch their own table
     between solitaire games… but if anyone tries to move to a non solitaire game, everyone would
     need to move together"). From one of the four, another's page has **Back to Solitaire** beside
