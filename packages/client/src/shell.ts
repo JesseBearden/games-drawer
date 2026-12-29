@@ -403,7 +403,7 @@ export class RoomApp {
         return shell.out ? shell.gameId : null;
       },
       backToGame: () => this.backToGame(),
-      propose: (game, choices) => this.send({ t: 'propose', game, choices }),
+      propose: (game, choices) => this.send(choices ? { t: 'propose', game, choices } : { t: 'propose', game }),
       get voting() {
         return shell.voteNow !== null;
       },

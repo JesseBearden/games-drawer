@@ -166,6 +166,17 @@ test('what the table changed is still there the next time that game is picked, w
   await notReady(mia);
   await expect(changed(mia)).toHaveText('Changed: 50 points.');
   await expect(rule(liz, 'How long?').locator('[aria-checked="true"]')).toHaveText('50 points');
+  // And picked by a page that's just been loaded again, which hasn't heard (a phone does it by itself).
+  await pickGame(mia, 'spades');
+  await notReady(mia);
+  await liz.reload();
+  await expect(liz.locator('.gs-title')).toHaveText('Spades');
+  await liz.locator('#btn-back').click();
+  await liz.locator('.lobby-games [data-game="hearts"]').click();
+  await pickGame(liz, 'hearts');
+  await notReady(liz);
+  await expect(changed(liz)).toHaveText('Changed: 50 points.');
+  await expect(changed(mia)).toHaveText('Changed: 50 points.');
 });
 
 test('Three Thirteen: no jokers reaches the game', async ({ page }) => {

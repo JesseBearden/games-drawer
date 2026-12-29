@@ -1230,6 +1230,15 @@ export class LobbyView implements View {
     return id === 'jigsaw' && this.picker ? { ...c, jigsaw: this.picker.choice() } : c;
   }
 
+  /**
+   * What it's picked for everyone or proposed with: this page's choices, if it has any for the game.
+   * A page that's just been loaded again hasn't heard what the table chose last time, and sending the
+   * usual ones would put them back for everyone; with none, the server goes by the ones it kept.
+   */
+  private picksWith(id: GameId): GameChoices | undefined {
+    return id === 'jigsaw' || this.shell.solo.chosen(id) ? this.choicesFor(id) : undefined;
+  }
+
   /** A game's choices in view: how many play, how good the computers are, Mahjong's type, River Game's minutes, Spider's suits, the solitaire games' rules. */
   private choicesHtml(game: GameId, c: Shown, people: number) {
     if (game === 'mahjong') return this.mahjongHtml(c, people);
@@ -1662,10 +1671,10 @@ export class LobbyView implements View {
       // For the whole table, and your I'm ready: everyone is brought here when the server says so.
       // (Another game picked already: this one instead.)
       this.shell.play('lobbyJoin');
-      this.shell.pickGame(page, this.choicesFor(page));
+      this.shell.pickGame(page, this.picksWith(page));
     } else if (act === 'to-pick' && this.table.pick) this.shell.goTo(this.table.pick);
     else if (act === 'back-in') this.shell.backToGame();
-    else if (act === 'propose' && this.shell.running && page) this.shell.propose(page, this.choicesFor(page));
+    else if (act === 'propose' && this.shell.running && page) this.shell.propose(page, this.picksWith(page));
     else if (act === 'ready' || act === 'unready') this.shell.setReady(act === 'ready');
   };
 

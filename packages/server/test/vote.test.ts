@@ -355,6 +355,20 @@ describe('the vote to switch games', () => {
     expect(room.game!.seatOf!('liz')).not.toBeNull();
   });
 
+  it('but not in the minute after they said Keep playing: a phone dropping doesn’t undo that (2026-12-28)', () => {
+    const { room, conns, clock } = table('Liz');
+    proposeSpades(room);
+    room.handle('liz', { t: 'answer', okay: false });
+    clock.now += 5000;
+    room.disconnect('liz', conns.liz, 'network', true);
+    room.handle('jesse', { t: 'propose', game: 'spades' });
+    expect(room.game?.id).toBe('hearts');
+    expect(conns.jesse.of('vote').slice(-1)[0]).toMatchObject({ vote: null, againInMs: PROPOSE_AGAIN_MS - 5000 });
+    clock.now += PROPOSE_AGAIN_MS - 5000;
+    room.handle('jesse', { t: 'propose', game: 'spades' });
+    expect(room.tableSetup().pick).toBe('spades');
+  });
+
   it('a game ended another way ends the vote too', () => {
     const { room, conns } = table('Samantha', 'Penny');
     proposeSpades(room);

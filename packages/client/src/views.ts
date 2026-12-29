@@ -15,8 +15,8 @@ export interface Device {
 export interface SoloApi {
   /** New game was pressed: what to deal, asked for once. Null: the saved game goes on, if there is one. */
   takeDeal(): GameChoices | null;
-  /** The choices made for it while this page is open (or the table's, playing with friends); null if none have been. */
-  chosen(game: SolVariant): GameChoices | null;
+  /** The choices made for a game while this page is open (or the table's, playing with friends); null if none have been. */
+  chosen(game: GameId): GameChoices | null;
   /** The table is playing it too, and can be told how it stands. */
   readonly linked: boolean;
   /** The table can't be reached just now. */
@@ -109,7 +109,7 @@ export interface ShellApi {
   /** Back to <game>: into the running game again. */
   backToGame(): void;
   /** Propose <game> to everyone, with its page's choices: a vote to switch games. */
-  propose(game: GameId, choices: GameChoices): void;
+  propose(game: GameId, choices?: GameChoices): void;
   /** A vote to switch games is running at the table: Propose is off for everyone. */
   readonly voting: boolean;
   /** After most wanted to keep playing: when you may propose again (performance.now()), or 0. */

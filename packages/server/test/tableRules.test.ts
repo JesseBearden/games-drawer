@@ -155,6 +155,21 @@ describe('the rules at the table', () => {
     }
   });
 
+  it('nor by someone whose page has just been loaded again, or who came since', () => {
+    const t = table('mia', 'liz');
+    const mia = new Page(t.room, 'mia', t.conns.mia.sent);
+    mia.choose('hearts', { level: 'hard', rules: { ...rulesFor('hearts', { target: 50 }) } });
+    mia.pick('hearts');
+    mia.pick('spades');
+    // (Liz's page starts afresh here: all it has heard is that Spades is picked.)
+    t.conns.liz.sent.splice(0, t.conns.liz.sent.length - 1);
+    const liz = new Page(t.room, 'liz', t.conns.liz.sent);
+    expect(liz.shows('hearts').rules).toEqual(rulesFor('hearts'));
+    liz.pick('hearts');
+    expect(t.room.tableSetup()).toMatchObject({ level: 'hard', rules: { target: 50 } });
+    expect(liz.shows('hearts')).toMatchObject({ level: 'hard', rules: { target: 50 } });
+  });
+
   it('what you’ve chosen on your own page for one game stays through what the table does with another', () => {
     const t = table('mia', 'liz');
     const [mia, liz] = ['mia', 'liz'].map((who) => new Page(t.room, who, t.conns[who].sent));
