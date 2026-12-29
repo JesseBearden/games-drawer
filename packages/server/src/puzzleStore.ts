@@ -61,6 +61,8 @@ export class PuzzleStore {
   private waiting = new Map<string, Waiting[]>();
   /** The file as each table last read or wrote it. Something else there now is another table's. */
   private seen = new WeakMap<PuzzleState, string>();
+  /** Tables whose puzzle has a new id that hasn't been written yet, so they haven't been told it. */
+  private untold = new WeakSet<PuzzleState>();
   private writing = new Map<string, Promise<void>>();
   /** Summaries by id, good while the file's `stamp` (time and size) stays the same. */
   private summaries = new Map<string, { stamp: string; summary: PuzzleSummary }>();
@@ -81,8 +83,9 @@ export class PuzzleStore {
 
   /**
    * Save a table's puzzle: always the same object from one table, as load gave it or as it was
-   * dealt. If another table has saved it since, `state` gets a new id, and `savedAs` hears it (a
-   * moment later, when the disk has been looked at). `test`: from a table only automated tests or
+   * dealt. If another table has saved it since, `state` gets a new id, and `savedAs` hears it once
+   * it's on the disk: a page that hears looks for it at once, maybe by way of another server, and
+   * forgets one that isn't there. `test`: from a table only automated tests or
    * the staging site have been at.
    */
   save(state: PuzzleState, o: { test?: boolean; savedAs?: (id: string) => void } = {}) {
@@ -154,6 +157,7 @@ export class PuzzleStore {
       await fs.promises.writeFile(tmp, data);
       await fs.promises.rename(tmp, file);
       this.seen.set(table, data);
+      if (this.untold.delete(table)) w.savedAs?.(id);
     } catch (err) {
       if (data === null) return;
       console.error(`Couldn't save puzzle ${id}:`, err);
@@ -171,8 +175,8 @@ export class PuzzleStore {
     const { table } = w;
     table.id = newPuzzleId();
     this.seen.delete(table);
+    this.untold.add(table);
     this.queue({ ...w, data: JSON.stringify(table) });
-    w.savedAs?.(table.id);
   }
 
   /** Resolves once everything saved or removed so far is on disk. */

@@ -987,6 +987,39 @@ describe('jigsaw in a room', () => {
         expect(inFrame(read(copy))).toEqual([0, 2]);
       }));
 
+    it('the pages hear the new id once the new save is there to find, even if the disk fails the first time', () =>
+      twice(async ({ one, two, saves, save }) => {
+        home(one, 1);
+        await save(one);
+        const { rename } = fs.promises;
+        const complaints = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const failing = vi.spyOn(fs.promises, 'rename').mockRejectedValueOnce(new Error('EIO'));
+        try {
+          home(two, 2);
+          await save(two);
+          expect(failing).toHaveBeenCalledTimes(1);
+          expect(told(two.a.conn)).toEqual([]);
+          // The next save gets there: they hear then, and not again.
+          let there: string[] = [];
+          failing.mockImplementationOnce(async (from, to) => {
+            there = told(two.a.conn);
+            await rename(from, to);
+          });
+          home(two, 3);
+          await save(two);
+          expect(there).toEqual([]);
+          const copy = two.game.state!.id;
+          expect(told(two.a.conn)).toEqual([copy]);
+          expect(saves()).toContain(copy);
+          home(two, 4);
+          await save(two);
+          expect(told(two.a.conn)).toEqual([copy]);
+        } finally {
+          failing.mockRestore();
+          complaints.mockRestore();
+        }
+      }));
+
     it('a table that has done nothing writes nothing, when it closes or puts it away', () =>
       twice(async ({ id, one, two, saves, read, save, flush }) => {
         home(one, 1);
